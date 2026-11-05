@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/StanislavSizhuk/crdtsim/crdt/codec"
+	"github.com/StanislavSizhuk/crdtsim/repl/causal"
 	"github.com/StanislavSizhuk/crdtsim/repl/deltasync"
 )
 
@@ -37,6 +38,11 @@ func (k MsgKind) String() string {
 		return fmt.Sprintf("msg%d", uint8(k))
 	}
 }
+
+// EncodedOp is one op with its causal metadata, as OpsMsg carries it:
+// Dot, Deps (the origin's version vector right before the op) and Body. It
+// is the op type of the causal layer, which cannot import repl.
+type EncodedOp = causal.Op
 
 func encodeStateMsg(state []byte) []byte {
 	var w codec.Writer
