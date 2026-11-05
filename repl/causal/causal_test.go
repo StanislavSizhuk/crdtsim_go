@@ -293,6 +293,13 @@ func TestT13CausalDelivery(t *testing.T) {
 			if !maps.Equal(l.VV(), vv) {
 				t.Fatalf("VV() = %v, want the delivered ops %v", l.VV(), vv)
 			}
+			size := 0
+			for d := range received {
+				size += encodedLen(byDot[d])
+			}
+			if l.Bytes() != size {
+				t.Fatalf("Bytes() = %d, want %d, the encoded received ops", l.Bytes(), size)
+			}
 		}
 		t.Repeat(map[string]func(*rapid.T){
 			"receive": func(t *rapid.T) {
@@ -306,6 +313,118 @@ func TestT13CausalDelivery(t *testing.T) {
 		check(t)
 		if len(applied) != len(ops) {
 			t.Fatalf("delivered %d of %d ops", len(applied), len(ops))
+		}
+	})
+}
+
+// encode writes op with the element layout of tech.md §6.2, built from the
+// codec primitives rather than from Op.Encode.
+func encode(o causal.Op) []byte {
+	var w codec.Writer
+	w.Dot(o.Dot)
+	w.VersionVector(o.Deps)
+	w.Bytes(o.Body)
+	return w.Data()
+}
+
+func encodedLen(o causal.Op) int {
+	return len(encode(o))
+}
+
+// An op element is Dot, Deps as a version vector, then Body as bytes
+// (tech.md §6.2); DecodeOp reads it back without aliasing the input.
+func TestOpEncoding(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		ops := history(t)
+		o := rapid.SampledFrom(ops).Draw(t, "op")
+		var w codec.Writer
+		o.Encode(&w)
+		b := w.Data()
+		if want := encode(o); !bytes.Equal(b, want) {
+			t.Fatalf("Encode = %x, want %x", b, want)
+		}
+		r := codec.NewReader(b)
+		got := causal.DecodeOp(r)
+		if err := r.Finish(); err != nil {
+			t.Fatalf("DecodeOp(%x): %v", b, err)
+		}
+		if got.Dot != o.Dot || !maps.Equal(got.Deps, o.Deps) || !bytes.Equal(got.Body, o.Body) {
+			t.Fatalf("DecodeOp = %+v, want %+v", got, o)
+		}
+		if len(got.Body) > 0 {
+			b[len(b)-1] ^= 0xff
+			if !bytes.Equal(got.Body, o.Body) {
+				t.Fatal("the decoded body aliases the input")
+			}
+		}
+	})
+}
+
+// No replica issues an op with counter 0, or one whose Deps entry of its
+// origin is not the counter before it, so both are corrupt (tech.md §6.2).
+func TestDecodeOpRejectsCorrupt(t *testing.T) {
+	for _, o := range []causal.Op{
+		op(2, 0, nil),
+		op(2, 1, clock.VersionVector{2: 1}),
+		op(2, 3, clock.VersionVector{2: 1}),
+		op(2, 3, clock.VersionVector{1: 4}),
+	} {
+		r := codec.NewReader(encode(o))
+		causal.DecodeOp(r)
+		if err := r.Finish(); !errors.Is(err, codec.ErrCorrupt) {
+			t.Errorf("DecodeOp(%v, deps %v) = %v, want ErrCorrupt", o.Dot, o.Deps, err)
+		}
+	}
+}
+
+// Bytes counts the logged and the waiting ops once each, local ones
+// included, and drops an op whose apply fails (tech.md §6.1).
+func TestBytes(t *testing.T) {
+	l := causal.New(1, func(o causal.Op) error {
+		if bytes.Equal(o.Body, []byte("bad")) {
+			return errors.New("bad body")
+		}
+		return nil
+	})
+	local, err := l.Local([]byte("x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a2 := op(2, 2, clock.VersionVector{2: 1})
+	receive(t, l, a2, a2)
+	if want := encodedLen(local) + encodedLen(a2); l.Bytes() != want {
+		t.Fatalf("Bytes() = %d with one logged and one waiting op, want %d", l.Bytes(), want)
+	}
+	a1 := op(2, 1, nil)
+	receive(t, l, a1)
+	if want := encodedLen(local) + encodedLen(a1) + encodedLen(a2); l.Bytes() != want {
+		t.Fatalf("Bytes() = %d after delivery, want %d", l.Bytes(), want)
+	}
+	before := l.Bytes()
+	if err := l.Receive(causal.Op{Dot: dot(3, 1), Body: []byte("bad")}); err == nil {
+		t.Fatal("Receive of a failing op succeeded")
+	}
+	if l.Bytes() != before {
+		t.Fatalf("Bytes() = %d after a failed apply, want %d", l.Bytes(), before)
+	}
+}
+
+// T8 for the op element: any input is an error or an op that re-encodes to
+// the bytes it was read from, never a panic.
+func FuzzDecodeOp(f *testing.F) {
+	f.Add(encode(op(2, 2, clock.VersionVector{2: 1, 3: 4})))
+	f.Add([]byte{1, 1, 0, 0})
+	f.Fuzz(func(t *testing.T, b []byte) {
+		r := codec.NewReader(b)
+		o := causal.DecodeOp(r)
+		if err := r.Finish(); err != nil {
+			if !errors.Is(err, codec.ErrCorrupt) {
+				t.Fatalf("error %v does not wrap ErrCorrupt", err)
+			}
+			return
+		}
+		if got := encode(o); !bytes.Equal(got, b) {
+			t.Fatalf("decoded %x re-encodes to %x", b, got)
 		}
 	})
 }
