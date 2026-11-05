@@ -89,33 +89,43 @@ func New(kind crdt.Kind, mode Mode, id clock.ReplicaID, cfg Config) (Replica, er
 
 // NewRelay returns the relay of a star topology, the replica with ID 0. In
 // state and delta modes it is a replica without local ops (D12): it joins
-// what devices send and passes the result on. It supports the kinds and
-// modes New does.
+// what devices send and passes it on. It supports the kinds and modes New
+// does.
 func NewRelay(kind crdt.Kind, mode Mode, cfg Config) (Replica, error) {
 	return newReplica(kind, mode, 0, cfg)
 }
 
 // newReplica builds the replica of a kind and mode; ID 0 makes it the relay.
-func newReplica(kind crdt.Kind, mode Mode, id clock.ReplicaID, _ Config) (Replica, error) {
-	if mode == ModeState {
-		switch kind {
-		case crdt.KindGCounter:
-			return newStateReplica(id, gcounter.New, adapter.GCounterState), nil
-		case crdt.KindPNCounter:
-			return newStateReplica(id, pncounter.New, adapter.PNCounterState), nil
-		case crdt.KindLWWRegister:
-			return newStateReplica(id, lwwreg.New, adapter.LWWRegisterState), nil
-		case crdt.KindORSet:
-			return newStateReplica(id, orset.New, adapter.ORSetState), nil
-		case crdt.KindORMap:
-			return newStateReplica(id, ormap.New, adapter.ORMapState), nil
-		case crdt.KindRGA:
-			return newStateReplica(id, rga.New, adapter.RGAState), nil
-		case crdt.KindListDoc:
-			return newStateReplica(id, listdoc.New, adapter.ListDocState), nil
-		}
+func newReplica(kind crdt.Kind, mode Mode, id clock.ReplicaID, cfg Config) (Replica, error) {
+	switch kind {
+	case crdt.KindGCounter:
+		return latticeReplica(mode, id, cfg, gcounter.New, adapter.GCounterState)
+	case crdt.KindPNCounter:
+		return latticeReplica(mode, id, cfg, pncounter.New, adapter.PNCounterState)
+	case crdt.KindLWWRegister:
+		return latticeReplica(mode, id, cfg, lwwreg.New, adapter.LWWRegisterState)
+	case crdt.KindORSet:
+		return latticeReplica(mode, id, cfg, orset.New, adapter.ORSetState)
+	case crdt.KindORMap:
+		return latticeReplica(mode, id, cfg, ormap.New, adapter.ORMapState)
+	case crdt.KindRGA:
+		return latticeReplica(mode, id, cfg, rga.New, adapter.RGAState)
+	case crdt.KindListDoc:
+		return latticeReplica(mode, id, cfg, listdoc.New, adapter.ListDocState)
 	}
 	return nil, fmt.Errorf("repl: kind %d, mode %d: %w", kind, mode, ErrUnsupported)
+}
+
+// latticeReplica builds the state or delta replica of lattice T. One
+// lattice and one adapter serve both modes (D1).
+func latticeReplica[T crdt.Lattice[T]](mode Mode, id clock.ReplicaID, cfg Config, bottom func() T, adapt adapter.StateAdapter[T]) (Replica, error) {
+	switch mode {
+	case ModeState:
+		return newStateReplica(id, bottom, adapt), nil
+	case ModeDelta:
+		return newDeltaReplica(id, bottom, adapt, cfg), nil
+	}
+	return nil, fmt.Errorf("repl: mode %d: %w", mode, ErrUnsupported)
 }
 
 // Oracle is the reference state that every device must converge to (D13).
