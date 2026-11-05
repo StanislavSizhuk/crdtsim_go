@@ -84,3 +84,37 @@ func BenchmarkUnmarshalBinary(b *testing.B) {
 		}
 	})
 }
+
+// ApplyOp of an added record at the end and the delete of it into a list
+// built as in doc. Every iteration needs a fresh dot and ID, so it also
+// encodes the two bodies; the visible list keeps its length.
+func BenchmarkApplyOp(b *testing.B) {
+	forSizes(b, func(b *testing.B, n int) {
+		d := listdoc.NewOpDoc()
+		live := 0
+		for i := range n {
+			c := uint64(i + 1)
+			if err := d.ApplyOp(d.AddRecord(live, benchValue, clock.Dot{Replica: 1, Counter: c}, clock.Lamport{Time: c, Replica: 1})); err != nil {
+				b.Fatal(err)
+			}
+			live++
+			if i%10 == 9 {
+				if err := d.ApplyOp(d.DeleteRecord(live - 1)); err != nil {
+					b.Fatal(err)
+				}
+				live--
+			}
+		}
+		var c uint64
+		for b.Loop() {
+			c++
+			ts := clock.Lamport{Time: d.MaxTime() + 1, Replica: 2}
+			if err := d.ApplyOp(d.AddRecord(live, benchValue, clock.Dot{Replica: 2, Counter: c}, ts)); err != nil {
+				b.Fatal(err)
+			}
+			if err := d.ApplyOp(d.DeleteRecord(live)); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+}
