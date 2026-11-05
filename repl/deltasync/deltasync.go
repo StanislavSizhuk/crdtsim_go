@@ -31,8 +31,8 @@ type entry[T any] struct {
 }
 
 // Replica is the protocol state of one delta-state replica of lattice T
-// (tech.md §6.3): the state X, the delta buffer D, the counter c and the ack
-// table A.
+// (tech.md §6.3): the state X, the delta buffer D, the counter c, the ack
+// table A and the first-contact table F.
 //
 // Like statesync it deals in encoded deltas and plain values, not in wire
 // messages: package repl frames them as DeltaMsg and AckMsg.
@@ -51,13 +51,23 @@ type Replica[T crdt.Lattice[T]] struct {
 	// acked is A: the largest counter each peer acknowledged. Every value
 	// is at least 1, so its version vector encoding loses no entry.
 	acked clock.VersionVector
+	// first is F: for a peer that was sent the full state but has not
+	// acknowledged anything yet, the counter of the first such message.
+	// Every ack of that peer answers a message with this counter or a
+	// later one, so holding the buffer at F[j] keeps the peer's first ack
+	// at or above the oldest buffered delta, and it never needs the full
+	// state twice.
+	first clock.VersionVector
 }
 
 // New returns a replica at the bottom state. bottom must return a fresh
 // empty state on every call; c is the replica's clock; maxBufferBytes is
 // DeltaBufferMaxBytes, 0 for an unlimited buffer.
 func New[T crdt.Lattice[T]](bottom func() T, c *clock.LamportClock, maxBufferBytes int) *Replica[T] {
-	return &Replica[T]{state: bottom(), clock: c, bottom: bottom, max: maxBufferBytes, acked: clock.VersionVector{}}
+	return &Replica[T]{
+		state: bottom(), clock: c, bottom: bottom, max: maxBufferBytes,
+		acked: clock.VersionVector{}, first: clock.VersionVector{},
+	}
 }
 
 // State returns the live state X. Local mutators apply their deltas to it in
@@ -103,14 +113,15 @@ func (r *Replica[T]) Merge(m Msg) (ack uint64, err error) {
 	return m.Seq, nil
 }
 
-// Ack records that peer acknowledged the messages up to counter seq and
-// drops the buffered deltas every known peer has. A counter this replica has
-// not reached is corrupt input.
+// Ack records that peer acknowledged the messages up to counter seq, which
+// ends its first contact, and drops the buffered deltas no peer needs any
+// more. A counter this replica has not reached is corrupt input.
 func (r *Replica[T]) Ack(peer clock.ReplicaID, seq uint64) error {
 	if seq == 0 || seq > r.c {
 		return fmt.Errorf("deltasync: ack of counter %d from %d, counter is %d: %w", seq, peer, r.c, codec.ErrCorrupt)
 	}
 	r.acked[peer] = max(r.acked[peer], seq)
+	delete(r.first, peer)
 	r.trim()
 	return nil
 }
@@ -119,7 +130,8 @@ func (r *Replica[T]) Ack(peer clock.ReplicaID, seq uint64) error {
 // nothing to a peer that acknowledged c; the full state to a peer that
 // acknowledged nothing yet or whose missing deltas were dropped; otherwise
 // the join of D[A[j]..c). A replica at the bottom state sends nothing.
-// Peers in the same position share one encoded delta.
+// Peers in the same position share one encoded delta. The first full state
+// to a peer without an ack starts its first contact: F[j] = c.
 func (r *Replica[T]) Round(peers []clock.ReplicaID) ([]Send, error) {
 	if r.c == 0 {
 		return nil, nil
@@ -139,6 +151,9 @@ func (r *Replica[T]) Round(peers []clock.ReplicaID) ([]Send, error) {
 					return nil, fmt.Errorf("deltasync: encode state: %w", err)
 				}
 				full = b
+			}
+			if _, ok := r.first[p]; !known && !ok {
+				r.first[p] = r.c
 			}
 			sends = append(sends, Send{To: p, Msg: Msg{Seq: r.c, Full: true, Delta: full}})
 		default:
@@ -162,11 +177,12 @@ func (r *Replica[T]) BufferBytes() int {
 	return r.bytes
 }
 
-// ClockBytes is the size of the ack table A in the version vector encoding
-// (tech.md §5.2).
+// ClockBytes is the size of the tables A and F, each in the version vector
+// encoding (tech.md §5.2).
 func (r *Replica[T]) ClockBytes() int {
 	var w codec.Writer
 	w.VersionVector(r.acked)
+	w.VersionVector(r.first)
 	return len(w.Data())
 }
 
@@ -191,15 +207,18 @@ func (r *Replica[T]) push(d T, size int) {
 	r.trim()
 }
 
-// trim drops D[k] for k below the smallest acknowledged counter, then, with
+// trim drops D[k] for k below the smallest counter in A and F, then, with
 // a buffer limit, the oldest deltas until the buffer fits in it. A peer
 // whose missing deltas were dropped gets the full state instead.
 func (r *Replica[T]) trim() {
 	n := 0
-	if len(r.acked) > 0 {
+	if len(r.acked)+len(r.first) > 0 {
 		low := r.c
 		for _, a := range r.acked {
 			low = min(low, a)
+		}
+		for _, f := range r.first {
+			low = min(low, f)
 		}
 		if low > r.lo {
 			n = int(low - r.lo)

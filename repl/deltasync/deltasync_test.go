@@ -174,8 +174,7 @@ func TestMergeForwardsToOtherPeers(t *testing.T) {
 }
 
 // Buffered deltas below the smallest ack of all known peers are dropped;
-// once every known peer acknowledged c the buffer is empty. A peer that
-// was never acknowledged keeps nothing back.
+// once every known peer acknowledged c the buffer is empty.
 func TestAckDropsDeltasEveryPeerHas(t *testing.T) {
 	a, b, c := newSet(1, 0), newSet(2, 0), newSet(3, 0)
 	add(t, a, 1, 1, "x")
@@ -201,8 +200,8 @@ func TestAckDropsDeltasEveryPeerHas(t *testing.T) {
 	if a.BufferBytes() != 0 {
 		t.Fatalf("buffer %d bytes after every peer acknowledged c", a.BufferBytes())
 	}
-	if a.ClockBytes() != 5 { // count, then (2, 2) and (3, 2)
-		t.Fatalf("ClockBytes() = %d, want the 5-byte ack table", a.ClockBytes())
+	if a.ClockBytes() != 6 { // A: count, (2, 2), (3, 2); F: count 0
+		t.Fatalf("ClockBytes() = %d, want 6 bytes: the ack table and an empty F", a.ClockBytes())
 	}
 }
 
@@ -246,6 +245,43 @@ func TestBufferLimitBelowOneDelta(t *testing.T) {
 	}
 	if m := round(t, a, 2); !m.Full {
 		t.Fatal("a peer got a delta from an empty buffer")
+	}
+}
+
+// A peer in first contact holds the buffer at the counter of its first full
+// state (tech.md §6.3, table F). Its first ack, however late, then finds
+// every delta after it buffered, and it never needs the full state twice,
+// even when other peers acknowledged newer counters meanwhile.
+func TestLateFirstAckGetsDeltas(t *testing.T) {
+	a, b, c := newSet(1, 0), newSet(2, 0), newSet(3, 0)
+	add(t, a, 1, 1, "x")
+	sends, err := a.Round([]clock.ReplicaID{2, 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.ClockBytes() != 1+5 { // A empty; F: count, (2, 1), (3, 1)
+		t.Fatalf("ClockBytes() = %d, want an empty A and F with two peers", a.ClockBytes())
+	}
+	deliver(t, sends[0].Msg, a, 1, b, 2)
+	lateAck, err := c.Merge(sends[1].Msg) // its ack is delayed
+	if err != nil {
+		t.Fatal(err)
+	}
+	add(t, a, 1, 2, "y")
+	deliver(t, round(t, a, 2), a, 1, b, 2) // b acknowledges counter 2
+	if a.BufferBytes() == 0 {
+		t.Fatal("the delta c still needs was dropped while c was in first contact")
+	}
+	if err := a.Ack(3, lateAck); err != nil {
+		t.Fatal(err)
+	}
+	m := round(t, a, 3)
+	if m.Full {
+		t.Fatal("c got the full state again after its late first ack")
+	}
+	deliver(t, m, a, 1, c, 3)
+	if !bytes.Equal(c.State().ValueBytes(), a.State().ValueBytes()) || a.BufferBytes() != 0 {
+		t.Fatal("c does not match, or the buffer is not empty after every peer acknowledged c")
 	}
 }
 
@@ -293,14 +329,11 @@ type flight struct {
 	msg      deltasync.Msg
 }
 
-// The T3.1 criterion: with an unlimited buffer, once a replica has sent a
-// peer deltas it never sends that peer the full state again, whatever the
-// network loses, duplicates and reorders. (A peer whose first ack arrives
-// after newer acks of other peers emptied the buffer below it still gets
-// the full state before its first deltas: §6.3 drops deltas for the known
-// peers only.) A final fault-free exchange makes every replica equal to the
-// join of all local deltas and empties every buffer.
-func TestNoFullStateAfterDeltas(t *testing.T) {
+// The T3.1 criterion: with an unlimited buffer, a replica never sends the
+// full state to a peer whose ack it has received, whatever the network
+// loses, duplicates and reorders. A final fault-free exchange makes every
+// replica equal to the join of all local deltas and empties every buffer.
+func TestNoFullStateAfterFirstAck(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		n := rapid.IntRange(2, 4).Draw(t, "replicas")
 		rs := make([]*deltasync.Replica[*gcounter.State], n)
@@ -308,9 +341,9 @@ func TestNoFullStateAfterDeltas(t *testing.T) {
 			rs[i] = deltasync.New(gcounter.New, clock.NewLamportClock(clock.ReplicaID(i+1)), 0)
 		}
 		id := func(i int) clock.ReplicaID { return clock.ReplicaID(i + 1) }
-		deltaSent := make([][]bool, n) // deltaSent[i][j]: i sent j a delta interval
-		for i := range deltaSent {
-			deltaSent[i] = make([]bool, n)
+		acked := make([][]bool, n) // acked[i][j]: i received an ack from j
+		for i := range acked {
+			acked[i] = make([]bool, n)
 		}
 		oracle := gcounter.New()
 		var net []flight
@@ -325,10 +358,9 @@ func TestNoFullStateAfterDeltas(t *testing.T) {
 			}
 			for _, s := range sends {
 				j := int(s.To) - 1
-				if s.Full && deltaSent[i][j] {
-					t.Fatalf("replica %d sent the full state to %d after deltas", id(i), s.To)
+				if s.Full && acked[i][j] {
+					t.Fatalf("replica %d sent the full state to %d after its ack", id(i), s.To)
 				}
-				deltaSent[i][j] = deltaSent[i][j] || !s.Full
 				net = append(net, flight{from: i, to: j, msg: s.Msg})
 			}
 		}
@@ -337,6 +369,7 @@ func TestNoFullStateAfterDeltas(t *testing.T) {
 				if err := rs[f.to].Ack(id(f.from), f.msg.Seq); err != nil {
 					t.Fatal(err)
 				}
+				acked[f.to][f.from] = true
 				return
 			}
 			ack, err := rs[f.to].Merge(f.msg)

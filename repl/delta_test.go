@@ -193,18 +193,23 @@ func TestT14TruncatedBufferSendsFull(t *testing.T) {
 	}
 }
 
-// The delta buffer and the ack table count toward the replica sizes: the
-// buffer holds the encoded local delta until every known peer acknowledged
-// it, and the table holds one (peer, counter) pair per peer.
+// The delta buffer and the tables A and F count toward the replica sizes:
+// the buffer holds the encoded local delta until every peer acknowledged
+// it, F holds a peer from its first full state to its first ack, and A
+// holds one (peer, counter) pair per peer that acknowledged.
 func TestDeltaStats(t *testing.T) {
 	a, b := newDelta(t, crdt.KindGCounter, 1, 0), newDelta(t, crdt.KindGCounter, 2, 0)
 	effect := inc(t, a, 1)
-	if st := a.Stats(); st.BufferBytes != len(effect) || st.ClockBytes != 1 || st.Live != 1 {
-		t.Fatalf("Stats() = %+v, want the %d-byte delta in the buffer and an empty ack table", st, len(effect))
+	if st := a.Stats(); st.BufferBytes != len(effect) || st.ClockBytes != 2 || st.Live != 1 {
+		t.Fatalf("Stats() = %+v, want the %d-byte delta in the buffer and empty tables", st, len(effect))
+	}
+	a.OnTimer(0, []clock.ReplicaID{2}) // lost
+	if st := a.Stats(); st.BufferBytes != len(effect) || st.ClockBytes != 1+3 {
+		t.Fatalf("Stats() in first contact = %+v, want the delta buffered, A empty and F {2: 1}", st)
 	}
 	exchange(t, a, b)
-	if st := a.Stats(); st.BufferBytes != 0 || st.ClockBytes != 3 {
-		t.Fatalf("Stats() after the ack = %+v, want an empty buffer and the ack table {2: 1}", st)
+	if st := a.Stats(); st.BufferBytes != 0 || st.ClockBytes != 3+1 {
+		t.Fatalf("Stats() after the ack = %+v, want an empty buffer, A {2: 1} and F empty", st)
 	}
 }
 
