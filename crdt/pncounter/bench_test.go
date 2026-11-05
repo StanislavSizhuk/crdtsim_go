@@ -75,3 +75,22 @@ func BenchmarkUnmarshalBinary(b *testing.B) {
 		}
 	})
 }
+
+// ApplyOp of one addition after n others: the op variant keeps only the
+// value, so the cost does not grow with n.
+func BenchmarkApplyOp(b *testing.B) {
+	forSizes(b, func(b *testing.B, n int) {
+		c := pncounter.NewOpCounter()
+		for i := range n {
+			if err := c.ApplyOp(c.Add(int64(i%3) - 1)); err != nil {
+				b.Fatal(err)
+			}
+		}
+		body := c.Add(1)
+		for b.Loop() {
+			if err := c.ApplyOp(body); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+}

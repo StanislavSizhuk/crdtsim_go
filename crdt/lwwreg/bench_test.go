@@ -73,3 +73,18 @@ func BenchmarkUnmarshalBinary(b *testing.B) {
 		}
 	})
 }
+
+// ApplyOp of the write the register holds, the worst case as in
+// BenchmarkJoinFull: it decodes the n-byte value and compares it.
+func BenchmarkApplyOp(b *testing.B) {
+	forSizes(b, func(b *testing.B, n int) {
+		r := lwwreg.NewOpRegister()
+		v, _ := register(n, 1).Value()
+		body := r.Set(v, clock.Lamport{Time: 1, Replica: 1})
+		for b.Loop() {
+			if err := r.ApplyOp(body); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+}

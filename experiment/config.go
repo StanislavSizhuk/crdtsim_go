@@ -206,8 +206,6 @@ var (
 var (
 	supportedModes = []string{"state", "delta", "op"}
 	supportedTopos = []string{"star", "gossip"}
-	// opKinds have an op variant; the other kinds get theirs with T3.4.
-	opKinds = []string{"gcounter"}
 	// pendingOps need trace fields that workload.Generate does not fill
 	// until T4.1: an edit_field op has no op.Field to edit (tech.md §5.4).
 	pendingOps = []workload.OpKind{workload.OpEditField}
@@ -225,13 +223,6 @@ func (c *Config) validate() error {
 	}
 	if err := checkNames("topology", c.Topology, topoNames, func(n string) bool { return slices.Contains(supportedTopos, n) }); err != nil {
 		return err
-	}
-	if slices.Contains(c.Mode, "op") {
-		for _, k := range c.Kind {
-			if !slices.Contains(opKinds, k) {
-				return fmt.Errorf("mode op is not supported yet for kind %s", k)
-			}
-		}
 	}
 	switch {
 	case c.Seeds < 1:

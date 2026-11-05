@@ -60,7 +60,6 @@ func TestLoadRejects(t *testing.T) {
 		{"unknown key", "seeds: 1", "seeds: 1\nseedz: 2"},
 		{"unknown kind", "kind: [gcounter]", "kind: [gcounterz]"},
 		{"unsupported kind", "kind: [gcounter]", "kind: [baseline]"},
-		{"op mode without an op variant", "kind: [gcounter]\nmode: [state]", "kind: [pncounter]\nmode: [state, op]"},
 		{"duplicate mode", "mode: [state]", "mode: [state, state]"},
 		{"empty kind", "kind: [gcounter]", "kind: []"},
 		{"no seeds", "seeds: 1", "seeds: 0"},
@@ -568,42 +567,6 @@ func TestT16DeterminismOpMode(t *testing.T) {
 	}
 }
 
-// E0 for G-Counter in op mode (T3.3; short in go test -short, T18): with
-// loss 0.3 in the heal phase too, dup 0.1, flaps, a long-offline device and
-// a partition, every run in both topologies converges to the oracle. Every
-// increment is 1 and delivery is exactly once, so a device matches the
-// oracle only if it received every op: the T3.3 criterion.
-func TestE0OpModeGCounter(t *testing.T) {
-	seeds := uint64(10)
-	if testing.Short() {
-		seeds = 2
-	}
-	c, err := experiment.Load(strings.NewReader(faultySmoke(t)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.Network.Loss != 0.3 || c.Heal.Clean {
-		t.Fatal("the faulty smoke config no longer loses 30% in the heal phase")
-	}
-	c.Mode = []string{"op"}
-	c.Topology = []string{"star", "gossip"}
-	for seed := uint64(1); seed <= seeds; seed++ {
-		out, err := experiment.RunSeed(c, seed)
-		if err != nil {
-			t.Fatalf("seed %d: %v", seed, err)
-		}
-		converged := 0
-		for _, r := range out.Summary {
-			if r.Metric == "converged" {
-				converged += int(r.Value)
-			}
-		}
-		if converged != 2 {
-			t.Fatalf("seed %d: %d of 2 runs converged", seed, converged)
-		}
-	}
-}
-
 // e0Kinds are the kinds with an op mix for E0 runs.
 var e0Kinds = []struct{ kind, mix string }{
 	{"gcounter", "inc: 1"},
@@ -613,6 +576,48 @@ var e0Kinds = []struct{ kind, mix string }{
 	{"ormap", "put: 2, delete: 1"},
 	{"rga", "insert: 2, delete_at: 1, move: 1"},
 	{"listdoc", "add_record: 2, delete_record: 1, move_record: 1"},
+}
+
+// Full E0 (T3.4; short in go test -short, T18): with loss 0.3 in the heal
+// phase too, dup 0.1, flaps, a long-offline device and a partition, every
+// kind converges to the oracle in all three modes and both topologies.
+// Delta mode with a truncating buffer is TestE0DeltaMode.
+func TestE0AllModes(t *testing.T) {
+	seeds := uint64(10)
+	if testing.Short() {
+		seeds = 2
+	}
+	faulty := faultySmoke(t)
+	for _, k := range e0Kinds {
+		t.Run(k.kind, func(t *testing.T) {
+			src := strings.Replace(faulty, "kind: [gcounter]", "kind: ["+k.kind+"]", 1)
+			src = strings.Replace(src, "mix: {inc: 1}", "mix: {"+k.mix+"}", 1)
+			c, err := experiment.Load(strings.NewReader(src))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.Network.Loss != 0.3 || c.Heal.Clean {
+				t.Fatal("the faulty smoke config no longer loses 30% in the heal phase")
+			}
+			c.Mode = []string{"state", "delta", "op"}
+			c.Topology = []string{"star", "gossip"}
+			for seed := uint64(1); seed <= seeds; seed++ {
+				out, err := experiment.RunSeed(c, seed)
+				if err != nil {
+					t.Fatalf("seed %d: %v", seed, err)
+				}
+				converged := 0
+				for _, r := range out.Summary {
+					if r.Metric == "converged" {
+						converged += int(r.Value)
+					}
+				}
+				if converged != 6 {
+					t.Fatalf("seed %d: %d of 6 runs converged", seed, converged)
+				}
+			}
+		})
+	}
 }
 
 // E0 in delta mode (T3.1; short in go test -short, T18): with loss 0.3,

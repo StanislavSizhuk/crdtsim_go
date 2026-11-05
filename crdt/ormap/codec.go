@@ -26,9 +26,16 @@ const (
 func (s *State) MarshalBinary() ([]byte, error) {
 	var w codec.Writer
 	w.Header(uint8(crdt.KindORMap))
-	w.Count(len(s.entries))
-	for _, k := range codec.SortedKeys(s.entries) {
-		ws := s.entries[k]
+	writeEntries(&w, s.entries)
+	writeDots(&w, sortedDots(s.removed))
+	return w.Data(), nil
+}
+
+// writeEntries writes the keys with their writes by ascending key and dot.
+func writeEntries(w *codec.Writer, entries map[string]writes) {
+	w.Count(len(entries))
+	for _, k := range codec.SortedKeys(entries) {
+		ws := entries[k]
 		w.Text(k)
 		w.Count(len(ws))
 		for _, d := range sortedDots(ws) {
@@ -37,11 +44,13 @@ func (s *State) MarshalBinary() ([]byte, error) {
 			w.Bytes(ws[d].value)
 		}
 	}
-	w.Count(len(s.removed))
-	for _, d := range sortedDots(s.removed) {
+}
+
+func writeDots(w *codec.Writer, ds []clock.Dot) {
+	w.Count(len(ds))
+	for _, d := range ds {
 		w.Dot(d)
 	}
-	return w.Data(), nil
 }
 
 // UnmarshalBinary replaces s with the decoded state. Only the canonical
@@ -52,6 +61,18 @@ func (s *State) MarshalBinary() ([]byte, error) {
 func (s *State) UnmarshalBinary(data []byte) error {
 	r := codec.NewReader(data)
 	r.Header(uint8(crdt.KindORMap))
+	entries := readEntries(r)
+	removed := readDots(r)
+	if err := r.Finish(); err != nil {
+		return fmt.Errorf("ormap: decode state: %w", err)
+	}
+	s.entries, s.removed = entries, removed
+	return nil
+}
+
+// readEntries reads keys with their writes: strictly ascending keys, none
+// without writes, no dot on two keys.
+func readEntries(r *codec.Reader) map[string]writes {
 	n := r.Count(minKeySize)
 	entries := make(map[string]writes, n)
 	seen := dots{}
@@ -69,12 +90,7 @@ func (s *State) UnmarshalBinary(data []byte) error {
 		entries[k] = ws
 		prev = k
 	}
-	removed := readDots(r)
-	if err := r.Finish(); err != nil {
-		return fmt.Errorf("ormap: decode state: %w", err)
-	}
-	s.entries, s.removed = entries, removed
-	return nil
+	return entries
 }
 
 // readWrites reads the writes of one key in strictly ascending dot order.
@@ -125,4 +141,112 @@ func readDots(r *codec.Reader) dots {
 		prev = d
 	}
 	return ds
+}
+
+// Encoding of OpMap: kind, version, then the writes as in State, without
+// the tombstones.
+//
+// Encoding of an op body: one op tag byte, then the fields of the op.
+
+// Op tags in the order of the Op row of tech.md §5.4.
+const (
+	opPut    byte = 1
+	opDelete byte = 2
+)
+
+// MarshalBinary encodes the body of the op: tag, key, value, dot,
+// timestamp, then the replaced dots in ascending order. It never fails.
+func (o PutOp) MarshalBinary() ([]byte, error) {
+	var w codec.Writer
+	w.Byte(opPut)
+	w.Text(o.Key)
+	w.Bytes(o.Value)
+	w.Dot(o.Dot)
+	w.Lamport(o.TS)
+	writeDots(&w, o.Replaces)
+	return w.Data(), nil
+}
+
+// UnmarshalBinary replaces o with the decoded op body. A zero dot counter,
+// a timestamp with time 0 and dots out of strictly ascending order are
+// corrupt.
+func (o *PutOp) UnmarshalBinary(data []byte) error {
+	r := codec.NewReader(data)
+	if tag := r.Byte(); r.Err() == nil && tag != opPut {
+		r.Fail("op tag %d, want %d", tag, opPut)
+	}
+	k := r.Text()
+	v := r.Bytes()
+	d := r.Dot()
+	ts := r.Lamport()
+	switch {
+	case r.Err() != nil:
+	case d.Counter == 0:
+		r.Fail("dot counter 0")
+	case ts.Time == 0:
+		r.Fail("write with timestamp time 0")
+	}
+	replaces := sortedDots(readDots(r))
+	if err := r.Finish(); err != nil {
+		return fmt.Errorf("ormap: decode put op: %w", err)
+	}
+	*o = PutOp{Key: k, Value: v, Dot: d, TS: ts, Replaces: replaces}
+	return nil
+}
+
+// MarshalBinary encodes the body of the op: tag, key, then the dots in
+// ascending order. It never fails.
+func (o DeleteOp) MarshalBinary() ([]byte, error) {
+	var w codec.Writer
+	w.Byte(opDelete)
+	w.Text(o.Key)
+	writeDots(&w, o.Dots)
+	return w.Data(), nil
+}
+
+// UnmarshalBinary replaces o with the decoded op body. The dots must be
+// strictly ascending with non-zero counters, and there must be one: a
+// delete without writes is never issued.
+func (o *DeleteOp) UnmarshalBinary(data []byte) error {
+	r := codec.NewReader(data)
+	if tag := r.Byte(); r.Err() == nil && tag != opDelete {
+		r.Fail("op tag %d, want %d", tag, opDelete)
+	}
+	k := r.Text()
+	ds := sortedDots(readDots(r))
+	if r.Err() == nil && len(ds) == 0 {
+		r.Fail("delete of %q without writes", k)
+	}
+	if err := r.Finish(); err != nil {
+		return fmt.Errorf("ormap: decode delete op: %w", err)
+	}
+	o.Key, o.Dots = k, ds
+	return nil
+}
+
+// MarshalBinary encodes the local state of the op variant. It never fails.
+func (m *OpMap) MarshalBinary() ([]byte, error) {
+	var w codec.Writer
+	w.Header(uint8(crdt.KindORMap))
+	writeEntries(&w, m.entries)
+	return w.Data(), nil
+}
+
+// UnmarshalBinary replaces m with the decoded state, under the checks of
+// the writes part of State. On error m is unchanged.
+func (m *OpMap) UnmarshalBinary(data []byte) error {
+	r := codec.NewReader(data)
+	r.Header(uint8(crdt.KindORMap))
+	entries := readEntries(r)
+	if err := r.Finish(); err != nil {
+		return fmt.Errorf("ormap: decode op state: %w", err)
+	}
+	m.entries, m.keyOf, m.maxTime = entries, map[clock.Dot]string{}, 0
+	for k, ws := range entries {
+		for d, e := range ws {
+			m.keyOf[d] = k
+			m.maxTime = max(m.maxTime, e.ts.Time)
+		}
+	}
+	return nil
 }

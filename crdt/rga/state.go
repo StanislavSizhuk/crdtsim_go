@@ -72,11 +72,7 @@ func (s *State) InsertAt(i int, v []byte, id clock.Lamport) *State {
 		panic(fmt.Sprintf("rga: insert at %d outside [0, %d]", i, len(view)))
 	}
 	s.checkID(id)
-	var origin clock.Lamport
-	if i > 0 {
-		origin = view[i-1]
-	}
-	delta := &State{nodes: map[clock.Lamport]node{id: {origin: origin, value: bytes.Clone(v)}}, deleted: ids{}, maxTime: id.Time}
+	delta := &State{nodes: map[clock.Lamport]node{id: {origin: insertOrigin(view, i), value: bytes.Clone(v)}}, deleted: ids{}, maxTime: id.Time}
 	s.Join(delta)
 	// The new node follows its origin directly, so the view only shifts.
 	s.view, s.valid = slices.Insert(view, i, id), true
@@ -108,17 +104,8 @@ func (s *State) Move(from, to int, id clock.Lamport) *State {
 	}
 	s.checkID(id)
 	moved := view[from]
-	// The origin is element to-1 of the view without the moved element.
-	var origin clock.Lamport
-	switch {
-	case to == 0:
-	case to-1 < from:
-		origin = view[to-1]
-	default:
-		origin = view[to]
-	}
 	delta := &State{
-		nodes:   map[clock.Lamport]node{id: {origin: origin, value: bytes.Clone(s.nodes[moved].value)}},
+		nodes:   map[clock.Lamport]node{id: {origin: moveOrigin(view, from, to), value: bytes.Clone(s.nodes[moved].value)}},
 		deleted: ids{moved: {}},
 		maxTime: id.Time,
 	}
@@ -126,6 +113,78 @@ func (s *State) Move(from, to int, id clock.Lamport) *State {
 	view = slices.Delete(view, from, from+1)
 	s.view, s.valid = slices.Insert(view, to, id), true
 	return delta
+}
+
+// insertOrigin returns the origin of an insert at visible index i: element
+// i-1, or the head for i == 0.
+func insertOrigin(view []clock.Lamport, i int) clock.Lamport {
+	if i == 0 {
+		return clock.Lamport{}
+	}
+	return view[i-1]
+}
+
+// moveOrigin returns the origin of the node a move from visible index from
+// to index to inserts: element to-1 of the view without the moved element.
+func moveOrigin(view []clock.Lamport, from, to int) clock.Lamport {
+	switch {
+	case to == 0:
+		return clock.Lamport{}
+	case to-1 < from:
+		return view[to-1]
+	default:
+		return view[to]
+	}
+}
+
+// addNode adds one node, as a join of a delta with that node does, and
+// keeps the cached view where it can: a node with an ID above every ID of s
+// is the first child of its origin and has no children, so it lands right
+// after the origin. A node whose origin is not visible invalidates the
+// view. The caller has checked that the ID names no other node.
+func (s *State) addNode(id, origin clock.Lamport, v []byte) {
+	s.init()
+	if _, ok := s.nodes[id]; ok {
+		return
+	}
+	fresh := id.Time > s.maxTime
+	s.nodes[id] = node{origin: origin, value: v}
+	s.maxTime = max(s.maxTime, id.Time)
+	if !s.valid {
+		return
+	}
+	k := -1
+	if !origin.IsZero() {
+		k = slices.Index(s.view, origin)
+	}
+	if !fresh || (k < 0 && !origin.IsZero()) {
+		s.valid = false
+		return
+	}
+	s.view = slices.Insert(s.view, k+1, id)
+}
+
+// addTombstone deletes node id, as a join of a delta with that tombstone
+// does, and drops the node from the cached view: a tombstone hides only
+// its own node.
+func (s *State) addTombstone(id clock.Lamport) {
+	s.init()
+	if _, ok := s.deleted[id]; ok {
+		return
+	}
+	s.deleted[id] = struct{}{}
+	s.maxTime = max(s.maxTime, id.Time)
+	if s.valid {
+		if k := slices.Index(s.view, id); k >= 0 {
+			s.view = slices.Delete(s.view, k, k+1)
+		}
+	}
+}
+
+// conflicts reports whether id already names a node other than {origin, v}.
+func (s *State) conflicts(id, origin clock.Lamport, v []byte) bool {
+	have, ok := s.nodes[id]
+	return ok && (have.origin != origin || !bytes.Equal(have.value, v))
 }
 
 // checkID panics unless id is above every ID of s. That also rules out the

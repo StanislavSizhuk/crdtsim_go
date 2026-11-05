@@ -83,3 +83,35 @@ func BenchmarkUnmarshalBinary(b *testing.B) {
 		}
 	})
 }
+
+// ApplyOp of an insert at the end and the delete of it into a list typed
+// as in typed. Every iteration needs a fresh ID, so it also encodes the two
+// bodies; the visible list keeps its length, the tombstones grow by one.
+func BenchmarkApplyOp(b *testing.B) {
+	forSizes(b, func(b *testing.B, n int) {
+		l := rga.NewOpList()
+		for i := range n {
+			at := l.Len()
+			if i%10 == 3 && at > 0 {
+				at--
+			}
+			if err := l.ApplyOp(l.InsertAt(at, benchValue, clock.Lamport{Time: uint64(i + 1), Replica: 1})); err != nil {
+				b.Fatal(err)
+			}
+			if i%10 == 7 {
+				if err := l.ApplyOp(l.DeleteAt(l.Len() - 1)); err != nil {
+					b.Fatal(err)
+				}
+			}
+		}
+		for b.Loop() {
+			at := l.Len()
+			if err := l.ApplyOp(l.InsertAt(at, benchValue, clock.Lamport{Time: l.MaxTime() + 1, Replica: 2})); err != nil {
+				b.Fatal(err)
+			}
+			if err := l.ApplyOp(l.DeleteAt(at)); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+}

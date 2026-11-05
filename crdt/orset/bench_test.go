@@ -80,3 +80,36 @@ func BenchmarkUnmarshalBinary(b *testing.B) {
 		}
 	})
 }
+
+// ApplyOp of an add of a new element and the remove of it into a set of n
+// added elements, every tenth removed; the pair leaves the set as it was.
+func BenchmarkApplyOp(b *testing.B) {
+	forSizes(b, func(b *testing.B, n int) {
+		s := orset.NewOpSet()
+		for i := range n {
+			e := fmt.Sprintf("e%06d", i)
+			if err := s.ApplyOp(s.Add(e, clock.Dot{Replica: 1, Counter: uint64(i + 1)})); err != nil {
+				b.Fatal(err)
+			}
+			if i%10 == 0 {
+				rm, err := s.Remove(e)
+				if err == nil {
+					err = s.ApplyOp(rm)
+				}
+				if err != nil {
+					b.Fatal(err)
+				}
+			}
+		}
+		add := s.Add("new", clock.Dot{Replica: 2, Counter: 1})
+		rm, _ := orset.RemoveOp{Elem: "new", Dots: []clock.Dot{{Replica: 2, Counter: 1}}}.MarshalBinary()
+		for b.Loop() {
+			if err := s.ApplyOp(add); err != nil {
+				b.Fatal(err)
+			}
+			if err := s.ApplyOp(rm); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+}

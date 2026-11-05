@@ -110,30 +110,21 @@ func (s *State) MoveRecord(from, to int, id clock.Lamport) *State {
 // Records returns the IDs of the visible records in list order. A record
 // moved concurrently by two replicas appears more than once.
 func (s *State) Records() []string {
-	vs := s.order.Values()
-	out := make([]string, len(vs))
-	for i, v := range vs {
-		out[i] = string(v)
-	}
-	return out
+	return records(&s.order)
 }
 
 // Field returns a copy of the value of a field of a visible record and
 // whether it is set. The fields of invisible records are not reported, as
 // in the value.
 func (s *State) Field(recID, field string) ([]byte, bool) {
-	if !slices.Contains(fieldNames, field) || !s.visible(recID) {
-		return nil, false
-	}
-	return s.fields.Get(key(recID, field))
+	return getField(&s.order, &s.fields, recID, field)
 }
 
 // Duplicates returns the number of extra copies of record IDs among the
 // visible records: len(Records()) minus the number of distinct IDs. Only
 // concurrent moves make copies, so it is the numerator of metric M8.
 func (s *State) Duplicates() int {
-	recs := s.Records()
-	return len(recs) - len(distinct(recs))
+	return duplicates(&s.order)
 }
 
 // MaxTime returns the largest Lamport time in either part. The replica
@@ -145,6 +136,39 @@ func (s *State) MaxTime() uint64 {
 
 func (s *State) visible(recID string) bool {
 	return slices.Contains(s.Records(), recID)
+}
+
+// orderView and fieldView are the read sides of the two parts that both
+// variants share, so the state and the op variant show one value (D3).
+type orderView interface {
+	Values() [][]byte
+	Stats() crdt.Stats
+}
+
+type fieldView interface {
+	Get(k string) ([]byte, bool)
+	Stats() crdt.Stats
+}
+
+func records(o orderView) []string {
+	vs := o.Values()
+	out := make([]string, len(vs))
+	for i, v := range vs {
+		out[i] = string(v)
+	}
+	return out
+}
+
+func getField(o orderView, f fieldView, recID, field string) ([]byte, bool) {
+	if !slices.Contains(fieldNames, field) || !slices.Contains(records(o), recID) {
+		return nil, false
+	}
+	return f.Get(key(recID, field))
+}
+
+func duplicates(o orderView) int {
+	recs := records(o)
+	return len(recs) - len(distinct(recs))
 }
 
 // distinct returns the records without repeats, in order of first
@@ -180,12 +204,16 @@ func (s *State) Clone() *State {
 // ValueBytes returns the visible records in list order, copies included,
 // each with its set fields by ascending field name (tech.md §5.4).
 func (s *State) ValueBytes() []byte {
-	recs := s.Records()
+	return valueBytes(&s.order, &s.fields)
+}
+
+func valueBytes(o orderView, fv fieldView) []byte {
+	recs := records(o)
 	var w codec.Writer
 	w.Count(len(recs))
 	for _, r := range recs {
 		w.Text(r)
-		set := s.recordFields(r)
+		set := recordFields(fv, r)
 		w.Count(len(set))
 		for _, f := range set {
 			w.Text(f.name)
@@ -201,10 +229,10 @@ type field struct {
 }
 
 // recordFields returns the set fields of a record by ascending name.
-func (s *State) recordFields(recID string) []field {
+func recordFields(fv fieldView, recID string) []field {
 	var out []field
 	for _, f := range fieldNames {
-		if v, ok := s.fields.Get(key(recID, f)); ok {
+		if v, ok := fv.Get(key(recID, f)); ok {
 			out = append(out, field{name: f, value: v})
 		}
 	}
@@ -217,14 +245,18 @@ func (s *State) recordFields(recID string) []field {
 // removed field writes.
 func (s *State) Stats() crdt.Stats {
 	b, _ := s.MarshalBinary()
-	recs := distinct(s.Records())
+	return stats(&s.order, &s.fields, len(b))
+}
+
+func stats(o orderView, fv fieldView, stateBytes int) crdt.Stats {
+	recs := distinct(records(o))
 	st := crdt.Stats{
 		Live:       len(recs),
-		Tombstones: s.order.Stats().Tombstones + s.fields.Stats().Tombstones,
-		StateBytes: len(b),
+		Tombstones: o.Stats().Tombstones + fv.Stats().Tombstones,
+		StateBytes: stateBytes,
 	}
 	for _, r := range recs {
-		for _, f := range s.recordFields(r) {
+		for _, f := range recordFields(fv, r) {
 			st.PayloadBytes += len(f.value)
 		}
 	}
