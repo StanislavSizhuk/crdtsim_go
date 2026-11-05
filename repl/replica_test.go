@@ -58,7 +58,7 @@ func TestNewRejectsUnsupported(t *testing.T) {
 		kind crdt.Kind
 		mode repl.Mode
 	}{
-		{"gcounter op", crdt.KindGCounter, repl.ModeOp},
+		{"pncounter op until T3.4", crdt.KindPNCounter, repl.ModeOp},
 		{"baseline state", crdt.KindBaselineLWW, repl.ModeState},
 		{"baseline delta", crdt.KindBaselineLWW, repl.ModeDelta},
 		{"unknown mode", crdt.KindGCounter, repl.ModeOp + 1},
@@ -71,8 +71,8 @@ func TestNewRejectsUnsupported(t *testing.T) {
 			}
 		})
 	}
-	if _, err := repl.NewOracle(crdt.KindGCounter, repl.ModeOp); !errors.Is(err, repl.ErrUnsupported) {
-		t.Errorf("NewOracle(op) = %v, want ErrUnsupported", err)
+	if _, err := repl.NewOracle(crdt.KindPNCounter, repl.ModeOp); !errors.Is(err, repl.ErrUnsupported) {
+		t.Errorf("NewOracle(pncounter, op) = %v, want ErrUnsupported", err)
 	}
 	if _, err := repl.New(crdt.KindGCounter, repl.ModeState, 0, repl.Config{}); err == nil {
 		t.Error("New accepted ID 0, which is reserved for the relay")

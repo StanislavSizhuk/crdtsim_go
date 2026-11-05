@@ -116,16 +116,16 @@ func TestT15RelayStateMode(t *testing.T) {
 	})
 }
 
-// The relay supports the kinds and modes New does (tech.md §6.1); the
-// op-mode relay arrives with T3.3.
+// The relay supports the kinds and modes New does (tech.md §6.1); op mode
+// of the kinds other than G-Counter arrives with T3.4.
 func TestNewRelayModes(t *testing.T) {
-	for _, mode := range []repl.Mode{repl.ModeState, repl.ModeDelta} {
+	for _, mode := range []repl.Mode{repl.ModeState, repl.ModeDelta, repl.ModeOp} {
 		if r, err := repl.NewRelay(crdt.KindGCounter, mode, repl.Config{}); err != nil || r.ID() != 0 {
 			t.Errorf("NewRelay(mode %d) = %v, want the relay with ID 0", mode, err)
 		}
 	}
-	if _, err := repl.NewRelay(crdt.KindGCounter, repl.ModeOp, repl.Config{}); !errors.Is(err, repl.ErrUnsupported) {
-		t.Errorf("NewRelay(op) = %v, want ErrUnsupported", err)
+	if _, err := repl.NewRelay(crdt.KindPNCounter, repl.ModeOp, repl.Config{}); !errors.Is(err, repl.ErrUnsupported) {
+		t.Errorf("NewRelay(pncounter, op) = %v, want ErrUnsupported", err)
 	}
 	if _, err := repl.NewRelay(crdt.KindBaselineLWW, repl.ModeState, repl.Config{}); !errors.Is(err, repl.ErrUnsupported) {
 		t.Errorf("NewRelay(baseline) = %v, want ErrUnsupported", err)
