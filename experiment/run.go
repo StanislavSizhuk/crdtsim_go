@@ -132,7 +132,32 @@ func runOne(c *Config, kindName, modeName, topoName string, seed uint64) (sim.Re
 	if err != nil {
 		return sim.Result{}, err
 	}
-	return sim.Run(c.simConfig(topoNames[topoName]), devices, oracle, trace, seed)
+	res, err := sim.Run(c.simConfig(topoNames[topoName]), devices, oracle, trace, seed)
+	if err != nil {
+		return sim.Result{}, err
+	}
+	return res, addMoveDuplicates(&res, trace, oracle)
+}
+
+// addMoveDuplicates adds M8 move_duplicates to the summary of a run whose
+// trace has MoveRecord ops. It reads the oracle's final value, which every
+// device holds once the run converges, in the ListDoc layout (tech.md §10).
+func addMoveDuplicates(res *sim.Result, trace []workload.Op, oracle repl.Oracle) error {
+	moves := 0
+	for _, op := range trace {
+		if op.Kind == workload.OpMoveRecord {
+			moves++
+		}
+	}
+	if moves == 0 {
+		return nil
+	}
+	v, err := metrics.MoveDuplicates(oracle.ValueBytes(), moves)
+	if err != nil {
+		return err
+	}
+	res.Summary = append(res.Summary, metrics.Point{Metric: "move_duplicates", Value: v})
+	return nil
 }
 
 // simConfig converts the network, offline, sync and heal sections.
