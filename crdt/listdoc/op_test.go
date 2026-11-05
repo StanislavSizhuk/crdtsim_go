@@ -204,6 +204,11 @@ func TestOpAndStateAgree(t *testing.T) {
 			if os.Live != ss.Live || os.PayloadBytes != ss.PayloadBytes || os.Tombstones > ss.Tombstones || os.StateBytes != len(opEnc(t, r.op)) {
 				t.Fatalf("replica %d: op stats %+v, state stats %+v", i, os, ss)
 			}
+			// Both variants keep the order tombstones; only the state keeps
+			// removed field writes (tech.md §5.3).
+			if (os.TombstoneBytes == 0) != (os.Tombstones == 0) || (ss.TombstoneBytes == 0) != (ss.Tombstones == 0) || os.TombstoneBytes > ss.TombstoneBytes {
+				t.Fatalf("replica %d: TombstoneBytes op %+v, state %+v", i, os, ss)
+			}
 		}
 	})
 }

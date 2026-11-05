@@ -1,6 +1,7 @@
 package listdoc
 
 import (
+	"encoding/binary"
 	"fmt"
 	"slices"
 	"strconv"
@@ -251,10 +252,14 @@ func (s *State) Stats() crdt.Stats {
 
 func stats(o orderView, fv fieldView, stateBytes int) crdt.Stats {
 	recs := distinct(records(o))
+	os, fs := o.Stats(), fv.Stats() // order and field part sizes
 	st := crdt.Stats{
 		Live:       len(recs),
-		Tombstones: o.Stats().Tombstones + fv.Stats().Tombstones,
+		Tombstones: os.Tombstones + fs.Tombstones,
 		StateBytes: stateBytes,
+		// Each part sits in its length prefix, which shrinks with it.
+		TombstoneBytes: prefixed(os.StateBytes) - prefixed(os.StateBytes-os.TombstoneBytes) +
+			prefixed(fs.StateBytes) - prefixed(fs.StateBytes-fs.TombstoneBytes),
 	}
 	for _, r := range recs {
 		for _, f := range recordFields(fv, r) {
@@ -268,4 +273,10 @@ func stats(o orderView, fv fieldView, stateBytes int) crdt.Stats {
 // (crdt.Differ).
 func (s *State) Diff(x *State) *State {
 	return &State{order: *s.order.Diff(&x.order), fields: *s.fields.Diff(&x.fields)}
+}
+
+// prefixed returns the encoded length of n bytes with their uvarint length
+// prefix (tech.md §5.2).
+func prefixed(n int) int {
+	return len(binary.AppendUvarint(nil, uint64(n))) + n
 }

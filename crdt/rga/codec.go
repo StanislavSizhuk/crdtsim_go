@@ -20,20 +20,44 @@ const minNodeSize = 5
 
 // MarshalBinary encodes s canonically. It never fails.
 func (s *State) MarshalBinary() ([]byte, error) {
+	return s.encode(false), nil
+}
+
+// liveSize returns the length of the encoding of s without its tombstones:
+// without the deleted nodes and the tombstone set (tech.md §5.3,
+// TombstoneBytes). Children of deleted nodes stay, as orphans.
+func (s *State) liveSize() int {
+	return len(s.encode(true))
+}
+
+// encode writes s, or with liveOnly only its nodes that are not deleted
+// and no tombstones.
+func (s *State) encode(liveOnly bool) []byte {
+	ns := sortedIDs(s.nodes)
+	if liveOnly {
+		ns = slices.DeleteFunc(ns, func(id clock.Lamport) bool {
+			_, gone := s.deleted[id]
+			return gone
+		})
+	}
 	var w codec.Writer
 	w.Header(uint8(crdt.KindRGA))
-	w.Count(len(s.nodes))
-	for _, id := range sortedIDs(s.nodes) {
+	w.Count(len(ns))
+	for _, id := range ns {
 		n := s.nodes[id]
 		w.Lamport(id)
 		w.Lamport(n.origin)
 		w.Bytes(n.value)
 	}
+	if liveOnly {
+		w.Count(0)
+		return w.Data()
+	}
 	w.Count(len(s.deleted))
 	for _, id := range sortedIDs(s.deleted) {
 		w.Lamport(id)
 	}
-	return w.Data(), nil
+	return w.Data()
 }
 
 // UnmarshalBinary replaces s with the decoded state. Only the canonical

@@ -82,6 +82,11 @@ type Stats struct {
 	Tombstones   int // retained entries of removed elements
 	StateBytes   int // len(MarshalBinary())
 	PayloadBytes int // encoded bytes of user values only
+	// TombstoneBytes is StateBytes minus the length of the encoding of the
+	// same state with every removed element and its tombstone entry
+	// dropped: what a tombstone garbage collection would free (metric M4).
+	// It is 0 exactly when Tombstones is.
+	TombstoneBytes int
 }
 
 // ErrNoop is returned by a mutator that does not apply to the local view,

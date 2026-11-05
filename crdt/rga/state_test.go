@@ -5,6 +5,8 @@ import (
 	"slices"
 	"testing"
 
+	"pgregory.net/rapid"
+
 	"github.com/StanislavSizhuk/crdtsim/crdt"
 	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
 	"github.com/StanislavSizhuk/crdtsim/crdt/codec"
@@ -343,4 +345,79 @@ func TestCloneIsDeep(t *testing.T) {
 	if st := a.Stats(); st.Tombstones != 0 || a.MaxTime() != 2 {
 		t.Fatalf("changing the clone changed the original: %+v", st)
 	}
+}
+
+// liveEncoding parses an RGA state encoding by its layout (tech.md §5.4)
+// and encodes it again without the deleted nodes and the tombstone set:
+// the state a tombstone GC would leave (§5.3).
+func liveEncoding(t interface{ Fatalf(string, ...any) }, b []byte) []byte {
+	r := codec.NewReader(b)
+	r.Header(uint8(crdt.KindRGA))
+	type node struct {
+		id, origin clock.Lamport
+		value      []byte
+	}
+	nodes := make([]node, r.Count(5))
+	for i := range nodes {
+		nodes[i] = node{r.Lamport(), r.Lamport(), r.Bytes()}
+	}
+	deleted := map[clock.Lamport]bool{}
+	for range r.Count(2) {
+		deleted[r.Lamport()] = true
+	}
+	if err := r.Finish(); err != nil {
+		t.Fatalf("parse state: %v", err)
+	}
+	nodes = slices.DeleteFunc(nodes, func(n node) bool { return deleted[n.id] })
+	var w codec.Writer
+	w.Header(uint8(crdt.KindRGA))
+	w.Count(len(nodes))
+	for _, n := range nodes {
+		w.Lamport(n.id)
+		w.Lamport(n.origin)
+		w.Bytes(n.value)
+	}
+	w.Count(0)
+	return w.Data()
+}
+
+// TombstoneBytes is what a tombstone GC would free (tech.md §5.3): the
+// deleted nodes and the tombstone set. A deleted node goes even if it
+// anchors a live one, which stays as an orphan of the encoding.
+func TestTombstoneBytes(t *testing.T) {
+	s := list(1, "x", "y", "z")
+	if st := s.Stats(); st.TombstoneBytes != 0 {
+		t.Fatalf("TombstoneBytes without deletes = %d, want 0", st.TombstoneBytes)
+	}
+	s.DeleteAt(2)
+	if st, live := s.Stats(), list(1, "x", "y"); st.TombstoneBytes != st.StateBytes-len(enc(t, live)) {
+		t.Fatalf("TombstoneBytes = %d, want %d", st.TombstoneBytes, st.StateBytes-len(enc(t, live)))
+	}
+	s.DeleteAt(0) // x anchors y
+	var w codec.Writer
+	w.Header(uint8(crdt.KindRGA))
+	w.Count(1)
+	w.Lamport(id(2, 1))
+	w.Lamport(id(1, 1))
+	w.Bytes([]byte("y"))
+	w.Count(0)
+	if st := s.Stats(); st.TombstoneBytes != st.StateBytes-len(w.Data()) {
+		t.Fatalf("TombstoneBytes = %d, want %d", st.TombstoneBytes, st.StateBytes-len(w.Data()))
+	}
+}
+
+// On every reachable state TombstoneBytes matches its definition, and it
+// is 0 exactly when there are no tombstones.
+func TestTombstoneBytesOfHistories(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		for _, s := range genSnapshots(t) {
+			st := s.Stats()
+			if want := st.StateBytes - len(liveEncoding(t, enc(t, s))); st.TombstoneBytes != want {
+				t.Fatalf("TombstoneBytes = %d, want %d", st.TombstoneBytes, want)
+			}
+			if (st.TombstoneBytes == 0) != (st.Tombstones == 0) {
+				t.Fatalf("TombstoneBytes %d with %d tombstones", st.TombstoneBytes, st.Tombstones)
+			}
+		}
+	})
 }
