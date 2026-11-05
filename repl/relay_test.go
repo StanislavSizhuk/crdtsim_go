@@ -124,7 +124,7 @@ func TestNewRelayModes(t *testing.T) {
 			t.Errorf("NewRelay(mode %d) = %v, want ErrUnsupported", mode, err)
 		}
 	}
-	if _, err := repl.NewRelay(crdt.KindListDoc, repl.ModeState, repl.Config{}); !errors.Is(err, repl.ErrUnsupported) {
-		t.Errorf("NewRelay(listdoc) = %v, want ErrUnsupported", err)
+	if _, err := repl.NewRelay(crdt.KindBaselineLWW, repl.ModeState, repl.Config{}); !errors.Is(err, repl.ErrUnsupported) {
+		t.Errorf("NewRelay(baseline) = %v, want ErrUnsupported", err)
 	}
 }
