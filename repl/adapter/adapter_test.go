@@ -6,6 +6,7 @@ import (
 
 	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
 	"github.com/StanislavSizhuk/crdtsim/crdt/gcounter"
+	"github.com/StanislavSizhuk/crdtsim/crdt/lwwreg"
 	"github.com/StanislavSizhuk/crdtsim/crdt/pncounter"
 	"github.com/StanislavSizhuk/crdtsim/repl/adapter"
 	"github.com/StanislavSizhuk/crdtsim/workload"
@@ -110,5 +111,41 @@ func TestPNCounterStateRejects(t *testing.T) {
 				t.Fatalf("rejected op changed the state to %d", s.Value())
 			}
 		})
+	}
+}
+
+// OpSet writes op.Value with the next tick of the replica's clock, the one
+// tick of the op (tech.md §5.4).
+func TestLWWRegisterState(t *testing.T) {
+	c := ctx(2)
+	c.Clock.Observe(6)
+	s := lwwreg.New()
+	op := workload.Op{Kind: workload.OpSet, Value: []byte("v1")}
+	delta, err := adapter.LWWRegisterState(c, s, op)
+	if err != nil {
+		t.Fatal(err)
+	}
+	op.Value[0] = 'X'
+	want := clock.Lamport{Time: 7, Replica: 2}
+	for name, st := range map[string]*lwwreg.State{"state": s, "delta": delta} {
+		if v, ok := st.Value(); !ok || string(v) != "v1" || st.TS() != want {
+			t.Errorf("%s: value %q, set %v, TS %+v; want v1 at %+v", name, v, ok, st.TS(), want)
+		}
+	}
+	if ts := c.Clock.Tick(); ts.Time != 8 {
+		t.Fatalf("clock after one op ticks to %d, want 8", ts.Time)
+	}
+}
+
+func TestLWWRegisterStateRejectsWrongKind(t *testing.T) {
+	for _, k := range []workload.OpKind{workload.OpInc, workload.OpAdd, workload.OpPut} {
+		s := lwwreg.New()
+		c := ctx(1)
+		if _, err := adapter.LWWRegisterState(c, s, workload.Op{Kind: k}); !errors.Is(err, adapter.ErrWrongKind) {
+			t.Errorf("op kind %d: error = %v, want ErrWrongKind", k, err)
+		}
+		if _, ok := s.Value(); ok || c.Clock.Tick().Time != 1 {
+			t.Errorf("op kind %d: a rejected op set the register or ticked the clock", k)
+		}
 	}
 }
