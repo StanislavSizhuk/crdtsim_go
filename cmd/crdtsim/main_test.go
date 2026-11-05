@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/StanislavSizhuk/crdtsim/workload"
 )
 
 const smokeConfig = "../../experiments/e0-smoke.yaml"
@@ -121,5 +123,64 @@ func TestRunExitCodes(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(tmp, "stuck", "summary.csv")); err != nil {
 		t.Errorf("rows of a run without convergence were not written: %v", err)
+	}
+}
+
+// tech.md §12: trace writes the JSONL trace of a config for one seed; the
+// same seed writes the same file, and the file reads back as a trace.
+func TestTrace(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, seed string) []byte {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		var stdout, stderr bytes.Buffer
+		if code := run([]string{"trace", "-config", smokeConfig, "-seed", seed, "-out", path}, &stdout, &stderr); code != exitOK {
+			t.Fatalf("exit code = %d, want %d; stderr: %s", code, exitOK, stderr.String())
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	a, b, other := write("a.jsonl", "1"), write("b.jsonl", "1"), write("c.jsonl", "2")
+	if !bytes.Equal(a, b) {
+		t.Error("two traces of seed 1 differ")
+	}
+	if bytes.Equal(a, other) {
+		t.Error("seeds 1 and 2 wrote the same trace")
+	}
+	ops, err := workload.ReadJSONL(bytes.NewReader(a))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ops) != 8*100 {
+		t.Errorf("trace has %d ops, want the smoke config's 8 × 100", len(ops))
+	}
+}
+
+func TestTraceExitCodes(t *testing.T) {
+	tmp := t.TempDir()
+	tests := []struct {
+		name string
+		args []string
+		want int
+	}{
+		{"no flags", []string{"trace"}, exitConfig},
+		{"no output", []string{"trace", "-config", smokeConfig}, exitConfig},
+		{"extra argument", []string{"trace", "-config", smokeConfig, "-out", filepath.Join(tmp, "t"), "x"}, exitConfig},
+		{"missing config", []string{"trace", "-config", filepath.Join(tmp, "none.yaml"), "-out", filepath.Join(tmp, "t")}, exitConfig},
+		{"output is a directory", []string{"trace", "-config", smokeConfig, "-out", tmp}, exitRuntime},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			if got := run(tt.args, &stdout, &stderr); got != tt.want {
+				t.Errorf("exit code = %d, want %d; stderr: %s", got, tt.want, stderr.String())
+			}
+			if stderr.Len() == 0 {
+				t.Error("failure without a message on stderr")
+			}
+		})
 	}
 }

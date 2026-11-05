@@ -189,10 +189,7 @@ func TestT16Determinism(t *testing.T) {
 // change it.
 func TestTraceIgnoresNetwork(t *testing.T) {
 	c := loadSmoke(t)
-	base, err := experiment.Trace(c, "gcounter", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
+	base := experiment.Trace(c, 1)
 	if len(base) == 0 {
 		t.Fatal("smoke trace is empty")
 	}
@@ -211,35 +208,24 @@ func TestTraceIgnoresNetwork(t *testing.T) {
 			c.Offline = experiment.Offline{FlapOnlineMean: 60_000, FlapOfflineMean: 5_000}
 		}},
 		{"heal", func(c *experiment.Config) { c.Heal = experiment.Heal{Clean: false, Max: 1} }},
+		// Section 7: all kinds of a config share one trace.
+		{"kind", func(c *experiment.Config) { c.Kind = []string{"pncounter", "gcounter"} }},
 	}
 	for _, tt := range same {
 		t.Run(tt.name, func(t *testing.T) {
 			changed := *c
 			tt.change(&changed)
-			got, err := experiment.Trace(&changed, "gcounter", 1)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !reflect.DeepEqual(got, base) {
+			if got := experiment.Trace(&changed, 1); !reflect.DeepEqual(got, base) {
 				t.Errorf("changing %s changed the trace", tt.name)
 			}
 		})
 	}
-	other, err := experiment.Trace(c, "gcounter", 2)
-	if err != nil {
-		t.Fatal(err)
-	}
+	other := experiment.Trace(c, 2)
 	longer := *c
 	longer.Workload.OpsPerReplica++
-	more, err := experiment.Trace(&longer, "gcounter", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
+	more := experiment.Trace(&longer, 1)
 	if reflect.DeepEqual(other, base) || reflect.DeepEqual(more, base) {
 		t.Error("the trace ignores the seed or the workload")
-	}
-	if _, err := experiment.Trace(c, "gcounterz", 1); !errors.Is(err, experiment.ErrConfig) {
-		t.Errorf("Trace of an unknown kind = %v, want ErrConfig", err)
 	}
 }
 
@@ -392,8 +378,25 @@ func kindConfig(t *testing.T, kind, mix string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	src := strings.Replace(string(smoke), "kind: [gcounter]", "kind: ["+kind+"]", 1)
-	return strings.Replace(src, "mix: {inc: 1}", "mix: {"+mix+"}", 1)
+	return withKind(t, string(smoke), kind, mix)
+}
+
+// withKind sets the kind and the mix of a smoke config, with a key space
+// and a value size for the kinds that draw elements and values (tech.md §7).
+func withKind(t *testing.T, src, kind, mix string) string {
+	t.Helper()
+	for _, r := range [][2]string{
+		{"kind: [gcounter]", "kind: [" + kind + "]"},
+		{"mix: {inc: 1}", "mix: {" + mix + "}"},
+		{"key_space: 0", "key_space: 20"},
+		{"value_size: 0", "value_size: 8"},
+	} {
+		if !strings.Contains(src, r[0]) {
+			t.Fatalf("smoke config has no %q", r[0])
+		}
+		src = strings.Replace(src, r[0], r[1], 1)
+	}
+	return src
 }
 
 // Each implemented kind accepts its op kinds (tech.md §12.1) and its runs
@@ -405,7 +408,7 @@ func TestRunSeedKinds(t *testing.T) {
 		{"orset", "add: 2, remove: 1", "dec: 1"},
 		{"ormap", "put: 2, delete: 1", "add: 1"},
 		{"rga", "insert: 2, delete_at: 1, move: 1", "put: 1"},
-		{"listdoc", "add_record: 2, delete_record: 1, move_record: 1", "insert: 1"},
+		{"listdoc", "add_record: 2, delete_record: 1, edit_field: 2, move_record: 1", "insert: 1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.kind, func(t *testing.T) {
@@ -438,14 +441,48 @@ func TestRunSeedKinds(t *testing.T) {
 	if _, err := experiment.Load(strings.NewReader(kindConfig(t, "pncounter, gcounter", "inc: 1, dec: 1"))); !errors.Is(err, experiment.ErrConfig) {
 		t.Errorf("dec with a gcounter: Load = %v, want ErrConfig", err)
 	}
-	// edit_field applies to listdoc, but until T4.1 the trace has no field
-	// to edit, so it is not supported yet (tech.md §12.1).
-	_, err := experiment.Load(strings.NewReader(kindConfig(t, "listdoc", "add_record: 1, edit_field: 1")))
-	if !errors.Is(err, experiment.ErrConfig) || !strings.Contains(err.Error(), "not supported yet") {
-		t.Errorf("edit_field: Load = %v, want ErrConfig, not supported yet", err)
+}
+
+// Add and put draw their element or key from the key space, so a mix that
+// gives them weight needs key_space ≥ 1 (tech.md §12.1).
+func TestLoadKeySpace(t *testing.T) {
+	for _, tt := range []struct{ kind, mix string }{{"orset", "add: 1, remove: 1"}, {"ormap", "put: 1"}} {
+		src := strings.Replace(kindConfig(t, tt.kind, tt.mix), "key_space: 20", "key_space: 0", 1)
+		if _, err := experiment.Load(strings.NewReader(src)); !errors.Is(err, experiment.ErrConfig) || !strings.Contains(err.Error(), "key_space") {
+			t.Errorf("%s with key_space 0: Load = %v, want ErrConfig about key_space", tt.kind, err)
+		}
 	}
-	if _, err := experiment.Load(strings.NewReader(kindConfig(t, "listdoc", "add_record: 1, edit_field: 0"))); err != nil {
-		t.Errorf("edit_field with weight 0: Load = %v, want nil", err)
+	src := strings.Replace(kindConfig(t, "orset", "add: 0, remove: 1"), "key_space: 20", "key_space: 0", 1)
+	if _, err := experiment.Load(strings.NewReader(src)); err != nil {
+		t.Errorf("remove only with key_space 0: Load = %v, want nil", err)
+	}
+}
+
+// With T4.1 the trace fills op.Field, so edit_field runs: listdoc records
+// get fields other than name, in every mode.
+func TestEditFieldRuns(t *testing.T) {
+	c, err := experiment.Load(strings.NewReader(kindConfig(t, "listdoc", "add_record: 1, edit_field: 3")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	edits := 0
+	for _, op := range experiment.Trace(c, 1) {
+		if op.Field != "" {
+			edits++
+		}
+	}
+	if edits == 0 {
+		t.Fatal("the trace has no edit_field op with a field")
+	}
+	c.Mode = []string{"state", "delta", "op"}
+	out, err := experiment.RunSeed(c, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range out.Summary {
+		if r.Metric == "skipped_ops" && r.Value >= float64(edits) {
+			t.Errorf("%s: %v of %d edits skipped", r.Mode, r.Value, edits)
+		}
 	}
 }
 
@@ -604,7 +641,7 @@ var e0Kinds = []struct{ kind, mix string }{
 	{"orset", "add: 2, remove: 1"},
 	{"ormap", "put: 2, delete: 1"},
 	{"rga", "insert: 2, delete_at: 1, move: 1"},
-	{"listdoc", "add_record: 2, delete_record: 1, move_record: 1"},
+	{"listdoc", "add_record: 2, delete_record: 1, edit_field: 2, move_record: 1"},
 }
 
 // Full E0 (T3.4; short in go test -short, T18): with loss 0.3 in the heal
@@ -619,8 +656,7 @@ func TestE0AllModes(t *testing.T) {
 	faulty := faultySmoke(t)
 	for _, k := range e0Kinds {
 		t.Run(k.kind, func(t *testing.T) {
-			src := strings.Replace(faulty, "kind: [gcounter]", "kind: ["+k.kind+"]", 1)
-			src = strings.Replace(src, "mix: {inc: 1}", "mix: {"+k.mix+"}", 1)
+			src := withKind(t, faulty, k.kind, k.mix)
 			c, err := experiment.Load(strings.NewReader(src))
 			if err != nil {
 				t.Fatal(err)
@@ -662,8 +698,7 @@ func TestE0DeltaMode(t *testing.T) {
 	faulty := faultySmoke(t)
 	for _, k := range e0Kinds {
 		t.Run(k.kind, func(t *testing.T) {
-			src := strings.Replace(faulty, "kind: [gcounter]", "kind: ["+k.kind+"]", 1)
-			src = strings.Replace(src, "mix: {inc: 1}", "mix: {"+k.mix+"}", 1)
+			src := withKind(t, faulty, k.kind, k.mix)
 			c, err := experiment.Load(strings.NewReader(src))
 			if err != nil {
 				t.Fatal(err)
