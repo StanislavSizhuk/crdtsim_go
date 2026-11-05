@@ -11,6 +11,7 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt/ormap"
 	"github.com/StanislavSizhuk/crdtsim/crdt/orset"
 	"github.com/StanislavSizhuk/crdtsim/crdt/pncounter"
+	"github.com/StanislavSizhuk/crdtsim/crdt/rga"
 	"github.com/StanislavSizhuk/crdtsim/repl/adapter"
 	"github.com/StanislavSizhuk/crdtsim/workload"
 )
@@ -107,6 +108,8 @@ func newReplica(kind crdt.Kind, mode Mode, id clock.ReplicaID, _ Config) (Replic
 			return newStateReplica(id, orset.New, adapter.ORSetState), nil
 		case crdt.KindORMap:
 			return newStateReplica(id, ormap.New, adapter.ORMapState), nil
+		case crdt.KindRGA:
+			return newStateReplica(id, rga.New, adapter.RGAState), nil
 		}
 	}
 	return nil, fmt.Errorf("repl: kind %d, mode %d: %w", kind, mode, ErrUnsupported)
@@ -133,6 +136,8 @@ func NewOracle(kind crdt.Kind, mode Mode) (Oracle, error) {
 			return newLatticeOracle(orset.New), nil
 		case crdt.KindORMap:
 			return newLatticeOracle(ormap.New), nil
+		case crdt.KindRGA:
+			return newLatticeOracle(rga.New), nil
 		}
 	}
 	return nil, fmt.Errorf("repl: oracle for kind %d, mode %d: %w", kind, mode, ErrUnsupported)

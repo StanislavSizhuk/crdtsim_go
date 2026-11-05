@@ -60,7 +60,7 @@ func TestNewRejectsUnsupported(t *testing.T) {
 	}{
 		{"gcounter delta", crdt.KindGCounter, repl.ModeDelta},
 		{"gcounter op", crdt.KindGCounter, repl.ModeOp},
-		{"rga state", crdt.KindRGA, repl.ModeState},
+		{"listdoc state", crdt.KindListDoc, repl.ModeState},
 		{"baseline op", crdt.KindBaselineLWW, repl.ModeOp},
 	}
 	for _, tt := range tests {
@@ -340,6 +340,72 @@ func TestORMapReplicasConverge(t *testing.T) {
 		}
 		if st := r.Stats(); st.Tombstones != 1 || st.Live != 2 {
 			t.Errorf("replica %d Stats() = %+v, want 1 tombstone and 2 keys", id, st)
+		}
+	}
+}
+
+// The 5.4 Lamport rule through replicas: the state replica observes every
+// merged node ID, so an insert made after a merge lands where it was asked,
+// in front of the merged node that follows its origin; concurrent inserts
+// at one place come out in the same order everywhere and match the oracle.
+func TestRGAInsertAfterMergeLandsWhereAsked(t *testing.T) {
+	oracle, err := repl.NewOracle(crdt.KindRGA, repl.ModeState)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[clock.ReplicaID]repl.Replica{}
+	for id := clock.ReplicaID(1); id <= 2; id++ {
+		if byID[id], err = repl.New(crdt.KindRGA, repl.ModeState, id, repl.Config{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var opID uint64
+	local := func(id clock.ReplicaID, kind workload.OpKind, v string, pos float64) error {
+		t.Helper()
+		opID++
+		e, err := byID[id].Local(workload.Op{ID: opID, Replica: id, Kind: kind, Value: []byte(v), Pos: pos})
+		if err == nil {
+			err = oracle.Absorb(e)
+		}
+		return err
+	}
+	list := func(vs ...string) []byte {
+		var w codec.Writer
+		w.Count(len(vs))
+		for _, v := range vs {
+			w.Bytes([]byte(v))
+		}
+		return w.Data()
+	}
+	if err := local(2, workload.OpDeleteAt, "", 0); !errors.Is(err, repl.ErrNoop) {
+		t.Fatalf("delete from an empty list = %v, want ErrNoop", err)
+	}
+	if err := local(1, workload.OpInsert, "a", 0); err != nil {
+		t.Fatal(err)
+	}
+	sendAll(t, byID[1], byID)
+	if err := local(2, workload.OpInsert, "b", 0.9); err != nil { // after a
+		t.Fatal(err)
+	}
+	sendAll(t, byID[2], byID)
+	if err := local(1, workload.OpInsert, "c", 0.5); err != nil { // between a and b
+		t.Fatal(err)
+	}
+	if got := byID[1].ValueBytes(); !bytes.Equal(got, list("a", "c", "b")) {
+		t.Fatalf("replica 1 list %x, want [a c b]: the insert after the merge jumped", got)
+	}
+	if err := local(2, workload.OpInsert, "d", 0.5); err != nil { // between a and b, concurrently
+		t.Fatal(err)
+	}
+	sendAll(t, byID[1], byID)
+	sendAll(t, byID[2], byID)
+	want := list("a", "d", "c", "b")
+	if got := oracle.ValueBytes(); !bytes.Equal(got, want) {
+		t.Fatalf("oracle list %x, want [a d c b] %x", got, want)
+	}
+	for id, r := range byID {
+		if got := r.ValueBytes(); !bytes.Equal(got, want) {
+			t.Errorf("replica %d list %x, want %x", id, got, want)
 		}
 	}
 }
