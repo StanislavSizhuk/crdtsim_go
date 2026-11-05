@@ -195,6 +195,7 @@ var (
 		crdt.KindPNCounter:   {workload.OpInc, workload.OpDec},
 		crdt.KindLWWRegister: {workload.OpSet},
 		crdt.KindORSet:       {workload.OpAdd, workload.OpRemove},
+		crdt.KindORMap:       {workload.OpPut, workload.OpDelete},
 	}
 )
 
