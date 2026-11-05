@@ -11,10 +11,22 @@ type eventKind uint8
 
 // Event kinds.
 const (
-	evOp      eventKind = iota + 1 // the next op of the trace
-	evTimer                        // an anti-entropy round of one device
-	evDeliver                      // a message reaches its receiver
-	evSample                       // metric sample and convergence check
+	evOp        eventKind = iota + 1 // the next op of the trace
+	evTimer                          // an anti-entropy round of one device
+	evDeliver                        // a message reaches its receiver
+	evSample                         // metric sample and convergence check
+	evConn                           // a device goes offline or comes back
+	evPartition                      // a partition starts or ends
+)
+
+// connChange is what an evConn changes (tech.md §8.3).
+type connChange uint8
+
+// Connection changes.
+const (
+	flapToggle connChange = iota + 1 // a flap period ends: online ↔ offline
+	longStart                        // the long-offline period starts
+	longEnd                          // the long-offline period ends
 )
 
 type event struct {
@@ -22,9 +34,11 @@ type event struct {
 	seq     uint64 // set by queue.push
 	kind    eventKind
 	op      int             // evOp: index into the trace
-	node    int             // evTimer, evDeliver: index of the target device
+	node    int             // evTimer, evDeliver, evConn: index of the target device
 	from    clock.ReplicaID // evDeliver
 	payload []byte          // evDeliver
+	conn    connChange      // evConn
+	part    int             // evPartition: index of the partition that starts; -1 when one ends
 }
 
 // queue is the event queue of a run: a min-heap by (at, seq), where seq
