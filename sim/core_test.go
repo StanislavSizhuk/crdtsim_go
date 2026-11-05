@@ -99,9 +99,10 @@ func TestTimerJitter(t *testing.T) {
 	}
 }
 
-// The timers and the network draw from separate streams (tech.md §8.1).
-// Other latencies, fanouts, loss or duplication change which messages exist
-// and when they arrive, but not when rounds and ops run.
+// The timers, the offline schedule and the network draw from separate
+// streams (tech.md §8.1). Other latencies, fanouts, loss, duplication or
+// partitions change which messages exist and when they arrive, but not when
+// rounds and ops run, also while devices flap and go offline for long.
 func TestNetworkDoesNotShiftRoundsOrOps(t *testing.T) {
 	const replicas = 6
 	trace := workload.Generate(workload.Params{
@@ -116,17 +117,23 @@ func TestNetworkDoesNotShiftRoundsOrOps(t *testing.T) {
 		}
 		return log
 	}
-	base := run(probeCfg)
+	offline := probeCfg
+	offline.FlapOnlineMean, offline.FlapOfflineMean = 10_000, 3_000
+	offline.LongOfflineFraction, offline.LongOfflineStart, offline.LongOfflineDuration = 0.3, 5_000, 30_000
+	base := run(offline)
 	variants := map[string]func(*sim.Config){
 		"latency base":   func(c *sim.Config) { c.LatencyBase = 3_000 },
 		"latency jitter": func(c *sim.Config) { c.LatencyJitter = 2_500 },
 		"fanout":         func(c *sim.Config) { c.Fanout = 4 },
 		"loss":           func(c *sim.Config) { c.Loss = 0.3 },
 		"dup":            func(c *sim.Config) { c.Dup = 0.2 },
+		"partitions": func(c *sim.Config) {
+			c.Partitions = []sim.Partition{{From: 0, To: 40_000, Groups: [][]clock.ReplicaID{{1, 2, 3}}}}
+		},
 	}
 	for name, change := range variants {
 		t.Run(name, func(t *testing.T) {
-			cfg := probeCfg
+			cfg := offline
 			change(&cfg)
 			got := run(cfg)
 			if reflect.DeepEqual(got.sent, base.sent) && reflect.DeepEqual(got.arrived, base.arrived) {
