@@ -14,6 +14,7 @@ import (
 
 var (
 	_ crdt.Lattice[*State] = (*State)(nil)
+	_ crdt.Differ[*State]  = (*State)(nil)
 	_ crdt.Clocked         = (*State)(nil)
 )
 
@@ -272,4 +273,27 @@ func sortedDots[V any](m map[clock.Dot]V) []clock.Dot {
 // encoding fields.
 func compareDots(a, b clock.Dot) int {
 	return cmp.Or(cmp.Compare(a.Replica, b.Replica), cmp.Compare(a.Counter, b.Counter))
+}
+
+// Diff returns the writes and tombstones of s that x lacks (crdt.Differ).
+// A dot carries one write, so comparing dots suffices.
+func (s *State) Diff(x *State) *State {
+	d := New()
+	for k, ws := range s.entries {
+		for t, e := range ws {
+			if _, ok := x.entries[k][t]; ok {
+				continue
+			}
+			if d.entries[k] == nil {
+				d.entries[k] = writes{}
+			}
+			d.entries[k][t] = e.clone()
+		}
+	}
+	for t := range s.removed {
+		if _, ok := x.removed[t]; !ok {
+			d.removed[t] = struct{}{}
+		}
+	}
+	return d
 }

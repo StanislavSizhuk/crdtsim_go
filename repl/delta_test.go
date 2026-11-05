@@ -200,11 +200,12 @@ func TestT14TruncatedBufferSendsFull(t *testing.T) {
 func TestDeltaStats(t *testing.T) {
 	a, b := newDelta(t, crdt.KindGCounter, 1, 0), newDelta(t, crdt.KindGCounter, 2, 0)
 	effect := inc(t, a, 1)
-	if st := a.Stats(); st.BufferBytes != len(effect) || st.ClockBytes != 2 || st.Live != 1 {
-		t.Fatalf("Stats() = %+v, want the %d-byte delta in the buffer and empty tables", st, len(effect))
+	// The buffer holds the delta and the one-byte origin 1 (tech.md §6.1).
+	if st := a.Stats(); st.BufferBytes != len(effect)+1 || st.ClockBytes != 2 || st.Live != 1 {
+		t.Fatalf("Stats() = %+v, want the %d-byte delta with its origin in the buffer and empty tables", st, len(effect))
 	}
 	a.OnTimer(0, []clock.ReplicaID{2}) // lost
-	if st := a.Stats(); st.BufferBytes != len(effect) || st.ClockBytes != 1+3 {
+	if st := a.Stats(); st.BufferBytes != len(effect)+1 || st.ClockBytes != 1+3 {
 		t.Fatalf("Stats() in first contact = %+v, want the delta buffered, A empty and F {2: 1}", st)
 	}
 	exchange(t, a, b)

@@ -10,6 +10,7 @@ import (
 
 var (
 	_ crdt.Lattice[*State] = (*State)(nil)
+	_ crdt.Differ[*State]  = (*State)(nil)
 	_ crdt.Clocked         = (*State)(nil)
 )
 
@@ -103,4 +104,13 @@ func (s *State) Stats() crdt.Stats {
 		st.Live = 1
 	}
 	return st
+}
+
+// Diff returns a copy of s if its write is newer than that of x, else the
+// unset register (crdt.Differ).
+func (s *State) Diff(x *State) *State {
+	if x.ts.Less(s.ts) {
+		return s.Clone()
+	}
+	return New()
 }

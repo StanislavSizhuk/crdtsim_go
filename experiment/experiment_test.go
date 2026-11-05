@@ -483,6 +483,35 @@ func TestRunSeedDeltaMode(t *testing.T) {
 	}
 }
 
+// Delta mode sends changes, not states (tech.md §6.3, BP and RR; the E2
+// hypothesis): on the listdoc smoke run it needs at most a quarter of the
+// state mode's traffic in both topologies. Without BP a device echoes the
+// relay's deltas back and the star intervals grow to the full state;
+// without RR received deltas are forwarded whole and gossip intervals do.
+func TestDeltaTrafficBelowState(t *testing.T) {
+	c, err := experiment.Load(strings.NewReader(kindConfig(t, "listdoc", "add_record: 2, delete_record: 1, move_record: 1")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Mode = []string{"state", "delta"}
+	c.Topology = []string{"star", "gossip"}
+	out, err := experiment.RunSeed(c, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	traffic := map[string]float64{} // by mode/topology
+	for _, r := range out.Summary {
+		if r.Metric == "traffic_bytes" {
+			traffic[r.Mode+"/"+r.Topo] = r.Value
+		}
+	}
+	for _, topo := range c.Topology {
+		if d, s := traffic["delta/"+topo], traffic["state/"+topo]; d == 0 || d > s/4 {
+			t.Errorf("%s: delta mode sent %v bytes, state mode %v; want at most a quarter", topo, d, s)
+		}
+	}
+}
+
 // T16 in delta mode with every fault and a truncating buffer: one seed
 // gives byte-identical CSVs.
 func TestT16DeterminismDeltaMode(t *testing.T) {

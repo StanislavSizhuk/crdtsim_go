@@ -6,7 +6,10 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt/codec"
 )
 
-var _ crdt.Lattice[*State] = (*State)(nil)
+var (
+	_ crdt.Lattice[*State] = (*State)(nil)
+	_ crdt.Differ[*State]  = (*State)(nil)
+)
 
 // State is the G-Counter lattice: the number of increments of every replica.
 // The zero value is the empty counter (bottom).
@@ -91,4 +94,21 @@ func valueBytes(v uint64) []byte {
 	var w codec.Writer
 	w.Uvarint(v)
 	return w.Data()
+}
+
+// Diff returns the entries of s above those of x: the part of s that x
+// lacks (crdt.Differ).
+func (s *State) Diff(x *State) *State {
+	return &State{counts: above(s.counts, x.counts)}
+}
+
+// above returns the entries of v larger than those of w.
+func above(v, w clock.VersionVector) clock.VersionVector {
+	d := clock.VersionVector{}
+	for r, n := range v {
+		if n > w.Get(r) {
+			d[r] = n
+		}
+	}
+	return d
 }

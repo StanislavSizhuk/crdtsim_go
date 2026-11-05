@@ -346,3 +346,27 @@ func FuzzStateUnmarshal(f *testing.F) {
 		}
 	})
 }
+
+// Diff (crdt.Differ, the RR rule of tech.md §6.3): x ⊔ diff(d, x) = x ⊔ d,
+// diff(d, x) ⊑ d, it holds nothing x has, so diffing it again changes
+// nothing, it is bottom exactly when d ⊑ x, and d and x stay unchanged.
+func TestDiff(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		snaps := genSnapshots(t)
+		d, x := pick(t, snaps, "d"), pick(t, snaps, "x")
+		dBefore, xBefore := enc(t, d), enc(t, x)
+		delta := d.Diff(x)
+		switch {
+		case !equalStates(t, join(x, delta), join(x, d)):
+			t.Fatal("x ⊔ diff(d, x) != x ⊔ d")
+		case !delta.Leq(d):
+			t.Fatal("diff(d, x) is not below d")
+		case !equalStates(t, delta.Diff(x), delta):
+			t.Fatal("diff(d, x) holds something x has")
+		case d.Leq(x) != equalStates(t, delta, rga.New()):
+			t.Fatalf("d ⊑ x is %v, but diff(d, x) is bottom: %v", d.Leq(x), !d.Leq(x))
+		case !bytes.Equal(enc(t, d), dBefore) || !bytes.Equal(enc(t, x), xBefore):
+			t.Fatal("Diff changed its arguments")
+		}
+	})
+}

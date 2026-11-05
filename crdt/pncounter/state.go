@@ -6,7 +6,10 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt/codec"
 )
 
-var _ crdt.Lattice[*State] = (*State)(nil)
+var (
+	_ crdt.Lattice[*State] = (*State)(nil)
+	_ crdt.Differ[*State]  = (*State)(nil)
+)
 
 // State is the PN-Counter lattice: a grow-only counter P of increments and
 // one N of decrements. Both only grow, so the pair is a lattice even though
@@ -118,4 +121,21 @@ func (s *State) init() {
 	if s.n == nil {
 		s.n = clock.VersionVector{}
 	}
+}
+
+// Diff returns the entries of P and N of s above those of x: the part of s
+// that x lacks (crdt.Differ).
+func (s *State) Diff(x *State) *State {
+	return &State{p: above(s.p, x.p), n: above(s.n, x.n)}
+}
+
+// above returns the entries of v larger than those of w.
+func above(v, w clock.VersionVector) clock.VersionVector {
+	d := clock.VersionVector{}
+	for r, n := range v {
+		if n > w.Get(r) {
+			d[r] = n
+		}
+	}
+	return d
 }

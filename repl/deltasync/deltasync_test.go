@@ -18,7 +18,7 @@ import (
 type setReplica = deltasync.Replica[*orset.State]
 
 func newSet(id clock.ReplicaID, maxBytes int) *setReplica {
-	return deltasync.New(orset.New, clock.NewLamportClock(id), maxBytes)
+	return deltasync.New(id, orset.New, clock.NewLamportClock(id), maxBytes)
 }
 
 // add adds e with the next dot of replica id and records the delta, as a
@@ -68,7 +68,7 @@ func silent(t testing.TB, r *setReplica, peers ...clock.ReplicaID) {
 // deliver merges m into r and passes the ack back to the sender.
 func deliver(t testing.TB, m deltasync.Msg, from *setReplica, fromID clock.ReplicaID, to *setReplica, toID clock.ReplicaID) {
 	t.Helper()
-	ack, err := to.Merge(m)
+	ack, err := to.Merge(fromID, m)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,12 +139,12 @@ func TestMergeDuplicateChangesNothing(t *testing.T) {
 	a, b := newSet(1, 0), newSet(2, 0)
 	add(t, a, 1, 1, "x")
 	m := round(t, a, 2)
-	if _, err := b.Merge(m); err != nil {
+	if _, err := b.Merge(1, m); err != nil {
 		t.Fatal(err)
 	}
 	state, buffer := encode(t, b.State()), b.BufferBytes()
 	for range 3 {
-		ack, err := b.Merge(m)
+		ack, err := b.Merge(1, m)
 		if err != nil || ack != m.Seq {
 			t.Fatalf("duplicate Merge = %d, %v; want ack %d", ack, err, m.Seq)
 		}
@@ -263,7 +263,7 @@ func TestLateFirstAckGetsDeltas(t *testing.T) {
 		t.Fatalf("ClockBytes() = %d, want an empty A and F with two peers", a.ClockBytes())
 	}
 	deliver(t, sends[0].Msg, a, 1, b, 2)
-	lateAck, err := c.Merge(sends[1].Msg) // its ack is delayed
+	lateAck, err := c.Merge(1, sends[1].Msg) // its ack is delayed
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,9 +289,9 @@ func TestLateFirstAckGetsDeltas(t *testing.T) {
 // timestamp is larger (tech.md §5.1).
 func TestMergeObservesClock(t *testing.T) {
 	c := clock.NewLamportClock(1)
-	r := deltasync.New(lwwreg.New, c, 0)
+	r := deltasync.New(1, lwwreg.New, c, 0)
 	remote := lwwreg.New().Set([]byte("v"), clock.Lamport{Time: 41, Replica: 2})
-	if _, err := r.Merge(deltasync.Msg{Seq: 1, Delta: encode(t, remote)}); err != nil {
+	if _, err := r.Merge(2, deltasync.Msg{Seq: 1, Delta: encode(t, remote)}); err != nil {
 		t.Fatal(err)
 	}
 	if ts := c.Tick(); ts.Time != 42 {
@@ -308,7 +308,7 @@ func TestCorruptInputChangesNothing(t *testing.T) {
 	good := encode(t, orset.New().Add("y", clock.Dot{Replica: 2, Counter: 1}))
 	state, buffer, acks := encode(t, a.State()), a.BufferBytes(), a.ClockBytes()
 	for _, m := range []deltasync.Msg{{Seq: 1, Delta: []byte{9}}, {Seq: 0, Delta: good}, {Seq: 1, Delta: append(good, 0)}} {
-		if _, err := a.Merge(m); !errors.Is(err, codec.ErrCorrupt) {
+		if _, err := a.Merge(2, m); !errors.Is(err, codec.ErrCorrupt) {
 			t.Errorf("Merge(%+v) = %v, want ErrCorrupt", m, err)
 		}
 	}
@@ -338,7 +338,7 @@ func TestNoFullStateAfterFirstAck(t *testing.T) {
 		n := rapid.IntRange(2, 4).Draw(t, "replicas")
 		rs := make([]*deltasync.Replica[*gcounter.State], n)
 		for i := range rs {
-			rs[i] = deltasync.New(gcounter.New, clock.NewLamportClock(clock.ReplicaID(i+1)), 0)
+			rs[i] = deltasync.New(clock.ReplicaID(i+1), gcounter.New, clock.NewLamportClock(clock.ReplicaID(i+1)), 0)
 		}
 		id := func(i int) clock.ReplicaID { return clock.ReplicaID(i + 1) }
 		acked := make([][]bool, n) // acked[i][j]: i received an ack from j
@@ -372,7 +372,7 @@ func TestNoFullStateAfterFirstAck(t *testing.T) {
 				acked[f.to][f.from] = true
 				return
 			}
-			ack, err := rs[f.to].Merge(f.msg)
+			ack, err := rs[f.to].Merge(id(f.from), f.msg)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -494,5 +494,119 @@ func TestFaultFreeExchangeSendsOneFullPerPeer(t *testing.T) {
 		if !bytes.Equal(rs[i].State().ValueBytes(), rs[0].State().ValueBytes()) {
 			t.Fatalf("replica %d differs from replica 1", i+1)
 		}
+	}
+}
+
+// BP (tech.md §6.3): a delta received from j reaches the other peers but
+// never goes back to j, which has it, and the sender's ack of it is implied:
+// a peer that sent everything the replica has new gets no message.
+func TestReceivedDeltaIsNotSentBack(t *testing.T) {
+	a, b, c := newSet(1, 0), newSet(2, 0), newSet(3, 0)
+	add(t, a, 1, 1, "a0")
+	add(t, b, 2, 1, "b0")
+	add(t, c, 3, 1, "c0")
+	for _, p := range []struct {
+		r    *setReplica
+		id   clock.ReplicaID
+		peer *setReplica
+		pid  clock.ReplicaID
+	}{{a, 1, b, 2}, {b, 2, a, 1}, {b, 2, c, 3}, {c, 3, b, 2}} {
+		deliver(t, round(t, p.r, p.pid), p.r, p.id, p.peer, p.pid)
+	}
+	// b owes a the delta of c0. It owes c nothing: the only delta after c's
+	// ack came from c.
+	deliver(t, round(t, b, 1), b, 2, a, 1)
+	silent(t, b, 1, 3)
+
+	add(t, a, 1, 2, "x")
+	deliver(t, round(t, a, 2), a, 1, b, 2)
+	silent(t, b, 1)
+	m := round(t, b, 3)
+	want := orset.New().Add("x", clock.Dot{Replica: 1, Counter: 2})
+	if m.Full || !bytes.Equal(m.Delta, encode(t, want)) {
+		t.Fatalf("b sent %+v to c, want only the delta of x", m)
+	}
+	deliver(t, m, b, 2, c, 3)
+	if b.BufferBytes() != 0 {
+		t.Fatalf("buffer %d bytes after both peers have x", b.BufferBytes())
+	}
+
+	// One interval with a delta of each: a gets only c's, c only a's.
+	add(t, c, 3, 2, "y")
+	deliver(t, round(t, c, 2), c, 3, b, 2)
+	add(t, a, 1, 3, "z")
+	deliver(t, round(t, a, 2), a, 1, b, 2)
+	for _, p := range []struct {
+		peer clock.ReplicaID
+		want *orset.State
+	}{
+		{1, orset.New().Add("y", clock.Dot{Replica: 3, Counter: 2})},
+		{3, orset.New().Add("z", clock.Dot{Replica: 1, Counter: 3})},
+	} {
+		if m := round(t, b, p.peer); m.Full || !bytes.Equal(m.Delta, encode(t, p.want)) {
+			t.Fatalf("b sent %+v to %d, want only the delta it lacks", m, p.peer)
+		}
+	}
+}
+
+// A peer whose ack arrives after its own next delta is past that delta
+// too: it gets nothing more, and the buffer can drop it.
+func TestAckSkipsThePeersOwnDeltas(t *testing.T) {
+	a, b := newSet(1, 0), newSet(2, 0)
+	add(t, a, 1, 1, "a0")
+	deliver(t, round(t, a, 2), a, 1, b, 2)
+	add(t, b, 2, 1, "b0")
+	deliver(t, round(t, b, 1), b, 2, a, 1)
+	silent(t, a, 2)
+
+	add(t, a, 1, 2, "a1")
+	m := round(t, a, 2) // in flight
+	add(t, b, 2, 2, "b1")
+	ack, err := a.Merge(2, round(t, b, 1)) // b's delta arrives first
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Ack(1, ack); err != nil {
+		t.Fatal(err)
+	}
+	ack, err = b.Merge(1, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Ack(2, ack); err != nil {
+		t.Fatal(err)
+	}
+	silent(t, a, 2)
+	if a.BufferBytes() != 0 {
+		t.Fatalf("buffer %d bytes after the only peer has everything", a.BufferBytes())
+	}
+	if !bytes.Equal(a.State().ValueBytes(), b.State().ValueBytes()) {
+		t.Fatal("the replicas differ")
+	}
+}
+
+// RR (tech.md §6.3): of a received delta only the part the state lacked is
+// buffered and forwarded; a full state that repeats what the replica has
+// adds just its new tags.
+func TestOnlyTheNewPartIsBuffered(t *testing.T) {
+	a, b := newSet(1, 0), newSet(2, 0)
+	add(t, a, 1, 1, "shared")
+	deliver(t, round(t, a, 2), a, 1, b, 2)
+	add(t, a, 1, 2, "new")
+	before := b.BufferBytes()
+	full := deltasync.Msg{Seq: 9, Full: true, Delta: encode(t, a.State())}
+	if _, err := b.Merge(1, full); err != nil {
+		t.Fatal(err)
+	}
+	part := orset.New().Add("new", clock.Dot{Replica: 1, Counter: 2})
+	if got, want := b.BufferBytes()-before, len(encode(t, part))+1; got != want {
+		t.Fatalf("buffered %d bytes of the full state, want %d: its new tag and the origin", got, want)
+	}
+	m := round(t, b, 3)
+	if !m.Full {
+		t.Fatal("an unknown peer got a delta")
+	}
+	if !bytes.Equal(b.State().ValueBytes(), a.State().ValueBytes()) {
+		t.Fatal("the state lacks part of the merged delta")
 	}
 }
