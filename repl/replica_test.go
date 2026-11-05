@@ -58,9 +58,10 @@ func TestNewRejectsUnsupported(t *testing.T) {
 		kind crdt.Kind
 		mode repl.Mode
 	}{
-		{"gcounter delta", crdt.KindGCounter, repl.ModeDelta},
 		{"gcounter op", crdt.KindGCounter, repl.ModeOp},
 		{"baseline state", crdt.KindBaselineLWW, repl.ModeState},
+		{"baseline delta", crdt.KindBaselineLWW, repl.ModeDelta},
+		{"unknown mode", crdt.KindGCounter, repl.ModeOp + 1},
 		{"baseline op", crdt.KindBaselineLWW, repl.ModeOp},
 	}
 	for _, tt := range tests {

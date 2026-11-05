@@ -20,19 +20,20 @@ type stateReplica[T crdt.Lattice[T]] struct {
 }
 
 func newStateReplica[T crdt.Lattice[T]](id clock.ReplicaID, bottom func() T, adapt adapter.StateAdapter[T]) *stateReplica[T] {
-	c := clock.NewLamportClock(id)
+	ctx := newCtx(id)
+	return &stateReplica[T]{id: id, ctx: ctx, adapt: adapt, sync: statesync.New(bottom, ctx.Clock)}
+}
+
+// newCtx returns the adapter context of replica id: a fresh Lamport clock
+// and dots numbered from 1.
+func newCtx(id clock.ReplicaID) adapter.Ctx {
 	var dots uint64
-	return &stateReplica[T]{
-		id:    id,
-		adapt: adapt,
-		sync:  statesync.New(bottom, c),
-		ctx: adapter.Ctx{
-			Replica: id,
-			Clock:   c,
-			NextDot: func() clock.Dot {
-				dots++
-				return clock.Dot{Replica: id, Counter: dots}
-			},
+	return adapter.Ctx{
+		Replica: id,
+		Clock:   clock.NewLamportClock(id),
+		NextDot: func() clock.Dot {
+			dots++
+			return clock.Dot{Replica: id, Counter: dots}
 		},
 	}
 }

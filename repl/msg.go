@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/StanislavSizhuk/crdtsim/crdt/codec"
+	"github.com/StanislavSizhuk/crdtsim/repl/deltasync"
 )
 
 // MsgKind is the first byte of every payload.
@@ -56,4 +57,45 @@ func decodeStateMsg(payload []byte) ([]byte, error) {
 		return nil, fmt.Errorf("repl: decode StateMsg: %w", err)
 	}
 	return state, nil
+}
+
+// encodeDeltaMsg frames a delta interval or a full state: kind byte, Seq,
+// Full, then Delta as length-prefixed bytes (tech.md §6.2).
+func encodeDeltaMsg(m deltasync.Msg) []byte {
+	var w codec.Writer
+	w.Byte(byte(DeltaMsg))
+	w.Uvarint(m.Seq)
+	w.Bool(m.Full)
+	w.Bytes(m.Delta)
+	return w.Data()
+}
+
+func encodeAckMsg(seq uint64) []byte {
+	var w codec.Writer
+	w.Byte(byte(AckMsg))
+	w.Uvarint(seq)
+	return w.Data()
+}
+
+// decodeDeltaPayload decodes a DeltaMsg or an AckMsg, the two messages of
+// the delta protocol. For an AckMsg only seq is set. The delta is a copy, so
+// the receiver keeps no reference to the payload.
+func decodeDeltaPayload(payload []byte) (kind MsgKind, m deltasync.Msg, err error) {
+	r := codec.NewReader(payload)
+	kind = MsgKind(r.Byte())
+	switch {
+	case r.Err() != nil:
+	case kind == DeltaMsg:
+		m.Seq = r.Uvarint()
+		m.Full = r.Bool()
+		m.Delta = r.Bytes()
+	case kind == AckMsg:
+		m.Seq = r.Uvarint()
+	default:
+		r.Fail("message kind %s, want %s or %s", kind, DeltaMsg, AckMsg)
+	}
+	if err := r.Finish(); err != nil {
+		return 0, deltasync.Msg{}, fmt.Errorf("repl: decode %s message: %w", kind, err)
+	}
+	return kind, m, nil
 }

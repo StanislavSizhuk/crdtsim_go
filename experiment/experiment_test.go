@@ -60,7 +60,7 @@ func TestLoadRejects(t *testing.T) {
 		{"unknown key", "seeds: 1", "seeds: 1\nseedz: 2"},
 		{"unknown kind", "kind: [gcounter]", "kind: [gcounterz]"},
 		{"unsupported kind", "kind: [gcounter]", "kind: [baseline]"},
-		{"unsupported mode", "mode: [state]", "mode: [delta]"},
+		{"unsupported mode", "mode: [state]", "mode: [op]"},
 		{"duplicate mode", "mode: [state]", "mode: [state, state]"},
 		{"empty kind", "kind: [gcounter]", "kind: []"},
 		{"no seeds", "seeds: 1", "seeds: 0"},
@@ -447,6 +447,128 @@ func TestRunSeedKinds(t *testing.T) {
 	}
 	if _, err := experiment.Load(strings.NewReader(kindConfig(t, "listdoc", "add_record: 1, edit_field: 0"))); err != nil {
 		t.Errorf("edit_field with weight 0: Load = %v, want nil", err)
+	}
+}
+
+// Delta mode runs next to state mode on the same trace; its rows carry
+// the delta buffer limit in buffer_max, which stays empty for the state
+// mode, and its traffic is delta and ack messages (tech.md §6.2, §10).
+func TestRunSeedDeltaMode(t *testing.T) {
+	c := loadSmoke(t)
+	c.Mode = []string{"state", "delta"}
+	c.Sync.DeltaBufferMaxBytes = 4096
+	out, err := experiment.RunSeed(c, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	metricsOf := map[string]map[string]float64{}
+	for _, r := range out.Summary {
+		want := map[string]string{"state": "", "delta": "4096"}[r.Mode]
+		if r.BufferMax != want {
+			t.Fatalf("%s row buffer_max %q, want %q", r.Mode, r.BufferMax, want)
+		}
+		if metricsOf[r.Mode] == nil {
+			metricsOf[r.Mode] = map[string]float64{}
+		}
+		metricsOf[r.Mode][r.Metric] = r.Value
+	}
+	delta := metricsOf["delta"]
+	if delta["converged"] != 1 || metricsOf["state"]["converged"] != 1 {
+		t.Fatalf("converged: state %v, delta %v", metricsOf["state"]["converged"], delta["converged"])
+	}
+	if delta["traffic_msgs_delta"] == 0 || delta["traffic_msgs_ack"] == 0 {
+		t.Errorf("delta mode traffic %v, want delta and ack messages", delta)
+	}
+	if _, ok := delta["traffic_msgs_state"]; ok {
+		t.Error("delta mode sent state messages")
+	}
+}
+
+// T16 in delta mode with every fault and a truncating buffer: one seed
+// gives byte-identical CSVs.
+func TestT16DeterminismDeltaMode(t *testing.T) {
+	src := strings.Replace(faultySmoke(t), "mode: [state]", "mode: [delta]", 1)
+	src = strings.Replace(src, "delta_buffer_max_bytes: 0", "delta_buffer_max_bytes: 64", 1)
+	c, err := experiment.Load(strings.NewReader(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Mode[0] != "delta" || c.Sync.DeltaBufferMaxBytes != 64 {
+		t.Fatal("smoke config no longer has the expected mode and sync lines")
+	}
+	a, err := experiment.RunSeed(c, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := experiment.RunSeed(c, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(csvBytes(t, a.Summary), csvBytes(t, b.Summary)) || !bytes.Equal(csvBytes(t, a.Series), csvBytes(t, b.Series)) {
+		t.Error("a delta run of one seed is not reproducible")
+	}
+}
+
+// e0Kinds are the kinds with an op mix for E0 runs.
+var e0Kinds = []struct{ kind, mix string }{
+	{"gcounter", "inc: 1"},
+	{"pncounter", "inc: 1, dec: 1"},
+	{"lwwreg", "set: 1"},
+	{"orset", "add: 2, remove: 1"},
+	{"ormap", "put: 2, delete: 1"},
+	{"rga", "insert: 2, delete_at: 1, move: 1"},
+	{"listdoc", "add_record: 2, delete_record: 1, move_record: 1"},
+}
+
+// E0 in delta mode (T3.1; short in go test -short, T18): with loss 0.3,
+// dup 0.1, flaps, a long-offline device and a partition, every run of every
+// kind in both topologies converges to the oracle, with an unlimited delta
+// buffer and with one small enough to fall back to full states, which
+// changes the traffic.
+func TestE0DeltaMode(t *testing.T) {
+	seeds := uint64(10)
+	if testing.Short() {
+		seeds = 2
+	}
+	faulty := faultySmoke(t)
+	for _, k := range e0Kinds {
+		t.Run(k.kind, func(t *testing.T) {
+			src := strings.Replace(faulty, "kind: [gcounter]", "kind: ["+k.kind+"]", 1)
+			src = strings.Replace(src, "mix: {inc: 1}", "mix: {"+k.mix+"}", 1)
+			c, err := experiment.Load(strings.NewReader(src))
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.Mode = []string{"delta"}
+			c.Topology = []string{"star", "gossip"}
+			traffic := map[int]float64{} // by buffer limit, over all runs
+			for seed := uint64(1); seed <= seeds; seed++ {
+				for _, limit := range []int{0, 64} {
+					c.Sync.DeltaBufferMaxBytes = limit
+					out, err := experiment.RunSeed(c, seed)
+					if err != nil {
+						t.Fatalf("seed %d, buffer %d: %v", seed, limit, err)
+					}
+					converged := 0
+					for _, r := range out.Summary {
+						switch r.Metric {
+						case "converged":
+							converged += int(r.Value)
+						case "traffic_bytes":
+							traffic[limit] += r.Value
+						}
+					}
+					if converged != 2 {
+						t.Fatalf("seed %d, buffer %d: %d of 2 runs converged", seed, limit, converged)
+					}
+				}
+			}
+			// A register's full state is the join of any of its deltas, so
+			// the fallback costs the same bytes there.
+			if k.kind != "lwwreg" && traffic[0] == traffic[64] {
+				t.Errorf("the 64-byte buffer limit did not change the traffic (%v bytes)", traffic[0])
+			}
+		})
 	}
 }
 
