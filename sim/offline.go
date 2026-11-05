@@ -40,6 +40,7 @@ func (c Config) validateFaults() error {
 func (s *run) scheduleFaults() error {
 	s.flapOff = make([]bool, len(s.nodes))
 	s.longOff = make([]bool, len(s.nodes))
+	s.longDevice = make([]bool, len(s.nodes))
 
 	// A partial Fisher-Yates shuffle of the device indices picks k of them;
 	// the relay is always online.
@@ -60,7 +61,11 @@ func (s *run) scheduleFaults() error {
 		for _, i := range chosen[:k] {
 			s.queue.push(event{at: start, kind: evConn, node: i, conn: longStart})
 			s.queue.push(event{at: start + s.cfg.LongOfflineDuration, kind: evConn, node: i, conn: longEnd})
+			s.longDevice[i] = true
 		}
+		// The heal phase brings the devices back early (tech.md §10, M3).
+		s.catchup = k > 0
+		s.back = min(start+s.cfg.LongOfflineDuration, s.heal)
 	}
 
 	if s.cfg.FlapOfflineMean > 0 {

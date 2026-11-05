@@ -38,25 +38,29 @@ func (s *run) send(now int64, node int, envs []repl.Envelope) error {
 			return fmt.Errorf("sim: replica %d sent an empty payload", from)
 		}
 		kind := repl.MsgKind(env.Payload[0]).String()
-		s.count(now, kind, len(env.Payload))
+		s.count(now, kind, len(env.Payload), node, to)
 		if s.apart(node, to, now) || chance(s.network, loss) {
 			continue
 		}
 		s.deliver(now, from, to, env.Payload)
 		if chance(s.network, dup) {
-			s.count(now, kind, len(env.Payload))
+			s.count(now, kind, len(env.Payload), node, to)
 			s.deliver(now, from, to, env.Payload)
 		}
 	}
 	return nil
 }
 
-// count records one created message: M2 traffic and, from t_heal on, M5
-// heal_msgs.
-func (s *run) count(now int64, kind string, size int) {
+// count records one created message from node to node to: M2 traffic,
+// from t_heal on M5 heal_msgs, and from t_back on the M3 catch-up bytes of
+// a message to or from a long-offline device.
+func (s *run) count(now int64, kind string, size, from, to int) {
 	s.traffic.Add(kind, size)
 	if now >= s.heal {
 		s.healMsgs++
+	}
+	if s.catchup && now >= s.back && (s.longDevice[from] || s.longDevice[to]) {
+		s.catchupBytes += int64(size)
 	}
 }
 

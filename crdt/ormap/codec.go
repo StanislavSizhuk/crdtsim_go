@@ -31,6 +31,29 @@ func (s *State) MarshalBinary() ([]byte, error) {
 	return w.Data(), nil
 }
 
+// liveSize returns the length of the encoding of s without its tombstones:
+// without the removed writes, the keys left without writes and the removed
+// set (tech.md §5.3, TombstoneBytes).
+func (s *State) liveSize() int {
+	live := make(map[string]writes, len(s.entries))
+	for k, ws := range s.entries {
+		for d, e := range ws {
+			if _, gone := s.removed[d]; gone {
+				continue
+			}
+			if live[k] == nil {
+				live[k] = writes{}
+			}
+			live[k][d] = e
+		}
+	}
+	var w codec.Writer
+	w.Header(uint8(crdt.KindORMap))
+	writeEntries(&w, live)
+	writeDots(&w, nil)
+	return len(w.Data())
+}
+
 // writeEntries writes the keys with their writes by ascending key and dot.
 func writeEntries(w *codec.Writer, entries map[string]writes) {
 	w.Count(len(entries))

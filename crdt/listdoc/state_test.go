@@ -403,3 +403,29 @@ func TestCloneIsDeep(t *testing.T) {
 		t.Fatal("changing the clone changed the original")
 	}
 }
+
+// TombstoneBytes is what a tombstone GC would free (tech.md §5.3), in both
+// parts: without the deleted order nodes and the removed field writes, a
+// list is the one that only issued its live writes.
+func TestTombstoneBytes(t *testing.T) {
+	r := newReplica(1)
+	rec1, _ := r.add(0, "a")
+	r.add(1, "b")
+	if st := r.s.Stats(); st.TombstoneBytes != 0 {
+		t.Fatalf("TombstoneBytes without tombstones = %d, want 0", st.TombstoneBytes)
+	}
+	r.edit(t, rec1, "qty", "5")
+	r.edit(t, rec1, "qty", "6") // overwrites the write of 5
+	r.del(1)
+
+	live := listdoc.New()
+	live.AddRecord(0, []byte("a"), clock.Dot{Replica: 1, Counter: 1}, clock.Lamport{Time: 1, Replica: 1})
+	if _, err := live.EditField(rec1, "qty", []byte("6"), clock.Dot{Replica: 1, Counter: 4}, clock.Lamport{Time: 4, Replica: 1}); err != nil {
+		t.Fatal(err)
+	}
+	wantValue(t, "live", live, record{rec1, [][2]string{{"name", "a"}, {"qty", "6"}}})
+	st := r.s.Stats()
+	if want := st.StateBytes - len(enc(t, live)); st.TombstoneBytes != want || want <= 0 {
+		t.Fatalf("TombstoneBytes = %d, want %d", st.TombstoneBytes, want)
+	}
+}

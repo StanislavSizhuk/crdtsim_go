@@ -348,3 +348,28 @@ func TestJoinPanicsOnTwoWritesOfOneDot(t *testing.T) {
 		})
 	}
 }
+
+// TombstoneBytes is what a tombstone GC would free (tech.md §5.3): the
+// encoding without the removed writes, the keys left without writes and the
+// removed set is that of a map holding only the live writes. An overwrite
+// leaves a tombstone too.
+func TestTombstoneBytes(t *testing.T) {
+	s := ormap.New()
+	s.Put("a", []byte("1"), dot(1, 1), ts(1, 1))
+	s.Put("b", []byte("2"), dot(1, 2), ts(2, 1))
+	if st := s.Stats(); st.TombstoneBytes != 0 {
+		t.Fatalf("TombstoneBytes without tombstones = %d, want 0", st.TombstoneBytes)
+	}
+	s.Put("a", []byte("3"), dot(1, 3), ts(3, 1))
+	mustDelete(t, s, "b")
+	live := ormap.New()
+	live.Put("a", []byte("3"), dot(1, 3), ts(3, 1))
+	st := s.Stats()
+	if want := st.StateBytes - len(enc(t, live)); st.TombstoneBytes != want || want <= 0 {
+		t.Fatalf("TombstoneBytes = %d, want %d", st.TombstoneBytes, want)
+	}
+	d := mustDelete(t, live, "a")
+	if got, want := d.Stats().TombstoneBytes, len(enc(t, d))-len(enc(t, ormap.New())); got != want {
+		t.Fatalf("TombstoneBytes of a delete delta = %d, want %d", got, want)
+	}
+}

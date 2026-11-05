@@ -225,3 +225,33 @@ func TestAddZeroDotPanics(t *testing.T) {
 	}()
 	orset.New().Add("x", clock.Dot{Replica: 1})
 }
+
+// TombstoneBytes is what a tombstone GC would free (tech.md §5.3): the
+// encoding without the removed tags, the elements left without tags and
+// the removed set is that of a state holding only the live adds.
+func TestTombstoneBytes(t *testing.T) {
+	s := orset.New()
+	s.Add("x", dot(1, 1))
+	s.Add("x", dot(1, 2))
+	s.Add("y", dot(1, 3))
+	s.Add("z", dot(1, 4))
+	if st := s.Stats(); st.TombstoneBytes != 0 {
+		t.Fatalf("TombstoneBytes without removes = %d, want 0", st.TombstoneBytes)
+	}
+	mustRemove(t, s, "x")
+	mustRemove(t, s, "y")
+	s.Add("y", dot(1, 5))
+	live := orset.New()
+	live.Add("z", dot(1, 4))
+	live.Add("y", dot(1, 5))
+	st := s.Stats()
+	if want := st.StateBytes - len(enc(t, live)); st.TombstoneBytes != want || want <= 0 {
+		t.Fatalf("TombstoneBytes = %d, want %d", st.TombstoneBytes, want)
+	}
+	// A remove delta holds only tombstones: all of it is freed but the
+	// empty state.
+	d := mustRemove(t, live, "z")
+	if got, want := d.Stats().TombstoneBytes, len(enc(t, d))-len(enc(t, orset.New())); got != want {
+		t.Fatalf("TombstoneBytes of a remove delta = %d, want %d", got, want)
+	}
+}

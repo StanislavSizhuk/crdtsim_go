@@ -159,8 +159,15 @@ func TestOpAndStateAgree(t *testing.T) {
 				}
 			}
 			os, ss := r.op.Stats(), r.st.Stats()
-			if os.Live != ss.Live || os.PayloadBytes != ss.PayloadBytes || os.Tombstones != 0 || os.StateBytes != len(opEnc(t, r.op)) {
+			if os.Live != ss.Live || os.PayloadBytes != ss.PayloadBytes || os.Tombstones != 0 || os.TombstoneBytes != 0 || os.StateBytes != len(opEnc(t, r.op)) {
 				t.Fatalf("replica %d: op stats %+v, state stats %+v", i, os, ss)
+			}
+			// The op variant holds exactly the live writes, encoded as the
+			// entries part of the state (tech.md §5.4), so the state without
+			// its tombstones is the op encoding plus an empty removed set:
+			// one count byte (TombstoneBytes, §5.3).
+			if want := ss.StateBytes - os.StateBytes - 1; ss.TombstoneBytes != want || (want == 0) != (ss.Tombstones == 0) {
+				t.Fatalf("replica %d: TombstoneBytes %d, want %d (%d tombstones)", i, ss.TombstoneBytes, want, ss.Tombstones)
 			}
 		}
 	})

@@ -348,7 +348,7 @@ func (s *State) ValueBytes() []byte {
 func (s *State) Stats() crdt.Stats {
 	b, _ := s.MarshalBinary()
 	view := s.visible()
-	st := crdt.Stats{Live: len(view), Tombstones: len(s.deleted), StateBytes: len(b)}
+	st := crdt.Stats{Live: len(view), Tombstones: len(s.deleted), StateBytes: len(b), TombstoneBytes: len(b) - s.liveSize()}
 	for _, id := range view {
 		st.PayloadBytes += len(s.nodes[id].value)
 	}

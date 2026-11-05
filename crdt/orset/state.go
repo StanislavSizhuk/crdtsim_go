@@ -161,7 +161,7 @@ func (s *State) ValueBytes() []byte {
 // removed tag is a tombstone, which keeps an entry in both adds and removed.
 func (s *State) Stats() crdt.Stats {
 	b, _ := s.MarshalBinary()
-	st := crdt.Stats{Tombstones: len(s.removed), StateBytes: len(b)}
+	st := crdt.Stats{Tombstones: len(s.removed), StateBytes: len(b), TombstoneBytes: len(b) - s.liveSize()}
 	for _, e := range s.Elems() {
 		st.Live++
 		st.PayloadBytes += len(e)

@@ -189,6 +189,13 @@ type run struct {
 	groups  [][]int // per partition: the group of every node
 	group   []int   // groups of the active partition; nil when there is none
 
+	// M3 catch-up: the long-offline devices, the time they are back online
+	// and the bytes they exchanged from then on.
+	longDevice   []bool // per node: chosen for the long-offline period
+	catchup      bool   // some device has a long-offline period
+	back         int64  // t_back: the end of that period, or t_heal if earlier
+	catchupBytes int64
+
 	queue      queue
 	opsDone    int   // ops executed, applied or skipped
 	healMsgs   int64 // messages created from t_heal on
@@ -270,36 +277,56 @@ func (s *run) converged() bool {
 	return true
 }
 
-// overhead returns M1 averaged over the devices.
-func (s *run) overhead() (total, state float64) {
+// deviceMeans returns the M1 and M4 metrics of the devices at this moment,
+// each the mean over the devices (tech.md §10), sorted by name. The relay
+// is not a device.
+func (s *run) deviceMeans(now int64) []metrics.Point {
+	var overhead, stateOverhead, tombstones, tombstoneBytes, ratio float64
 	for i, d := range s.nodes {
 		if i == s.relay {
 			continue
 		}
 		st := d.Stats()
-		sz := metrics.Sizes{State: st.StateBytes, Buffer: st.BufferBytes, Clock: st.ClockBytes, Payload: st.PayloadBytes, Live: st.Live}
-		total += sz.OverheadPerElem()
-		state += sz.StateOverheadPerElem()
+		sz := metrics.Sizes{
+			State: st.StateBytes, Buffer: st.BufferBytes, Clock: st.ClockBytes, Payload: st.PayloadBytes, Live: st.Live,
+			Tombstones: st.Tombstones, TombstoneBytes: st.TombstoneBytes,
+		}
+		overhead += sz.OverheadPerElem()
+		stateOverhead += sz.StateOverheadPerElem()
+		tombstones += float64(sz.Tombstones)
+		tombstoneBytes += float64(sz.TombstoneBytes)
+		ratio += sz.TombstoneRatio()
 	}
 	n := float64(s.devices())
-	return total / n, state / n
+	return []metrics.Point{
+		{Metric: "overhead_per_elem", Value: overhead / n, T: now},
+		{Metric: "state_overhead_per_elem", Value: stateOverhead / n, T: now},
+		{Metric: "tombstone_bytes", Value: tombstoneBytes / n, T: now},
+		{Metric: "tombstone_ratio", Value: ratio / n, T: now},
+		{Metric: "tombstones", Value: tombstones / n, T: now},
+	}
 }
 
+// sample records the series of tech.md §10: M1 overhead_per_elem, the M4
+// tombstone metrics and the cumulative M2 traffic.
 func (s *run) sample(now int64) {
-	total, _ := s.overhead()
+	for _, p := range s.deviceMeans(now) {
+		if p.Metric != "state_overhead_per_elem" {
+			s.series = append(s.series, p)
+		}
+	}
 	s.series = append(s.series,
-		metrics.Point{Metric: "overhead_per_elem", Value: total, T: now},
 		metrics.Point{Metric: "traffic_bytes", Value: float64(s.traffic.Bytes()), T: now},
 		metrics.Point{Metric: "traffic_msgs", Value: float64(s.traffic.Msgs()), T: now},
 	)
 }
 
-// summary returns the end-of-run metrics sorted by name. M5
-// (tech.md §10): converged and heal_msgs always; convergence_ms and
+// summary returns the end-of-run metrics sorted by name (tech.md §10): M1
+// and M4 at the end; M5 converged and heal_msgs always, convergence_ms and
 // convergence_rounds, the device rounds per device from t_heal on, only for
-// a run that converged at end.
+// a run that converged at end; M3 catchup_ms and catchup_bytes only for a
+// converged run with a long-offline device.
 func (s *run) summary(converged bool, end int64) []metrics.Point {
-	total, state := s.overhead()
 	ok := 0.0
 	if converged {
 		ok = 1
@@ -307,14 +334,20 @@ func (s *run) summary(converged bool, end int64) []metrics.Point {
 	pts := []metrics.Point{
 		{Metric: "converged", Value: ok},
 		{Metric: "heal_msgs", Value: float64(s.healMsgs)},
-		{Metric: "overhead_per_elem", Value: total},
 		{Metric: "skipped_ops", Value: float64(s.skipped)},
-		{Metric: "state_overhead_per_elem", Value: state},
+	}
+	for _, p := range s.deviceMeans(0) {
+		pts = append(pts, metrics.Point{Metric: p.Metric, Value: p.Value})
 	}
 	if converged {
 		pts = append(pts,
 			metrics.Point{Metric: "convergence_ms", Value: float64(end - s.heal)},
 			metrics.Point{Metric: "convergence_rounds", Value: float64(s.healRounds) / float64(s.devices())})
+	}
+	if converged && s.catchup {
+		pts = append(pts,
+			metrics.Point{Metric: "catchup_bytes", Value: float64(s.catchupBytes)},
+			metrics.Point{Metric: "catchup_ms", Value: float64(end - s.back)})
 	}
 	pts = append(pts, s.traffic.Summary(s.applied)...)
 	slices.SortFunc(pts, func(a, b metrics.Point) int { return strings.Compare(a.Metric, b.Metric) })

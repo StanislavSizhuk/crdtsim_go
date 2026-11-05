@@ -246,7 +246,7 @@ func (s *State) ValueBytes() []byte {
 // timestamp are metadata, not payload.
 func (s *State) Stats() crdt.Stats {
 	b, _ := s.MarshalBinary()
-	st := crdt.Stats{Tombstones: len(s.removed), StateBytes: len(b)}
+	st := crdt.Stats{Tombstones: len(s.removed), StateBytes: len(b), TombstoneBytes: len(b) - s.liveSize()}
 	for _, k := range s.Keys() {
 		e, _ := s.winner(k)
 		st.Live++

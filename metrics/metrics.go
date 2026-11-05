@@ -13,9 +13,19 @@ import (
 // Header is the fixed column list of every CSV file (tech.md §10).
 const Header = "exp,kind,mode,topo,replicas,loss,dup,offline_ms,delete_ratio,skew_ms,buffer_max,seed,t_ms,metric,value"
 
-// Sizes are the per-replica sizes metric M1 is computed from.
+// Sizes are the per-replica sizes metrics M1 and M4 are computed from.
 type Sizes struct {
 	State, Buffer, Clock, Payload, Live int
+	Tombstones, TombstoneBytes          int
+}
+
+// TombstoneRatio is the M4 tombstone_ratio of one replica: the share of
+// tombstones among live elements and tombstones, 0 when there are neither.
+func (s Sizes) TombstoneRatio() float64 {
+	if s.Live+s.Tombstones == 0 {
+		return 0
+	}
+	return float64(s.Tombstones) / float64(s.Live+s.Tombstones)
 }
 
 // OverheadPerElem is M1 overhead_per_elem: all metadata bytes, protocol
