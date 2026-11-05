@@ -27,6 +27,7 @@ var baseCfg = sim.Config{
 }
 
 type setup struct {
+	kind    crdt.Kind
 	devices []repl.Replica
 	oracle  repl.Oracle
 	trace   []workload.Op
@@ -35,22 +36,28 @@ type setup struct {
 // gcounterSetup builds G-Counter devices 1..replicas in state mode and their
 // oracle; withRelay adds the relay of a star run.
 func gcounterSetup(t interface{ Fatalf(string, ...any) }, replicas, opsPerReplica int, seed uint64) setup {
-	var s setup
+	return counterSetup(t, crdt.KindGCounter, map[workload.OpKind]float64{workload.OpInc: 1}, replicas, opsPerReplica, seed)
+}
+
+// counterSetup builds devices 1..replicas of a counter kind in state mode,
+// their oracle and a trace of the op mix.
+func counterSetup(t interface{ Fatalf(string, ...any) }, kind crdt.Kind, mix map[workload.OpKind]float64, replicas, opsPerReplica int, seed uint64) setup {
+	s := setup{kind: kind}
 	for id := 1; id <= replicas; id++ {
-		r, err := repl.New(crdt.KindGCounter, repl.ModeState, clock.ReplicaID(id), repl.Config{})
+		r, err := repl.New(kind, repl.ModeState, clock.ReplicaID(id), repl.Config{})
 		if err != nil {
 			t.Fatalf("New: %v", err)
 		}
 		s.devices = append(s.devices, r)
 	}
-	o, err := repl.NewOracle(crdt.KindGCounter, repl.ModeState)
+	o, err := repl.NewOracle(kind, repl.ModeState)
 	if err != nil {
 		t.Fatalf("NewOracle: %v", err)
 	}
 	s.oracle = o
 	s.trace = workload.Generate(workload.Params{
-		Kind: crdt.KindGCounter, Replicas: replicas, OpsPerReplica: opsPerReplica,
-		Duration: 120_000, Mix: map[workload.OpKind]float64{workload.OpInc: 1},
+		Kind: kind, Replicas: replicas, OpsPerReplica: opsPerReplica,
+		Duration: 120_000, Mix: mix,
 	}, sim.Stream(seed, "workload"))
 	return s
 }
@@ -66,7 +73,7 @@ func nodeIDs(replicas int) []clock.ReplicaID {
 
 // withRelay returns the devices of s and the relay of a star run.
 func (s setup) withRelay(t interface{ Fatalf(string, ...any) }) []repl.Replica {
-	r, err := repl.NewRelay(crdt.KindGCounter, repl.ModeState, repl.Config{})
+	r, err := repl.NewRelay(s.kind, repl.ModeState, repl.Config{})
 	if err != nil {
 		t.Fatalf("NewRelay: %v", err)
 	}
@@ -82,14 +89,33 @@ func decodeCounter(t interface{ Fatalf(string, ...any) }, b []byte) uint64 {
 	return v
 }
 
-// T20: the oracle value equals the exact sum of all Inc in the trace, and
-// every replica matches the oracle when the run ends (D13), also when the
-// network loses, duplicates and reorders messages and devices go offline or
-// get partitioned: the heal phase lets them catch up, in both topologies.
+// counterValue decodes the value of a counter kind: a uvarint for the
+// G-Counter, a varint for the PN-Counter (tech.md §5.4).
+func counterValue(t interface{ Fatalf(string, ...any) }, kind crdt.Kind, b []byte) int64 {
+	if kind == crdt.KindGCounter {
+		return int64(decodeCounter(t, b))
+	}
+	r := codec.NewReader(b)
+	v := r.Varint()
+	if err := r.Finish(); err != nil {
+		t.Fatalf("counter value %x: %v", b, err)
+	}
+	return v
+}
+
+// T20: for the G-Counter and the PN-Counter, the oracle value equals the
+// exact sum of all Inc minus all Dec in the trace, and every replica matches
+// the oracle when the run ends (D13), also when the network loses,
+// duplicates and reorders messages and devices go offline or get
+// partitioned: the heal phase lets them catch up, in both topologies.
 func TestT20CounterMatchesTraceSum(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		replicas := rapid.IntRange(1, 8).Draw(t, "replicas")
-		s := gcounterSetup(t, replicas, rapid.IntRange(0, 30).Draw(t, "ops"), rapid.Uint64().Draw(t, "seed"))
+		ops, seed := rapid.IntRange(0, 30).Draw(t, "ops"), rapid.Uint64().Draw(t, "seed")
+		s := gcounterSetup(t, replicas, ops, seed)
+		if rapid.Bool().Draw(t, "pncounter") {
+			s = counterSetup(t, crdt.KindPNCounter, map[workload.OpKind]float64{workload.OpInc: 1, workload.OpDec: 1}, replicas, ops, seed)
+		}
 		cfg := baseCfg
 		cfg.Loss = rapid.Float64Range(0, 0.5).Draw(t, "loss")
 		cfg.Dup = rapid.Float64Range(0, 0.5).Draw(t, "dup")
@@ -121,13 +147,16 @@ func TestT20CounterMatchesTraceSum(t *testing.T) {
 		if !res.Converged {
 			t.Fatalf("run did not converge by %d ms", res.EndMs)
 		}
-		var sum uint64
+		var sum int64
 		for _, op := range s.trace {
-			if op.Kind == workload.OpInc {
-				sum += uint64(op.N)
+			switch op.Kind {
+			case workload.OpInc:
+				sum += op.N
+			case workload.OpDec:
+				sum -= op.N
 			}
 		}
-		if got := decodeCounter(t, s.oracle.ValueBytes()); got != sum {
+		if got := counterValue(t, s.kind, s.oracle.ValueBytes()); got != sum {
 			t.Fatalf("oracle value %d, trace sum %d", got, sum)
 		}
 		for _, d := range s.devices {

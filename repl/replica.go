@@ -7,6 +7,7 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt"
 	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
 	"github.com/StanislavSizhuk/crdtsim/crdt/gcounter"
+	"github.com/StanislavSizhuk/crdtsim/crdt/pncounter"
 	"github.com/StanislavSizhuk/crdtsim/repl/adapter"
 	"github.com/StanislavSizhuk/crdtsim/workload"
 )
@@ -95,6 +96,8 @@ func newReplica(kind crdt.Kind, mode Mode, id clock.ReplicaID, _ Config) (Replic
 		switch kind {
 		case crdt.KindGCounter:
 			return newStateReplica(id, gcounter.New, adapter.GCounterState), nil
+		case crdt.KindPNCounter:
+			return newStateReplica(id, pncounter.New, adapter.PNCounterState), nil
 		}
 	}
 	return nil, fmt.Errorf("repl: kind %d, mode %d: %w", kind, mode, ErrUnsupported)
@@ -112,7 +115,9 @@ func NewOracle(kind crdt.Kind, mode Mode) (Oracle, error) {
 	if mode == ModeState || mode == ModeDelta {
 		switch kind {
 		case crdt.KindGCounter:
-			return &latticeOracle[*gcounter.State]{state: gcounter.New(), bottom: gcounter.New}, nil
+			return newLatticeOracle(gcounter.New), nil
+		case crdt.KindPNCounter:
+			return newLatticeOracle(pncounter.New), nil
 		}
 	}
 	return nil, fmt.Errorf("repl: oracle for kind %d, mode %d: %w", kind, mode, ErrUnsupported)
@@ -123,6 +128,10 @@ func NewOracle(kind crdt.Kind, mode Mode) (Oracle, error) {
 type latticeOracle[T crdt.Lattice[T]] struct {
 	state  T
 	bottom func() T
+}
+
+func newLatticeOracle[T crdt.Lattice[T]](bottom func() T) *latticeOracle[T] {
+	return &latticeOracle[T]{state: bottom(), bottom: bottom}
 }
 
 func (o *latticeOracle[T]) Absorb(e Effect) error {

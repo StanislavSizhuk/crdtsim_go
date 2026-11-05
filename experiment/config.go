@@ -190,7 +190,10 @@ var (
 		"edit_field": workload.OpEditField, "move_record": workload.OpMoveRecord,
 	}
 	// kindOps lists the op kinds each implemented CRDT kind accepts.
-	kindOps = map[crdt.Kind][]workload.OpKind{crdt.KindGCounter: {workload.OpInc}}
+	kindOps = map[crdt.Kind][]workload.OpKind{
+		crdt.KindGCounter:  {workload.OpInc},
+		crdt.KindPNCounter: {workload.OpInc, workload.OpDec},
+	}
 )
 
 // Implemented so far; the rest of the schema is parsed and rejected with a

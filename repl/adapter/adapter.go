@@ -7,6 +7,7 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt"
 	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
 	"github.com/StanislavSizhuk/crdtsim/crdt/gcounter"
+	"github.com/StanislavSizhuk/crdtsim/crdt/pncounter"
 	"github.com/StanislavSizhuk/crdtsim/workload"
 )
 
@@ -44,5 +45,21 @@ func GCounterState(ctx *Ctx, s *gcounter.State, op workload.Op) (*gcounter.State
 		return nil, fmt.Errorf("adapter: gcounter increment by negative N %d", op.N)
 	}
 	ctx.Clock.Tick()
+	return s.Inc(ctx.Replica, uint64(op.N)), nil
+}
+
+// PNCounterState applies OpInc and OpDec to a PN-Counter lattice: both
+// change the entry of the issuing replica, in P or in N.
+func PNCounterState(ctx *Ctx, s *pncounter.State, op workload.Op) (*pncounter.State, error) {
+	if op.Kind != workload.OpInc && op.Kind != workload.OpDec {
+		return nil, fmt.Errorf("adapter: %w: op kind %d on pncounter", ErrWrongKind, op.Kind)
+	}
+	if op.N < 0 {
+		return nil, fmt.Errorf("adapter: pncounter step by negative N %d", op.N)
+	}
+	ctx.Clock.Tick()
+	if op.Kind == workload.OpDec {
+		return s.Dec(ctx.Replica, uint64(op.N)), nil
+	}
 	return s.Inc(ctx.Replica, uint64(op.N)), nil
 }

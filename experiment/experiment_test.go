@@ -386,6 +386,38 @@ func TestRunSeedStar(t *testing.T) {
 	}
 }
 
+// A pncounter config accepts inc and dec (tech.md §12.1) and its runs
+// converge; dec still does not apply to a gcounter in the same config.
+func TestRunSeedPNCounter(t *testing.T) {
+	smoke, err := os.ReadFile(smokePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := strings.Replace(string(smoke), "kind: [gcounter]", "kind: [pncounter]", 1)
+	src = strings.Replace(src, "mix: {inc: 1}", "mix: {inc: 1, dec: 1}", 1)
+	c, err := experiment.Load(strings.NewReader(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Topology = []string{"star", "gossip"}
+	out, err := experiment.RunSeed(c, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range out.Summary {
+		if r.Kind != "pncounter" {
+			t.Fatalf("row of kind %q", r.Kind)
+		}
+		if r.Metric == "converged" && r.Value != 1 {
+			t.Errorf("%s run did not converge", r.Topo)
+		}
+	}
+	both := strings.Replace(src, "kind: [pncounter]", "kind: [pncounter, gcounter]", 1)
+	if _, err := experiment.Load(strings.NewReader(both)); !errors.Is(err, experiment.ErrConfig) {
+		t.Errorf("dec with a gcounter: Load = %v, want ErrConfig", err)
+	}
+}
+
 func TestRunSeedNoConvergence(t *testing.T) {
 	c := loadSmoke(t)
 	c.Sync.Interval = experiment.Duration(100 * 24 * 3_600_000)
