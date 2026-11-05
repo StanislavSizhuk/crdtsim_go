@@ -43,12 +43,15 @@ host-env:
 results-dir:
 	@mkdir -p $(RESULTS)
 
+# The size check measures the exported root filesystem: `docker image inspect .Size`
+# reports the compressed size under the containerd image store.
 image: host-env
 	docker build --target dev $(BUILD_ARGS) -t crdtsim-dev:$(GO_VERSION) .
 	docker build --target runtime $(BUILD_ARGS) --build-arg VCS_REF=$(VCS_REF) \
 	  -t crdtsim:$(VCS_REF) -t crdtsim:latest .
-	@size=$$(docker image inspect -f '{{.Size}}' crdtsim:$(VCS_REF)); \
-	echo "crdtsim:$(VCS_REF) is $$size bytes (limit $(IMAGE_MAX_BYTES))"; \
+	@cid=$$(docker create crdtsim:$(VCS_REF)); trap 'docker rm "$$cid" >/dev/null' EXIT; \
+	size=$$(docker export "$$cid" | wc -c); \
+	echo "crdtsim:$(VCS_REF) unpacked size is $$size bytes (limit $(IMAGE_MAX_BYTES))"; \
 	test "$$size" -le $(IMAGE_MAX_BYTES) || { echo "crdtsim image exceeds 20 MiB (tech.md §15.6)" >&2; exit 1; }
 
 check: host-env

@@ -32,10 +32,14 @@ jobs:
           echo "VCS_REF=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
           docker build --target runtime --build-arg VCS_REF="$(git rev-parse --short HEAD)" -t crdtsim:ci .
 
+      # The exported root filesystem is measured because `docker image inspect .Size`
+      # reports the compressed size under the containerd image store.
       - name: Runtime image is at most 20 MiB
         run: |
-          size=$(docker image inspect -f '{{.Size}}' crdtsim:ci)
-          echo "crdtsim:ci is ${size} bytes"
+          cid=$(docker create crdtsim:ci)
+          size=$(docker export "${cid}" | wc -c)
+          docker rm "${cid}" > /dev/null
+          echo "crdtsim:ci unpacked size is ${size} bytes"
           test "${size}" -le 20971520
 
       - name: Version prints the commit and the image Go version
