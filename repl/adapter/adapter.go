@@ -8,6 +8,7 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
 	"github.com/StanislavSizhuk/crdtsim/crdt/gcounter"
 	"github.com/StanislavSizhuk/crdtsim/crdt/lwwreg"
+	"github.com/StanislavSizhuk/crdtsim/crdt/ormap"
 	"github.com/StanislavSizhuk/crdtsim/crdt/orset"
 	"github.com/StanislavSizhuk/crdtsim/crdt/pncounter"
 	"github.com/StanislavSizhuk/crdtsim/workload"
@@ -89,16 +90,56 @@ func ORSetState(ctx *Ctx, s *orset.State, op workload.Op) (*orset.State, error) 
 		ctx.Clock.Tick()
 		return s.Add(op.Elem, ctx.NextDot()), nil
 	case workload.OpRemove:
-		if !(op.Pos >= 0 && op.Pos < 1) {
-			return nil, fmt.Errorf("adapter: orset remove at pos %v outside [0, 1)", op.Pos)
+		if err := checkFraction("orset remove", "pos", op.Pos); err != nil {
+			return nil, err
 		}
 		view := s.Elems()
 		if len(view) == 0 {
 			return nil, fmt.Errorf("adapter: orset remove from an empty set: %w", ErrNoop)
 		}
 		ctx.Clock.Tick()
-		// min guards the last index against rounding of Pos × len.
-		return s.Remove(view[min(int(op.Pos*float64(len(view))), len(view)-1)])
+		return s.Remove(view[index(op.Pos, len(view))])
 	}
 	return nil, fmt.Errorf("adapter: %w: op kind %d on orset", ErrWrongKind, op.Kind)
+}
+
+// ORMapState applies OpPut and OpDelete to an OR-Map. A put writes op.Value
+// to op.Elem with the replica's next dot and next Lamport timestamp, so it
+// replaces every write of the key seen here and orders against concurrent
+// ones. A delete takes the key at op.Pos of the sorted local view, as an
+// OR-Set remove does, and removes the writes of it seen here. A delete from
+// an empty view returns ErrNoop before the clock ticks or a dot is drawn.
+func ORMapState(ctx *Ctx, s *ormap.State, op workload.Op) (*ormap.State, error) {
+	switch op.Kind {
+	case workload.OpPut:
+		ts := ctx.Clock.Tick()
+		return s.Put(op.Elem, op.Value, ctx.NextDot(), ts), nil
+	case workload.OpDelete:
+		if err := checkFraction("ormap delete", "pos", op.Pos); err != nil {
+			return nil, err
+		}
+		view := s.Keys()
+		if len(view) == 0 {
+			return nil, fmt.Errorf("adapter: ormap delete from an empty map: %w", ErrNoop)
+		}
+		ctx.Clock.Tick()
+		return s.Delete(view[index(op.Pos, len(view))])
+	}
+	return nil, fmt.Errorf("adapter: %w: op kind %d on ormap", ErrWrongKind, op.Kind)
+}
+
+// index maps a position fraction x in [0, 1) to an index in [0, n), n > 0,
+// as floor(x × n) (tech.md §7). min guards the last index against rounding
+// of the product. An insert passes the slot count n = len(view)+1.
+func index(x float64, n int) int {
+	return min(int(x*float64(n)), n-1)
+}
+
+// checkFraction rejects a position outside [0, 1): a trace never holds one,
+// so it is an error, not a no-op.
+func checkFraction(op, field string, x float64) error {
+	if !(x >= 0 && x < 1) {
+		return fmt.Errorf("adapter: %s at %s %v outside [0, 1)", op, field, x)
+	}
+	return nil
 }

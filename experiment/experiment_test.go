@@ -59,7 +59,7 @@ func TestLoadRejects(t *testing.T) {
 	tests := []struct{ name, old, new string }{
 		{"unknown key", "seeds: 1", "seeds: 1\nseedz: 2"},
 		{"unknown kind", "kind: [gcounter]", "kind: [gcounterz]"},
-		{"unsupported kind", "kind: [gcounter]", "kind: [ormap]"},
+		{"unsupported kind", "kind: [gcounter]", "kind: [rga]"},
 		{"unsupported mode", "mode: [state]", "mode: [delta]"},
 		{"duplicate mode", "mode: [state]", "mode: [state, state]"},
 		{"empty kind", "kind: [gcounter]", "kind: []"},
@@ -404,6 +404,7 @@ func TestRunSeedKinds(t *testing.T) {
 		{"pncounter", "inc: 1, dec: 1", "set: 1"},
 		{"lwwreg", "set: 1", "inc: 1"},
 		{"orset", "add: 2, remove: 1", "dec: 1"},
+		{"ormap", "put: 2, delete: 1", "add: 1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.kind, func(t *testing.T) {
