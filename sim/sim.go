@@ -34,6 +34,28 @@ type Config struct {
 	Fanout         int     // peers per gossip round
 	SampleInterval int64   // period of metric samples and convergence checks
 	HealMax        int64   // time after the last op to reach convergence
+	HealClean      bool    // the heal phase runs without loss and duplication
+
+	// Short disconnects (tech.md §8.3): every device alternates online and
+	// offline periods with these exponential means. FlapOfflineMean 0 turns
+	// them off.
+	FlapOnlineMean  int64
+	FlapOfflineMean int64
+	// Long offline: round(LongOfflineFraction × devices) devices are
+	// offline during [LongOfflineStart, LongOfflineStart+LongOfflineDuration).
+	LongOfflineFraction float64
+	LongOfflineStart    int64
+	LongOfflineDuration int64
+	// Partitions in ascending time order, not overlapping.
+	Partitions []Partition
+}
+
+// Partition splits the nodes into groups during [From, To): a message
+// between nodes of different groups is lost. The nodes listed in no group,
+// the relay (ID 0) included unless listed, form one more group.
+type Partition struct {
+	From, To int64
+	Groups   [][]clock.ReplicaID
 }
 
 // Result is the outcome of one run.
@@ -50,13 +72,15 @@ type Result struct {
 }
 
 // Run executes the trace on the devices and returns the metrics. The run has
-// two phases (tech.md §8.5): work, until the last op of the trace, and heal,
-// which ends at the first sample where every device matches the oracle or
-// after HealMax. Run is deterministic in its arguments.
+// two phases (tech.md §8.5): work, until the last op of the trace at t_heal,
+// with every configured fault, and heal, from t_heal on, with every device
+// online and no partition, which ends at the first sample where every device
+// matches the oracle or after HealMax. Run is deterministic in its arguments.
 //
-// Every message passes the network model of tech.md §8.2: it is lost with
-// probability Loss, delayed by LatencyBase plus an exponential jitter, and
-// duplicated with probability Dup.
+// Every message passes the network model of tech.md §8.2: it is lost across
+// partition groups, lost with probability Loss, delayed by LatencyBase plus
+// an exponential jitter, duplicated with probability Dup, and lost if its
+// receiver is offline when it arrives.
 func Run(cfg Config, devices []repl.Replica, oracle repl.Oracle, trace []workload.Op, seed uint64) (Result, error) {
 	if err := cfg.validate(); err != nil {
 		return Result{}, err
@@ -72,6 +96,7 @@ func Run(cfg Config, devices []repl.Replica, oracle repl.Oracle, trace []workloa
 		trace:   trace,
 		network: Stream(seed, "network"),
 		timers:  Stream(seed, "timers"),
+		offline: Stream(seed, "offline"),
 	}
 	for i, d := range devices {
 		if _, dup := s.index[d.ID()]; dup {
@@ -85,16 +110,18 @@ func Run(cfg Config, devices []repl.Replica, oracle repl.Oracle, trace []workloa
 		}
 		s.queue.push(event{at: op.At, kind: evOp, op: i})
 	}
+	if len(trace) > 0 {
+		s.heal = trace[len(trace)-1].At
+	}
+	if err := s.scheduleFaults(); err != nil {
+		return Result{}, err
+	}
 	for i := range devices {
 		s.queue.push(event{at: s.timers.Int64N(cfg.SyncInterval), kind: evTimer, node: i})
 	}
 	s.queue.push(event{at: 0, kind: evSample})
 
-	var heal int64
-	if len(trace) > 0 {
-		heal = trace[len(trace)-1].At
-	}
-	deadline := heal + cfg.HealMax
+	deadline := s.heal + cfg.HealMax
 	end := deadline
 	converged := false
 	for s.queue.len() > 0 {
@@ -133,7 +160,7 @@ func (c Config) validate() error {
 	case !(c.Loss >= 0 && c.Loss <= 1), !(c.Dup >= 0 && c.Dup <= 1):
 		return errors.New("sim: loss and dup must be probabilities in [0, 1]")
 	}
-	return nil
+	return c.validateFaults()
 }
 
 type run struct {
@@ -144,6 +171,13 @@ type run struct {
 	trace   []workload.Op
 	network *rand.Rand // peer choice, loss, duplication and latency
 	timers  *rand.Rand // timer phase and jitter
+	offline *rand.Rand // long-offline choice and flap durations
+
+	heal    int64   // t_heal: the time of the last op, where the heal phase starts
+	flapOff []bool  // per device: in a flap-offline period
+	longOff []bool  // per device: in its long-offline period
+	groups  [][]int // per partition: the group of every node
+	group   []int   // groups of the active partition; nil when there is none
 
 	queue   queue
 	opsDone int // ops executed, applied or skipped
@@ -171,18 +205,32 @@ func (s *run) handle(ev event) error {
 			return fmt.Errorf("sim: op %d: %w", op.ID, err)
 		}
 	case evTimer:
-		d := s.devices[ev.node]
-		if err := s.send(ev.at, d.ID(), d.OnTimer(ev.at, s.peers(ev.node))); err != nil {
-			return err
+		// An offline device skips the round but keeps its timer schedule,
+		// so offline periods do not shift its later rounds.
+		if s.online(ev.node, ev.at) {
+			d := s.devices[ev.node]
+			if err := s.send(ev.at, ev.node, d.OnTimer(ev.at, s.peers(ev.node))); err != nil {
+				return err
+			}
 		}
 		s.queue.push(event{at: ev.at + s.timerPeriod(), kind: evTimer, node: ev.node})
 	case evDeliver:
+		if !s.online(ev.node, ev.at) {
+			return nil // step 6 of §8.2: the receiver is offline, the message is lost
+		}
 		d := s.devices[ev.node]
 		replies, err := d.Receive(ev.at, ev.from, ev.payload)
 		if err != nil {
 			return fmt.Errorf("sim: deliver to replica %d: %w", d.ID(), err)
 		}
-		return s.send(ev.at, d.ID(), replies)
+		return s.send(ev.at, ev.node, replies)
+	case evConn:
+		s.connect(ev)
+	case evPartition:
+		s.group = nil
+		if ev.part >= 0 {
+			s.group = s.groups[ev.part]
+		}
 	}
 	return nil
 }

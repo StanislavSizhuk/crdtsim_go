@@ -53,6 +53,15 @@ func gcounterSetup(t interface{ Fatalf(string, ...any) }, replicas, opsPerReplic
 	return s
 }
 
+// nodeIDs returns the IDs 0..replicas: the relay and the devices.
+func nodeIDs(replicas int) []clock.ReplicaID {
+	ids := make([]clock.ReplicaID, replicas+1)
+	for i := range ids {
+		ids[i] = clock.ReplicaID(i)
+	}
+	return ids
+}
+
 func decodeCounter(t interface{ Fatalf(string, ...any) }, b []byte) uint64 {
 	r := codec.NewReader(b)
 	v := r.Uvarint()
@@ -64,13 +73,31 @@ func decodeCounter(t interface{ Fatalf(string, ...any) }, b []byte) uint64 {
 
 // T20: the oracle value equals the exact sum of all Inc in the trace, and
 // every replica matches the oracle when the run ends (D13), also when the
-// network loses, duplicates and reorders messages.
+// network loses, duplicates and reorders messages and devices go offline or
+// get partitioned: the heal phase lets them catch up.
 func TestT20CounterMatchesTraceSum(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
-		s := gcounterSetup(t, rapid.IntRange(1, 8).Draw(t, "replicas"), rapid.IntRange(0, 30).Draw(t, "ops"), rapid.Uint64().Draw(t, "seed"))
+		replicas := rapid.IntRange(1, 8).Draw(t, "replicas")
+		s := gcounterSetup(t, replicas, rapid.IntRange(0, 30).Draw(t, "ops"), rapid.Uint64().Draw(t, "seed"))
 		cfg := baseCfg
 		cfg.Loss = rapid.Float64Range(0, 0.5).Draw(t, "loss")
 		cfg.Dup = rapid.Float64Range(0, 0.5).Draw(t, "dup")
+		if rapid.Bool().Draw(t, "flaps") {
+			cfg.FlapOnlineMean = rapid.Int64Range(1, 60_000).Draw(t, "online mean")
+			cfg.FlapOfflineMean = rapid.Int64Range(1, 60_000).Draw(t, "offline mean")
+		}
+		cfg.LongOfflineFraction = rapid.Float64Range(0, 1).Draw(t, "long offline fraction")
+		cfg.LongOfflineStart = rapid.Int64Range(0, 120_000).Draw(t, "long offline start")
+		cfg.LongOfflineDuration = rapid.Int64Range(0, 200_000).Draw(t, "long offline duration")
+		var from int64
+		for range rapid.IntRange(0, 3).Draw(t, "partitions") {
+			from += rapid.Int64Range(0, 30_000).Draw(t, "gap")
+			to := from + rapid.Int64Range(1, 60_000).Draw(t, "length")
+			ids := rapid.Permutation(nodeIDs(replicas)).Draw(t, "nodes")
+			cut := rapid.IntRange(0, len(ids)).Draw(t, "cut")
+			cfg.Partitions = append(cfg.Partitions, sim.Partition{From: from, To: to, Groups: [][]clock.ReplicaID{ids[:cut]}})
+			from = to
+		}
 		res, err := sim.Run(cfg, s.devices, s.oracle, s.trace, 1)
 		if err != nil {
 			t.Fatal(err)

@@ -56,7 +56,8 @@ type Latency struct {
 	Jitter Duration `yaml:"jitter"`
 }
 
-// Partition splits the devices into groups during [From, To).
+// Partition splits the nodes into groups during [From, To). Groups list node
+// IDs, 0 being the relay; the unlisted nodes form one more group (§8.3).
 type Partition struct {
 	From   Duration `yaml:"from"`
 	To     Duration `yaml:"to"`
@@ -223,14 +224,6 @@ func (c *Config) validate() error {
 		return fmt.Errorf("network.loss %v is not a probability", c.Network.Loss)
 	case !(c.Network.Dup >= 0 && c.Network.Dup <= 1):
 		return fmt.Errorf("network.dup %v is not a probability", c.Network.Dup)
-	case len(c.Network.Partitions) > 0:
-		return errors.New("network.partitions are not supported yet")
-	case c.Heal.Clean && (c.Network.Loss > 0 || c.Network.Dup > 0):
-		// A clean heal phase turns loss and duplication off (§8.5); running
-		// with them on would ignore heal.clean.
-		return errors.New("heal.clean with network loss or dup is not supported yet")
-	case c.Offline != Offline{}:
-		return errors.New("offline: disconnects are not supported yet")
 	case c.Sync.Interval <= 0:
 		return errors.New("sync.interval must be positive")
 	case c.Sync.Fanout < 1:
@@ -250,7 +243,60 @@ func (c *Config) validate() error {
 	case c.SampleInterval <= 0:
 		return errors.New("sample_interval must be positive")
 	}
+	if err := c.checkOffline(); err != nil {
+		return err
+	}
+	if err := c.checkPartitions(); err != nil {
+		return err
+	}
 	return c.checkMix()
+}
+
+// checkOffline validates the disconnect model of §8.3. A parameter that
+// would have no effect is an error too, so a config never runs with a
+// setting silently ignored.
+func (c *Config) checkOffline() error {
+	o := c.Offline
+	switch {
+	case o.FlapOfflineMean > 0 && o.FlapOnlineMean == 0:
+		return errors.New("offline.flap_offline_mean needs a positive flap_online_mean")
+	case o.FlapOnlineMean > 0 && o.FlapOfflineMean == 0:
+		return errors.New("offline.flap_online_mean needs a positive flap_offline_mean")
+	case !(o.LongOfflineFraction >= 0 && o.LongOfflineFraction <= 1):
+		return fmt.Errorf("offline.long_offline_fraction %v is not in [0, 1]", o.LongOfflineFraction)
+	case o.LongOfflineFraction > 0 && o.LongOfflineDuration == 0:
+		return errors.New("offline.long_offline_fraction needs a positive long_offline_duration")
+	case o.LongOfflineFraction == 0 && (o.LongOfflineStart > 0 || o.LongOfflineDuration > 0):
+		return errors.New("offline.long_offline_start and long_offline_duration need a positive long_offline_fraction")
+	}
+	return nil
+}
+
+// checkPartitions requires non-empty intervals in ascending order without
+// overlaps, and groups of node IDs 0..replicas (0 is the relay) with no ID
+// listed twice in one partition (§8.3).
+func (c *Config) checkPartitions() error {
+	for i, p := range c.Network.Partitions {
+		if p.From >= p.To {
+			return fmt.Errorf("network.partitions[%d]: from must be before to", i)
+		}
+		if i > 0 && p.From < c.Network.Partitions[i-1].To {
+			return fmt.Errorf("network.partitions[%d] starts before partitions[%d] ends", i, i-1)
+		}
+		seen := map[int]bool{}
+		for _, g := range p.Groups {
+			for _, id := range g {
+				if id < 0 || id > c.Replicas {
+					return fmt.Errorf("network.partitions[%d]: node %d is not in 0..%d", i, id, c.Replicas)
+				}
+				if seen[id] {
+					return fmt.Errorf("network.partitions[%d]: node %d is listed twice", i, id)
+				}
+				seen[id] = true
+			}
+		}
+	}
+	return nil
 }
 
 // checkMix requires known op names, non-negative weights with a positive

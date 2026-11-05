@@ -8,20 +8,27 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/repl"
 )
 
-// send passes every envelope of one device through the network model of
+// send passes every envelope of device node through the network model of
 // tech.md §8.2, in its step order:
 //
-//   - the message is created and counts toward traffic, even if it is lost
-//     later;
-//   - it is lost with probability Loss;
-//   - it is delivered after LatencyBase + Exp(LatencyJitter), so messages
+//  1. an offline sender creates no message: an offline device runs no round
+//     and loses the messages that reach it, so it never gets here;
+//  2. the message is created and counts toward traffic, even if it is lost
+//     later, and it is lost if the receiver is in another partition group;
+//  3. it is lost with probability Loss;
+//  4. it is delivered after LatencyBase + Exp(LatencyJitter), so messages
 //     reorder naturally;
-//   - with probability Dup a second copy, also counted as traffic, is
+//  5. with probability Dup a second copy, also counted as traffic, is
 //     delivered after its own independent latency.
 //
-// The steps for offline devices and partitions (§8.3) are not modeled yet:
-// every device is online and in one partition group.
-func (s *run) send(now int64, from clock.ReplicaID, envs []repl.Envelope) error {
+// Step 6, an offline receiver, is checked when the message arrives. With
+// HealClean the heal phase skips steps 3 and 5.
+func (s *run) send(now int64, node int, envs []repl.Envelope) error {
+	from := s.devices[node].ID()
+	loss, dup := s.cfg.Loss, s.cfg.Dup
+	if s.cfg.HealClean && now >= s.heal {
+		loss, dup = 0, 0
+	}
 	for _, env := range envs {
 		to, ok := s.index[env.To]
 		if !ok {
@@ -32,11 +39,11 @@ func (s *run) send(now int64, from clock.ReplicaID, envs []repl.Envelope) error 
 		}
 		kind := repl.MsgKind(env.Payload[0]).String()
 		s.traffic.Add(kind, len(env.Payload))
-		if chance(s.network, s.cfg.Loss) {
+		if s.apart(node, to, now) || chance(s.network, loss) {
 			continue
 		}
 		s.deliver(now, from, to, env.Payload)
-		if chance(s.network, s.cfg.Dup) {
+		if chance(s.network, dup) {
 			s.traffic.Add(kind, len(env.Payload))
 			s.deliver(now, from, to, env.Payload)
 		}
