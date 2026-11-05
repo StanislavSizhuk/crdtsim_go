@@ -82,6 +82,14 @@ func TestRunExitCodes(t *testing.T) {
 	if err := os.WriteFile(stuck, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// A network that loses everything also in the heal phase: the heal
+	// timeout ends the run.
+	lossy := filepath.Join(tmp, "lossy.yaml")
+	src = strings.Replace(string(smoke), "loss: 0\n", "loss: 1\n", 1)
+	src = strings.Replace(src, "clean: true", "clean: false", 1)
+	if err := os.WriteFile(lossy, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	notDir := filepath.Join(tmp, "file")
 	if err := os.WriteFile(notDir, nil, 0o644); err != nil {
 		t.Fatal(err)
@@ -98,6 +106,7 @@ func TestRunExitCodes(t *testing.T) {
 		{"missing config", []string{"run", "-config", filepath.Join(tmp, "none.yaml"), "-out", tmp}, exitConfig},
 		{"output is a file", []string{"run", "-config", smokeConfig, "-out", notDir}, exitRuntime},
 		{"no convergence", []string{"run", "-config", stuck, "-out", filepath.Join(tmp, "stuck")}, exitNoConvergence},
+		{"heal timeout", []string{"run", "-config", lossy, "-out", filepath.Join(tmp, "lossy")}, exitNoConvergence},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
