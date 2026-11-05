@@ -11,6 +11,7 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt/ormap"
 	"github.com/StanislavSizhuk/crdtsim/crdt/orset"
 	"github.com/StanislavSizhuk/crdtsim/crdt/pncounter"
+	"github.com/StanislavSizhuk/crdtsim/crdt/rga"
 	"github.com/StanislavSizhuk/crdtsim/workload"
 )
 
@@ -126,6 +127,46 @@ func ORMapState(ctx *Ctx, s *ormap.State, op workload.Op) (*ormap.State, error) 
 		return s.Delete(view[index(op.Pos, len(view))])
 	}
 	return nil, fmt.Errorf("adapter: %w: op kind %d on ormap", ErrWrongKind, op.Kind)
+}
+
+// RGAState applies OpInsert, OpDeleteAt and OpMove to an RGA. Positions are
+// fractions of the local list (tech.md §7): an insert picks one of the
+// Len()+1 slots, so it can also append; a delete and both ends of a move
+// pick an element. Inserts and moves take the next Lamport tick as the new
+// node ID; the replica's clock has observed every merged ID, so the node
+// lands where it was asked (§5.4). A delete or move on an empty list
+// returns ErrNoop before the clock ticks.
+func RGAState(ctx *Ctx, s *rga.State, op workload.Op) (*rga.State, error) {
+	switch op.Kind {
+	case workload.OpInsert:
+		if err := checkFraction("rga insert", "pos", op.Pos); err != nil {
+			return nil, err
+		}
+		return s.InsertAt(index(op.Pos, s.Len()+1), op.Value, ctx.Clock.Tick()), nil
+	case workload.OpDeleteAt:
+		if err := checkFraction("rga delete", "pos", op.Pos); err != nil {
+			return nil, err
+		}
+		n := s.Len()
+		if n == 0 {
+			return nil, fmt.Errorf("adapter: rga delete from an empty list: %w", ErrNoop)
+		}
+		ctx.Clock.Tick()
+		return s.DeleteAt(index(op.Pos, n)), nil
+	case workload.OpMove:
+		if err := checkFraction("rga move", "pos", op.Pos); err != nil {
+			return nil, err
+		}
+		if err := checkFraction("rga move", "to", op.To); err != nil {
+			return nil, err
+		}
+		n := s.Len()
+		if n == 0 {
+			return nil, fmt.Errorf("adapter: rga move in an empty list: %w", ErrNoop)
+		}
+		return s.Move(index(op.Pos, n), index(op.To, n), ctx.Clock.Tick()), nil
+	}
+	return nil, fmt.Errorf("adapter: %w: op kind %d on rga", ErrWrongKind, op.Kind)
 }
 
 // index maps a position fraction x in [0, 1) to an index in [0, n), n > 0,

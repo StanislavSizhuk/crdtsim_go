@@ -12,6 +12,7 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt/ormap"
 	"github.com/StanislavSizhuk/crdtsim/crdt/orset"
 	"github.com/StanislavSizhuk/crdtsim/crdt/pncounter"
+	"github.com/StanislavSizhuk/crdtsim/crdt/rga"
 	"github.com/StanislavSizhuk/crdtsim/repl/adapter"
 	"github.com/StanislavSizhuk/crdtsim/workload"
 )
@@ -358,6 +359,129 @@ func TestORMapStateRejects(t *testing.T) {
 			}
 			if !slices.Equal(s.Keys(), []string{"k"}) || s.Stats().Tombstones != 0 {
 				t.Fatal("a rejected op changed the state")
+			}
+		})
+	}
+}
+
+func rgaOp(kind workload.OpKind, v string, pos, to float64) workload.Op {
+	return workload.Op{Kind: kind, Value: []byte(v), Pos: pos, To: to}
+}
+
+func rgaList(s *rga.State) string {
+	var b []byte
+	for _, v := range s.Values() {
+		b = append(b, v...)
+	}
+	return string(b)
+}
+
+// rgaABCD returns the list abcd typed through the adapter and its context.
+func rgaABCD(t *testing.T) (*adapter.Ctx, *rga.State) {
+	t.Helper()
+	c := ctx(1)
+	s := rga.New()
+	for _, v := range []string{"a", "b", "c", "d"} {
+		if _, err := adapter.RGAState(c, s, rgaOp(workload.OpInsert, v, 0.999, 0)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return c, s
+}
+
+// An insert picks the slot floor(Pos × (Len()+1)), so Pos near 1 appends
+// (tech.md §7); the new node ID is the one tick of the op.
+func TestRGAStateInsertPicksSlot(t *testing.T) {
+	tests := []struct {
+		pos  float64
+		want string
+	}{{0, "Xabcd"}, {0.19, "Xabcd"}, {0.2, "aXbcd"}, {0.5, "abXcd"}, {0.79, "abcXd"}, {0.8, "abcdX"}, {0.99, "abcdX"}}
+	for _, tt := range tests {
+		c, s := rgaABCD(t)
+		delta, err := adapter.RGAState(c, s, rgaOp(workload.OpInsert, "X", tt.pos, 0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := rgaList(s); got != tt.want {
+			t.Errorf("pos %v: list %q, want %q", tt.pos, got, tt.want)
+		}
+		if delta.MaxTime() != 5 || c.Clock.Tick().Time != 6 {
+			t.Errorf("pos %v: insert ID time %d, want 5, one tick per op", tt.pos, delta.MaxTime())
+		}
+	}
+}
+
+// A delete picks the element floor(Pos × Len()); a move picks its element
+// by Pos and its target index by To, both over Len() (tech.md §5.4).
+func TestRGAStateDeleteAndMovePickByPos(t *testing.T) {
+	tests := []struct {
+		name    string
+		op      workload.Op
+		want    string
+		tombs   int
+		maxTime uint64
+	}{
+		{"delete first", rgaOp(workload.OpDeleteAt, "", 0, 0), "bcd", 1, 4},
+		{"delete third", rgaOp(workload.OpDeleteAt, "", 0.5, 0), "abd", 1, 4},
+		{"delete last", rgaOp(workload.OpDeleteAt, "", 0.99, 0.5), "abc", 1, 4},
+		{"move first to last", rgaOp(workload.OpMove, "", 0, 0.99), "bcda", 1, 5},
+		{"move last to first", rgaOp(workload.OpMove, "", 0.75, 0), "dabc", 1, 5},
+		{"move second to third", rgaOp(workload.OpMove, "", 0.25, 0.5), "acbd", 1, 5},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, s := rgaABCD(t)
+			if _, err := adapter.RGAState(c, s, tt.op); err != nil {
+				t.Fatal(err)
+			}
+			if got := rgaList(s); got != tt.want || s.Stats().Tombstones != tt.tombs || s.MaxTime() != tt.maxTime {
+				t.Errorf("list %q, %d tombstones, MaxTime %d; want %q, %d, %d", got, s.Stats().Tombstones, s.MaxTime(), tt.want, tt.tombs, tt.maxTime)
+			}
+			if next := c.Clock.Tick().Time; next != 6 {
+				t.Errorf("next tick %d, want 6: one tick per op", next)
+			}
+		})
+	}
+}
+
+// A delete or move on an empty list is a no-op: ErrNoop, no tick
+// (tech.md §6.4).
+func TestRGAStateEmptyListIsNoop(t *testing.T) {
+	for _, kind := range []workload.OpKind{workload.OpDeleteAt, workload.OpMove} {
+		c := ctx(1)
+		s := rga.New()
+		_, err := adapter.RGAState(c, s, rgaOp(kind, "", 0.5, 0.5))
+		if !errors.Is(err, adapter.ErrNoop) {
+			t.Fatalf("op kind %d on an empty list = %v, want ErrNoop", kind, err)
+		}
+		if c.Clock.Tick().Time != 1 || s.Stats() != rga.New().Stats() {
+			t.Fatalf("op kind %d: a no-op ticked the clock or changed the state", kind)
+		}
+	}
+}
+
+func TestRGAStateRejects(t *testing.T) {
+	tests := []struct {
+		name  string
+		op    workload.Op
+		wrong bool
+	}{
+		{"map put", workload.Op{Kind: workload.OpPut}, true},
+		{"record add", workload.Op{Kind: workload.OpAddRecord}, true},
+		{"insert at pos 1", rgaOp(workload.OpInsert, "x", 1, 0), false},
+		{"delete at negative pos", rgaOp(workload.OpDeleteAt, "", -0.1, 0), false},
+		{"move from pos 1", rgaOp(workload.OpMove, "", 1, 0), false},
+		{"move to 1", rgaOp(workload.OpMove, "", 0, 1), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, s := rgaABCD(t)
+			_, err := adapter.RGAState(c, s, tt.op)
+			if err == nil || errors.Is(err, adapter.ErrNoop) || errors.Is(err, adapter.ErrWrongKind) != tt.wrong {
+				t.Fatalf("error = %v, want ErrWrongKind: %v", err, tt.wrong)
+			}
+			if rgaList(s) != "abcd" || s.MaxTime() != 4 || c.Clock.Tick().Time != 5 {
+				t.Fatal("a rejected op changed the state or ticked the clock")
 			}
 		})
 	}
