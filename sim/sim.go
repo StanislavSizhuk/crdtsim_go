@@ -26,12 +26,14 @@ const (
 // Config holds the run parameters. All times are model milliseconds.
 type Config struct {
 	Topology       Topology
-	LatencyBase    int64 // fixed part of the message latency
-	LatencyJitter  int64 // mean of the exponential part of the latency
-	SyncInterval   int64 // period of a replica's anti-entropy timer, ±10% jitter
-	Fanout         int   // peers per gossip round
-	SampleInterval int64 // period of metric samples and convergence checks
-	HealMax        int64 // time after the last op to reach convergence
+	LatencyBase    int64   // fixed part of the message latency
+	LatencyJitter  int64   // mean of the exponential part of the latency
+	Loss           float64 // probability that a message is lost
+	Dup            float64 // probability that a delivered message arrives twice
+	SyncInterval   int64   // period of a replica's anti-entropy timer, ±10% jitter
+	Fanout         int     // peers per gossip round
+	SampleInterval int64   // period of metric samples and convergence checks
+	HealMax        int64   // time after the last op to reach convergence
 }
 
 // Result is the outcome of one run.
@@ -52,8 +54,9 @@ type Result struct {
 // which ends at the first sample where every device matches the oracle or
 // after HealMax. Run is deterministic in its arguments.
 //
-// The network is fault-free: every message is delivered once after its
-// latency.
+// Every message passes the network model of tech.md §8.2: it is lost with
+// probability Loss, delayed by LatencyBase plus an exponential jitter, and
+// duplicated with probability Dup.
 func Run(cfg Config, devices []repl.Replica, oracle repl.Oracle, trace []workload.Op, seed uint64) (Result, error) {
 	if err := cfg.validate(); err != nil {
 		return Result{}, err
@@ -127,6 +130,8 @@ func (c Config) validate() error {
 		return errors.New("sim: fanout must be at least 1")
 	case c.LatencyBase < 0, c.LatencyJitter < 0, c.HealMax < 0:
 		return errors.New("sim: latency and heal timeout must not be negative")
+	case !(c.Loss >= 0 && c.Loss <= 1), !(c.Dup >= 0 && c.Dup <= 1):
+		return errors.New("sim: loss and dup must be probabilities in [0, 1]")
 	}
 	return nil
 }
@@ -137,7 +142,7 @@ type run struct {
 	index   map[clock.ReplicaID]int // lookup only; never iterated
 	oracle  repl.Oracle
 	trace   []workload.Op
-	network *rand.Rand // peer choice and latency
+	network *rand.Rand // peer choice, loss, duplication and latency
 	timers  *rand.Rand // timer phase and jitter
 
 	queue   queue
@@ -205,24 +210,6 @@ func (s *run) peers(node int) []clock.ReplicaID {
 		cand[i], cand[j] = cand[j], cand[i]
 	}
 	return cand[:k]
-}
-
-// send counts every created message and schedules its delivery after
-// LatencyBase plus an exponential jitter, so messages reorder naturally.
-func (s *run) send(now int64, from clock.ReplicaID, envs []repl.Envelope) error {
-	for _, env := range envs {
-		to, ok := s.index[env.To]
-		if !ok {
-			return fmt.Errorf("sim: replica %d sent to unknown replica %d", from, env.To)
-		}
-		if len(env.Payload) == 0 {
-			return fmt.Errorf("sim: replica %d sent an empty payload", from)
-		}
-		s.traffic.Add(repl.MsgKind(env.Payload[0]).String(), len(env.Payload))
-		latency := s.cfg.LatencyBase + int64(s.network.ExpFloat64()*float64(s.cfg.LatencyJitter))
-		s.queue.push(event{at: now + latency, kind: evDeliver, node: to, from: from, payload: env.Payload})
-	}
-	return nil
 }
 
 func (s *run) converged() bool {
