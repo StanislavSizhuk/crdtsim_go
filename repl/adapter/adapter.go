@@ -54,6 +54,23 @@ func GCounterState(ctx *Ctx, s *gcounter.State, op workload.Op) (*gcounter.State
 	return s.Inc(ctx.Replica, uint64(op.N)), nil
 }
 
+// GCounterOp issues OpInc on an op-based G-Counter: the body of an
+// increment by N, which the causal layer then applies.
+func GCounterOp(ctx *Ctx, s crdt.OpCRDT, op workload.Op) ([]byte, error) {
+	c, err := opState[*gcounter.OpCounter](s, "gcounter")
+	if err != nil {
+		return nil, err
+	}
+	if op.Kind != workload.OpInc {
+		return nil, fmt.Errorf("adapter: %w: op kind %d on gcounter", ErrWrongKind, op.Kind)
+	}
+	if op.N < 0 {
+		return nil, fmt.Errorf("adapter: gcounter increment by negative N %d", op.N)
+	}
+	ctx.Clock.Tick()
+	return c.Inc(uint64(op.N)), nil
+}
+
 // PNCounterState applies OpInc and OpDec to a PN-Counter lattice: both
 // change the entry of the issuing replica, in P or in N.
 func PNCounterState(ctx *Ctx, s *pncounter.State, op workload.Op) (*pncounter.State, error) {
@@ -211,6 +228,18 @@ func ListDocState(ctx *Ctx, s *listdoc.State, op workload.Op) (*listdoc.State, e
 	default:
 		return s.MoveRecord(i, index(op.To, n), ctx.Clock.Tick()), nil
 	}
+}
+
+// opState returns the op variant behind s. The replica pairs every op
+// variant with its own adapter, so a mismatch is a programmer error; it is
+// still reported as an error rather than a panic, like a wrong op kind.
+func opState[T crdt.OpCRDT](s crdt.OpCRDT, kind string) (T, error) {
+	c, ok := s.(T)
+	if !ok {
+		var zero T
+		return zero, fmt.Errorf("adapter: %s op adapter on state %T", kind, s)
+	}
+	return c, nil
 }
 
 // index maps a position fraction x in [0, 1) to an index in [0, n), n > 0,
