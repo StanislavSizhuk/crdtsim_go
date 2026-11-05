@@ -2,6 +2,7 @@ package sim_test
 
 import (
 	"bytes"
+	"math"
 	"reflect"
 	"testing"
 
@@ -62,11 +63,15 @@ func decodeCounter(t interface{ Fatalf(string, ...any) }, b []byte) uint64 {
 }
 
 // T20: the oracle value equals the exact sum of all Inc in the trace, and
-// every replica matches the oracle when the run ends (D13).
+// every replica matches the oracle when the run ends (D13), also when the
+// network loses, duplicates and reorders messages.
 func TestT20CounterMatchesTraceSum(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := gcounterSetup(t, rapid.IntRange(1, 8).Draw(t, "replicas"), rapid.IntRange(0, 30).Draw(t, "ops"), rapid.Uint64().Draw(t, "seed"))
-		res, err := sim.Run(baseCfg, s.devices, s.oracle, s.trace, 1)
+		cfg := baseCfg
+		cfg.Loss = rapid.Float64Range(0, 0.5).Draw(t, "loss")
+		cfg.Dup = rapid.Float64Range(0, 0.5).Draw(t, "dup")
+		res, err := sim.Run(cfg, s.devices, s.oracle, s.trace, 1)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -178,6 +183,16 @@ func TestRunRejectsBadInput(t *testing.T) {
 	}
 	if _, err := sim.Run(noFanout, s.devices, s.oracle, s.trace, 1); err == nil {
 		t.Error("fanout 0 accepted")
+	}
+	for _, p := range []float64{-0.1, 1.5, math.NaN()} {
+		lossy, dupy := baseCfg, baseCfg
+		lossy.Loss, dupy.Dup = p, p
+		if _, err := sim.Run(lossy, s.devices, s.oracle, s.trace, 1); err == nil {
+			t.Errorf("loss %v accepted", p)
+		}
+		if _, err := sim.Run(dupy, s.devices, s.oracle, s.trace, 1); err == nil {
+			t.Errorf("dup %v accepted", p)
+		}
 	}
 	if _, err := sim.Run(baseCfg, nil, s.oracle, nil, 1); err == nil {
 		t.Error("run without devices accepted")
