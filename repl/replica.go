@@ -7,6 +7,7 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt"
 	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
 	"github.com/StanislavSizhuk/crdtsim/crdt/gcounter"
+	"github.com/StanislavSizhuk/crdtsim/crdt/lwwreg"
 	"github.com/StanislavSizhuk/crdtsim/crdt/pncounter"
 	"github.com/StanislavSizhuk/crdtsim/repl/adapter"
 	"github.com/StanislavSizhuk/crdtsim/workload"
@@ -98,6 +99,8 @@ func newReplica(kind crdt.Kind, mode Mode, id clock.ReplicaID, _ Config) (Replic
 			return newStateReplica(id, gcounter.New, adapter.GCounterState), nil
 		case crdt.KindPNCounter:
 			return newStateReplica(id, pncounter.New, adapter.PNCounterState), nil
+		case crdt.KindLWWRegister:
+			return newStateReplica(id, lwwreg.New, adapter.LWWRegisterState), nil
 		}
 	}
 	return nil, fmt.Errorf("repl: kind %d, mode %d: %w", kind, mode, ErrUnsupported)
@@ -118,6 +121,8 @@ func NewOracle(kind crdt.Kind, mode Mode) (Oracle, error) {
 			return newLatticeOracle(gcounter.New), nil
 		case crdt.KindPNCounter:
 			return newLatticeOracle(pncounter.New), nil
+		case crdt.KindLWWRegister:
+			return newLatticeOracle(lwwreg.New), nil
 		}
 	}
 	return nil, fmt.Errorf("repl: oracle for kind %d, mode %d: %w", kind, mode, ErrUnsupported)

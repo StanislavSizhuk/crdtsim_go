@@ -386,34 +386,53 @@ func TestRunSeedStar(t *testing.T) {
 	}
 }
 
-// A pncounter config accepts inc and dec (tech.md §12.1) and its runs
-// converge; dec still does not apply to a gcounter in the same config.
-func TestRunSeedPNCounter(t *testing.T) {
+// kindConfig is the smoke config for another kind and op mix.
+func kindConfig(t *testing.T, kind, mix string) string {
+	t.Helper()
 	smoke, err := os.ReadFile(smokePath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	src := strings.Replace(string(smoke), "kind: [gcounter]", "kind: [pncounter]", 1)
-	src = strings.Replace(src, "mix: {inc: 1}", "mix: {inc: 1, dec: 1}", 1)
-	c, err := experiment.Load(strings.NewReader(src))
-	if err != nil {
-		t.Fatal(err)
+	src := strings.Replace(string(smoke), "kind: [gcounter]", "kind: ["+kind+"]", 1)
+	return strings.Replace(src, "mix: {inc: 1}", "mix: {"+mix+"}", 1)
+}
+
+// Each implemented kind accepts its op kinds (tech.md §12.1) and its runs
+// converge in both topologies; an op of another kind is a config error.
+func TestRunSeedKinds(t *testing.T) {
+	tests := []struct{ kind, mix, foreign string }{
+		{"pncounter", "inc: 1, dec: 1", "set: 1"},
+		{"lwwreg", "set: 1", "inc: 1"},
 	}
-	c.Topology = []string{"star", "gossip"}
-	out, err := experiment.RunSeed(c, 1)
-	if err != nil {
-		t.Fatal(err)
+	for _, tt := range tests {
+		t.Run(tt.kind, func(t *testing.T) {
+			c, err := experiment.Load(strings.NewReader(kindConfig(t, tt.kind, tt.mix)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.Topology = []string{"star", "gossip"}
+			out, err := experiment.RunSeed(c, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			converged := 0
+			for _, r := range out.Summary {
+				if r.Kind != tt.kind {
+					t.Fatalf("row of kind %q", r.Kind)
+				}
+				if r.Metric == "converged" && r.Value == 1 {
+					converged++
+				}
+			}
+			if converged != 2 {
+				t.Errorf("%d of 2 runs converged", converged)
+			}
+			if _, err := experiment.Load(strings.NewReader(kindConfig(t, tt.kind, tt.mix+", "+tt.foreign))); !errors.Is(err, experiment.ErrConfig) {
+				t.Errorf("mix with %s: Load = %v, want ErrConfig", tt.foreign, err)
+			}
+		})
 	}
-	for _, r := range out.Summary {
-		if r.Kind != "pncounter" {
-			t.Fatalf("row of kind %q", r.Kind)
-		}
-		if r.Metric == "converged" && r.Value != 1 {
-			t.Errorf("%s run did not converge", r.Topo)
-		}
-	}
-	both := strings.Replace(src, "kind: [pncounter]", "kind: [pncounter, gcounter]", 1)
-	if _, err := experiment.Load(strings.NewReader(both)); !errors.Is(err, experiment.ErrConfig) {
+	if _, err := experiment.Load(strings.NewReader(kindConfig(t, "pncounter, gcounter", "inc: 1, dec: 1"))); !errors.Is(err, experiment.ErrConfig) {
 		t.Errorf("dec with a gcounter: Load = %v, want ErrConfig", err)
 	}
 }

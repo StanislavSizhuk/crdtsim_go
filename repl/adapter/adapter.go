@@ -7,6 +7,7 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt"
 	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
 	"github.com/StanislavSizhuk/crdtsim/crdt/gcounter"
+	"github.com/StanislavSizhuk/crdtsim/crdt/lwwreg"
 	"github.com/StanislavSizhuk/crdtsim/crdt/pncounter"
 	"github.com/StanislavSizhuk/crdtsim/workload"
 )
@@ -62,4 +63,14 @@ func PNCounterState(ctx *Ctx, s *pncounter.State, op workload.Op) (*pncounter.St
 		return s.Dec(ctx.Replica, uint64(op.N)), nil
 	}
 	return s.Inc(ctx.Replica, uint64(op.N)), nil
+}
+
+// LWWRegisterState applies OpSet to an LWW-Register. The write takes the
+// replica's next Lamport timestamp, which is larger than every timestamp the
+// replica has merged, so it wins over every write the replica has seen.
+func LWWRegisterState(ctx *Ctx, s *lwwreg.State, op workload.Op) (*lwwreg.State, error) {
+	if op.Kind != workload.OpSet {
+		return nil, fmt.Errorf("adapter: %w: op kind %d on lwwreg", ErrWrongKind, op.Kind)
+	}
+	return s.Set(op.Value, ctx.Clock.Tick()), nil
 }

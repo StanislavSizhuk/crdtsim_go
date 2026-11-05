@@ -191,8 +191,9 @@ var (
 	}
 	// kindOps lists the op kinds each implemented CRDT kind accepts.
 	kindOps = map[crdt.Kind][]workload.OpKind{
-		crdt.KindGCounter:  {workload.OpInc},
-		crdt.KindPNCounter: {workload.OpInc, workload.OpDec},
+		crdt.KindGCounter:    {workload.OpInc},
+		crdt.KindPNCounter:   {workload.OpInc, workload.OpDec},
+		crdt.KindLWWRegister: {workload.OpSet},
 	}
 )
 
