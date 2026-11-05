@@ -20,13 +20,18 @@ const minElemSize = 4
 func (s *State) MarshalBinary() ([]byte, error) {
 	var w codec.Writer
 	w.Header(uint8(crdt.KindORSet))
-	w.Count(len(s.adds))
-	for _, e := range codec.SortedKeys(s.adds) {
-		w.Text(e)
-		writeDots(&w, s.adds[e])
-	}
+	writeAdds(&w, s.adds)
 	writeDots(&w, s.removed)
 	return w.Data(), nil
+}
+
+// writeAdds writes elements with their tags by ascending element.
+func writeAdds(w *codec.Writer, adds map[string]dots) {
+	w.Count(len(adds))
+	for _, e := range codec.SortedKeys(adds) {
+		w.Text(e)
+		writeDots(w, adds[e])
+	}
 }
 
 func writeDots(w *codec.Writer, ds dots) {
@@ -44,6 +49,18 @@ func writeDots(w *codec.Writer, ds dots) {
 func (s *State) UnmarshalBinary(data []byte) error {
 	r := codec.NewReader(data)
 	r.Header(uint8(crdt.KindORSet))
+	adds := readAdds(r)
+	removed := readDots(r)
+	if err := r.Finish(); err != nil {
+		return fmt.Errorf("orset: decode state: %w", err)
+	}
+	s.adds, s.removed = adds, removed
+	return nil
+}
+
+// readAdds reads elements with their tags: strictly ascending elements,
+// none without tags, no tag on two elements.
+func readAdds(r *codec.Reader) map[string]dots {
 	n := r.Count(minElemSize)
 	adds := make(map[string]dots, n)
 	tagged := dots{}
@@ -67,12 +84,7 @@ func (s *State) UnmarshalBinary(data []byte) error {
 		adds[e] = ds
 		prev = e
 	}
-	removed := readDots(r)
-	if err := r.Finish(); err != nil {
-		return fmt.Errorf("orset: decode state: %w", err)
-	}
-	s.adds, s.removed = adds, removed
-	return nil
+	return adds
 }
 
 // readDots reads a collection of dots in strictly ascending order with
@@ -94,4 +106,99 @@ func readDots(r *codec.Reader) dots {
 		prev = d
 	}
 	return ds
+}
+
+// Encoding of OpSet: kind, version, then the tags as a collection of
+// (element, collection of dots) by ascending element, the adds part of the
+// State encoding without the tombstones.
+//
+// Encoding of an op body: one op tag byte, then the fields of the op.
+
+// Op tags in the order of the Op row of tech.md §5.4.
+const (
+	opAdd    byte = 1
+	opRemove byte = 2
+)
+
+// MarshalBinary encodes the body of the op: tag, element, dot. It never
+// fails.
+func (o AddOp) MarshalBinary() ([]byte, error) {
+	var w codec.Writer
+	w.Byte(opAdd)
+	w.Text(o.Elem)
+	w.Dot(o.Dot)
+	return w.Data(), nil
+}
+
+// UnmarshalBinary replaces o with the decoded op body. A zero dot counter
+// is corrupt.
+func (o *AddOp) UnmarshalBinary(data []byte) error {
+	r := codec.NewReader(data)
+	if tag := r.Byte(); r.Err() == nil && tag != opAdd {
+		r.Fail("op tag %d, want %d", tag, opAdd)
+	}
+	e := r.Text()
+	d := r.Dot()
+	if r.Err() == nil && d.Counter == 0 {
+		r.Fail("dot counter 0")
+	}
+	if err := r.Finish(); err != nil {
+		return fmt.Errorf("orset: decode add op: %w", err)
+	}
+	o.Elem, o.Dot = e, d
+	return nil
+}
+
+// MarshalBinary encodes the body of the op: tag, element, then the dots in
+// ascending order. It never fails.
+func (o RemoveOp) MarshalBinary() ([]byte, error) {
+	var w codec.Writer
+	w.Byte(opRemove)
+	w.Text(o.Elem)
+	w.Count(len(o.Dots))
+	for _, d := range o.Dots {
+		w.Dot(d)
+	}
+	return w.Data(), nil
+}
+
+// UnmarshalBinary replaces o with the decoded op body. The dots must be
+// strictly ascending with non-zero counters, and there must be one: a
+// remove without tags is never issued.
+func (o *RemoveOp) UnmarshalBinary(data []byte) error {
+	r := codec.NewReader(data)
+	if tag := r.Byte(); r.Err() == nil && tag != opRemove {
+		r.Fail("op tag %d, want %d", tag, opRemove)
+	}
+	e := r.Text()
+	ds := sortedDots(readDots(r))
+	if r.Err() == nil && len(ds) == 0 {
+		r.Fail("remove of %q without tags", e)
+	}
+	if err := r.Finish(); err != nil {
+		return fmt.Errorf("orset: decode remove op: %w", err)
+	}
+	o.Elem, o.Dots = e, ds
+	return nil
+}
+
+// MarshalBinary encodes the local state of the op variant. It never fails.
+func (s *OpSet) MarshalBinary() ([]byte, error) {
+	var w codec.Writer
+	w.Header(uint8(crdt.KindORSet))
+	writeAdds(&w, s.tags)
+	return w.Data(), nil
+}
+
+// UnmarshalBinary replaces s with the decoded state, under the checks of
+// the adds part of State. On error s is unchanged.
+func (s *OpSet) UnmarshalBinary(data []byte) error {
+	r := codec.NewReader(data)
+	r.Header(uint8(crdt.KindORSet))
+	tags := readAdds(r)
+	if err := r.Finish(); err != nil {
+		return fmt.Errorf("orset: decode op state: %w", err)
+	}
+	s.tags = tags
+	return nil
 }
