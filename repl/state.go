@@ -41,8 +41,12 @@ func (r *stateReplica[T]) ID() clock.ReplicaID {
 	return r.id
 }
 
-// Local applies op through the adapter and returns the encoded delta.
+// Local applies op through the adapter and returns the encoded delta. The
+// relay (ID 0) refuses every op and keeps its state.
 func (r *stateReplica[T]) Local(op workload.Op) (Effect, error) {
+	if r.id == 0 {
+		return nil, ErrRelayLocal
+	}
 	delta, err := r.adapt(&r.ctx, r.sync.State(), op)
 	if err != nil {
 		return nil, err
