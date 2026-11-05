@@ -8,6 +8,7 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
 	"github.com/StanislavSizhuk/crdtsim/crdt/gcounter"
 	"github.com/StanislavSizhuk/crdtsim/crdt/lwwreg"
+	"github.com/StanislavSizhuk/crdtsim/crdt/orset"
 	"github.com/StanislavSizhuk/crdtsim/crdt/pncounter"
 	"github.com/StanislavSizhuk/crdtsim/workload"
 )
@@ -74,4 +75,30 @@ func LWWRegisterState(ctx *Ctx, s *lwwreg.State, op workload.Op) (*lwwreg.State,
 		return nil, fmt.Errorf("adapter: %w: op kind %d on lwwreg", ErrWrongKind, op.Kind)
 	}
 	return s.Set(op.Value, ctx.Clock.Tick()), nil
+}
+
+// ORSetState applies OpAdd and OpRemove to an OR-Set. An add tags op.Elem
+// with the replica's next dot. A remove takes the element at op.Pos of the
+// sorted local view, since the trace does not depend on state (tech.md §7),
+// and removes the tags of it seen here, so a concurrent add survives. A
+// remove from an empty view returns ErrNoop before the clock ticks or a dot
+// is drawn.
+func ORSetState(ctx *Ctx, s *orset.State, op workload.Op) (*orset.State, error) {
+	switch op.Kind {
+	case workload.OpAdd:
+		ctx.Clock.Tick()
+		return s.Add(op.Elem, ctx.NextDot()), nil
+	case workload.OpRemove:
+		if !(op.Pos >= 0 && op.Pos < 1) {
+			return nil, fmt.Errorf("adapter: orset remove at pos %v outside [0, 1)", op.Pos)
+		}
+		view := s.Elems()
+		if len(view) == 0 {
+			return nil, fmt.Errorf("adapter: orset remove from an empty set: %w", ErrNoop)
+		}
+		ctx.Clock.Tick()
+		// min guards the last index against rounding of Pos × len.
+		return s.Remove(view[min(int(op.Pos*float64(len(view))), len(view)-1)])
+	}
+	return nil, fmt.Errorf("adapter: %w: op kind %d on orset", ErrWrongKind, op.Kind)
 }

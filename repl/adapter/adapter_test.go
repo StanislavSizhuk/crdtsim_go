@@ -2,11 +2,14 @@ package adapter_test
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
+	"github.com/StanislavSizhuk/crdtsim/crdt"
 	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
 	"github.com/StanislavSizhuk/crdtsim/crdt/gcounter"
 	"github.com/StanislavSizhuk/crdtsim/crdt/lwwreg"
+	"github.com/StanislavSizhuk/crdtsim/crdt/orset"
 	"github.com/StanislavSizhuk/crdtsim/crdt/pncounter"
 	"github.com/StanislavSizhuk/crdtsim/repl/adapter"
 	"github.com/StanislavSizhuk/crdtsim/workload"
@@ -147,5 +150,113 @@ func TestLWWRegisterStateRejectsWrongKind(t *testing.T) {
 		if _, ok := s.Value(); ok || c.Clock.Tick().Time != 1 {
 			t.Errorf("op kind %d: a rejected op set the register or ticked the clock", k)
 		}
+	}
+}
+
+// ctxWithDots is a replica context whose NextDot counts the dots it drew.
+func ctxWithDots(r clock.ReplicaID) (*adapter.Ctx, *uint64) {
+	c := ctx(r)
+	var n uint64
+	c.NextDot = func() clock.Dot {
+		n++
+		return clock.Dot{Replica: r, Counter: n}
+	}
+	return c, &n
+}
+
+// OpAdd tags op.Elem with the replica's next dot and ticks the clock once.
+func TestORSetStateAdd(t *testing.T) {
+	c, dots := ctxWithDots(3)
+	s := orset.New()
+	delta, err := adapter.ORSetState(c, s, workload.Op{Kind: workload.OpAdd, Elem: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := orset.New()
+	want.Add("x", clock.Dot{Replica: 3, Counter: 1})
+	for name, st := range map[string]*orset.State{"state": s, "delta": delta} {
+		if !st.Leq(want) || !want.Leq(st) {
+			t.Errorf("%s is not {x: {(3,1)}}", name)
+		}
+	}
+	if next := c.Clock.Tick().Time; *dots != 1 || next != 2 {
+		t.Fatalf("%d dots drawn, next tick %d; want 1 and 2", *dots, next)
+	}
+}
+
+// OpRemove takes the element floor(Pos × len(view)) of the sorted local
+// view; op.Elem is not used (tech.md §5.4).
+func TestORSetStateRemovePicksByPos(t *testing.T) {
+	tests := []struct {
+		pos  float64
+		want string
+	}{{0, "a"}, {0.24, "a"}, {0.25, "b"}, {0.5, "c"}, {0.99, "d"}}
+	for _, tt := range tests {
+		c, _ := ctxWithDots(1)
+		s := orset.New()
+		for _, e := range []string{"d", "b", "a", "c"} {
+			if _, err := adapter.ORSetState(c, s, workload.Op{Kind: workload.OpAdd, Elem: e}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := adapter.ORSetState(c, s, workload.Op{Kind: workload.OpRemove, Elem: "b", Pos: tt.pos}); err != nil {
+			t.Fatal(err)
+		}
+		if s.Contains(tt.want) || len(s.Elems()) != 3 {
+			t.Errorf("pos %v: elements %q, want all but %q", tt.pos, s.Elems(), tt.want)
+		}
+	}
+}
+
+// A remove from an empty view is a no-op: ErrNoop, no tick, no dot
+// (tech.md §6.4).
+func TestORSetStateRemoveFromEmptyIsNoop(t *testing.T) {
+	c, dots := ctxWithDots(1)
+	s := orset.New()
+	if _, err := adapter.ORSetState(c, s, workload.Op{Kind: workload.OpAdd, Elem: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := adapter.ORSetState(c, s, workload.Op{Kind: workload.OpRemove}); err != nil {
+		t.Fatal(err)
+	}
+	before := c.Clock.Tick().Time
+	_, err := adapter.ORSetState(c, s, workload.Op{Kind: workload.OpRemove, Pos: 0.5})
+	if !errors.Is(err, adapter.ErrNoop) || !errors.Is(err, crdt.ErrNoop) {
+		t.Fatalf("remove from an empty set = %v, want ErrNoop", err)
+	}
+	if *dots != 1 || c.Clock.Tick().Time != before+1 {
+		t.Fatal("a no-op remove ticked the clock or drew a dot")
+	}
+	if len(s.Elems()) != 0 || s.Stats().Tombstones != 1 {
+		t.Fatalf("a no-op remove changed the state: %+v", s.Stats())
+	}
+}
+
+func TestORSetStateRejects(t *testing.T) {
+	tests := []struct {
+		name  string
+		op    workload.Op
+		wrong bool
+	}{
+		{"increment", workload.Op{Kind: workload.OpInc, N: 1}, true},
+		{"map put", workload.Op{Kind: workload.OpPut}, true},
+		{"pos 1", workload.Op{Kind: workload.OpRemove, Pos: 1}, false},
+		{"negative pos", workload.Op{Kind: workload.OpRemove, Pos: -0.1}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, _ := ctxWithDots(1)
+			s := orset.New()
+			if _, err := adapter.ORSetState(c, s, workload.Op{Kind: workload.OpAdd, Elem: "x"}); err != nil {
+				t.Fatal(err)
+			}
+			_, err := adapter.ORSetState(c, s, tt.op)
+			if err == nil || errors.Is(err, adapter.ErrNoop) || errors.Is(err, adapter.ErrWrongKind) != tt.wrong {
+				t.Fatalf("error = %v, want ErrWrongKind: %v", err, tt.wrong)
+			}
+			if !slices.Equal(s.Elems(), []string{"x"}) || s.Stats().Tombstones != 0 {
+				t.Fatal("a rejected op changed the state")
+			}
+		})
 	}
 }
