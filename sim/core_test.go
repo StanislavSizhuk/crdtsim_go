@@ -100,8 +100,8 @@ func TestTimerJitter(t *testing.T) {
 }
 
 // The timers and the network draw from separate streams (tech.md §8.1).
-// Other latencies or fanouts change which messages exist and when they
-// arrive, but not when rounds and ops run.
+// Other latencies, fanouts, loss or duplication change which messages exist
+// and when they arrive, but not when rounds and ops run.
 func TestNetworkDoesNotShiftRoundsOrOps(t *testing.T) {
 	const replicas = 6
 	trace := workload.Generate(workload.Params{
@@ -121,6 +121,8 @@ func TestNetworkDoesNotShiftRoundsOrOps(t *testing.T) {
 		"latency base":   func(c *sim.Config) { c.LatencyBase = 3_000 },
 		"latency jitter": func(c *sim.Config) { c.LatencyJitter = 2_500 },
 		"fanout":         func(c *sim.Config) { c.Fanout = 4 },
+		"loss":           func(c *sim.Config) { c.Loss = 0.3 },
+		"dup":            func(c *sim.Config) { c.Dup = 0.2 },
 	}
 	for name, change := range variants {
 		t.Run(name, func(t *testing.T) {

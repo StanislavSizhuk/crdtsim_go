@@ -219,8 +219,16 @@ func (c *Config) validate() error {
 		return errors.New("sweep is not supported yet")
 	case c.Replicas < 1:
 		return errors.New("replicas must be at least 1")
-	case c.Network.Loss != 0, c.Network.Dup != 0, len(c.Network.Partitions) > 0:
-		return errors.New("network: loss, duplication and partitions are not supported yet")
+	case !(c.Network.Loss >= 0 && c.Network.Loss <= 1):
+		return fmt.Errorf("network.loss %v is not a probability", c.Network.Loss)
+	case !(c.Network.Dup >= 0 && c.Network.Dup <= 1):
+		return fmt.Errorf("network.dup %v is not a probability", c.Network.Dup)
+	case len(c.Network.Partitions) > 0:
+		return errors.New("network.partitions are not supported yet")
+	case c.Heal.Clean && (c.Network.Loss > 0 || c.Network.Dup > 0):
+		// A clean heal phase turns loss and duplication off (§8.5); running
+		// with them on would ignore heal.clean.
+		return errors.New("heal.clean with network loss or dup is not supported yet")
 	case c.Offline != Offline{}:
 		return errors.New("offline: disconnects are not supported yet")
 	case c.Sync.Interval <= 0:
