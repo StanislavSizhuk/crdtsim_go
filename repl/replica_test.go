@@ -174,6 +174,47 @@ func TestPNCounterReplicasConvergeToOracle(t *testing.T) {
 	}
 }
 
+// The state replica moves its clock past every merged timestamp (tech.md
+// §5.1), so an LWW write made after receiving another one wins over it,
+// even from a smaller replica ID, and the oracle agrees (6.5).
+func TestLWWWriteAfterMergeWins(t *testing.T) {
+	oracle, err := repl.NewOracle(crdt.KindLWWRegister, repl.ModeState)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[clock.ReplicaID]repl.Replica{}
+	for id := clock.ReplicaID(1); id <= 2; id++ {
+		if byID[id], err = repl.New(crdt.KindLWWRegister, repl.ModeState, id, repl.Config{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set := func(id clock.ReplicaID, opID uint64, v string) {
+		t.Helper()
+		e, err := byID[id].Local(workload.Op{ID: opID, Replica: id, Kind: workload.OpSet, Value: []byte(v)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := oracle.Absorb(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range uint64(3) {
+		set(2, i+1, "early")
+	}
+	sendAll(t, byID[2], byID)
+	set(1, 4, "late")
+	sendAll(t, byID[1], byID)
+	want := []byte{1, 4, 'l', 'a', 't', 'e'}
+	if got := oracle.ValueBytes(); !bytes.Equal(got, want) {
+		t.Fatalf("oracle value %x, want %x", got, want)
+	}
+	for id, r := range byID {
+		if got := r.ValueBytes(); !bytes.Equal(got, want) {
+			t.Errorf("replica %d value %x, want %x", id, got, want)
+		}
+	}
+}
+
 func TestOnTimerSendsStateMsgToEveryPeer(t *testing.T) {
 	r := newGCounter(t, 1)
 	inc(t, r, 1)
