@@ -7,6 +7,7 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt"
 	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
 	"github.com/StanislavSizhuk/crdtsim/crdt/gcounter"
+	"github.com/StanislavSizhuk/crdtsim/crdt/listdoc"
 	"github.com/StanislavSizhuk/crdtsim/crdt/lwwreg"
 	"github.com/StanislavSizhuk/crdtsim/crdt/ormap"
 	"github.com/StanislavSizhuk/crdtsim/crdt/orset"
@@ -167,6 +168,49 @@ func RGAState(ctx *Ctx, s *rga.State, op workload.Op) (*rga.State, error) {
 		return s.Move(index(op.Pos, n), index(op.To, n), ctx.Clock.Tick()), nil
 	}
 	return nil, fmt.Errorf("adapter: %w: op kind %d on rga", ErrWrongKind, op.Kind)
+}
+
+// ListDocState applies the record ops to a ListDoc. Positions are fractions
+// of the visible records (tech.md §7): an added record picks one of the
+// len+1 slots, the other ops pick a record, and a move also picks its
+// target index by To. An add or edit takes the replica's next dot, which
+// also names a new record, and every applied op ticks the clock once. Ops
+// other than an add on an empty list return ErrNoop before the clock ticks
+// or a dot is drawn.
+func ListDocState(ctx *Ctx, s *listdoc.State, op workload.Op) (*listdoc.State, error) {
+	switch op.Kind {
+	case workload.OpAddRecord, workload.OpDeleteRecord, workload.OpEditField, workload.OpMoveRecord:
+	default:
+		return nil, fmt.Errorf("adapter: %w: op kind %d on listdoc", ErrWrongKind, op.Kind)
+	}
+	if err := checkFraction("listdoc op", "pos", op.Pos); err != nil {
+		return nil, err
+	}
+	recs := s.Records()
+	n := len(recs)
+	if op.Kind == workload.OpAddRecord {
+		ts := ctx.Clock.Tick()
+		return s.AddRecord(index(op.Pos, n+1), op.Value, ctx.NextDot(), ts), nil
+	}
+	if op.Kind == workload.OpMoveRecord {
+		if err := checkFraction("listdoc move", "to", op.To); err != nil {
+			return nil, err
+		}
+	}
+	if n == 0 {
+		return nil, fmt.Errorf("adapter: listdoc op kind %d on an empty list: %w", op.Kind, ErrNoop)
+	}
+	i := index(op.Pos, n)
+	switch op.Kind {
+	case workload.OpDeleteRecord:
+		ctx.Clock.Tick()
+		return s.DeleteRecord(i), nil
+	case workload.OpEditField:
+		ts := ctx.Clock.Tick()
+		return s.EditField(recs[i], op.Field, op.Value, ctx.NextDot(), ts)
+	default:
+		return s.MoveRecord(i, index(op.To, n), ctx.Clock.Tick()), nil
+	}
 }
 
 // index maps a position fraction x in [0, 1) to an index in [0, n), n > 0,

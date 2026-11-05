@@ -8,6 +8,7 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt"
 	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
 	"github.com/StanislavSizhuk/crdtsim/crdt/gcounter"
+	"github.com/StanislavSizhuk/crdtsim/crdt/listdoc"
 	"github.com/StanislavSizhuk/crdtsim/crdt/lwwreg"
 	"github.com/StanislavSizhuk/crdtsim/crdt/ormap"
 	"github.com/StanislavSizhuk/crdtsim/crdt/orset"
@@ -482,6 +483,122 @@ func TestRGAStateRejects(t *testing.T) {
 			}
 			if rgaList(s) != "abcd" || s.MaxTime() != 4 || c.Clock.Tick().Time != 5 {
 				t.Fatal("a rejected op changed the state or ticked the clock")
+			}
+		})
+	}
+}
+
+// docABC returns the records a, b, c added through the adapter, front to
+// back, with their context: record IDs r1.1, r1.2, r1.3, the clock at 3.
+func docABC(t *testing.T) (*adapter.Ctx, *uint64, *listdoc.State) {
+	t.Helper()
+	c, dots := ctxWithDots(1)
+	s := listdoc.New()
+	for _, v := range []string{"a", "b", "c"} {
+		if _, err := adapter.ListDocState(c, s, workload.Op{Kind: workload.OpAddRecord, Value: []byte(v), Pos: 0.999}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return c, dots, s
+}
+
+func docNames(s *listdoc.State) string {
+	var b []byte
+	for _, r := range s.Records() {
+		v, _ := s.Field(r, "name")
+		b = append(b, v...)
+	}
+	return string(b)
+}
+
+// Each record op resolves its position over the visible records (tech.md
+// §5.4, §7): an add picks one of len+1 slots, the others pick a record by
+// Pos, a move its target by To. Every op ticks once; add and edit draw a
+// dot.
+func TestListDocStatePicksByPos(t *testing.T) {
+	tests := []struct {
+		name  string
+		op    workload.Op
+		names string
+		dots  uint64
+	}{
+		{"add first", workload.Op{Kind: workload.OpAddRecord, Value: []byte("X"), Pos: 0}, "Xabc", 4},
+		{"add between", workload.Op{Kind: workload.OpAddRecord, Value: []byte("X"), Pos: 0.5}, "abXc", 4},
+		{"add last", workload.Op{Kind: workload.OpAddRecord, Value: []byte("X"), Pos: 0.75}, "abcX", 4},
+		{"delete middle", workload.Op{Kind: workload.OpDeleteRecord, Pos: 0.5}, "ac", 3},
+		{"move first to last", workload.Op{Kind: workload.OpMoveRecord, Pos: 0, To: 0.99}, "bca", 3},
+		{"move last to first", workload.Op{Kind: workload.OpMoveRecord, Pos: 0.9, To: 0}, "cab", 3},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, dots, s := docABC(t)
+			if _, err := adapter.ListDocState(c, s, tt.op); err != nil {
+				t.Fatal(err)
+			}
+			if got := docNames(s); got != tt.names || *dots != tt.dots {
+				t.Errorf("names %q, %d dots; want %q, %d", got, *dots, tt.names, tt.dots)
+			}
+			if next := c.Clock.Tick().Time; next != 5 {
+				t.Errorf("next tick %d, want 5: one tick per op", next)
+			}
+		})
+	}
+}
+
+// OpEditField writes op.Value to op.Field of the record at Pos, with the
+// next dot and the op's tick as its timestamp.
+func TestListDocStateEditField(t *testing.T) {
+	c, dots, s := docABC(t)
+	op := workload.Op{Kind: workload.OpEditField, Field: "qty", Value: []byte("7"), Pos: 0.5}
+	if _, err := adapter.ListDocState(c, s, op); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := s.Field("r1.2", "qty"); !ok || string(v) != "7" || *dots != 4 || s.MaxTime() != 4 {
+		t.Fatalf("qty of r1.2 = %q, %v; %d dots, MaxTime %d; want 7, 4 dots, time 4", v, ok, *dots, s.MaxTime())
+	}
+	op.Field = "price"
+	if _, err := adapter.ListDocState(c, s, op); err == nil || errors.Is(err, adapter.ErrNoop) {
+		t.Fatalf("edit of a field outside the closed set = %v, want an error", err)
+	}
+}
+
+// On an empty list every op but an add is a no-op: ErrNoop, no tick, no
+// dot (tech.md §6.4).
+func TestListDocStateEmptyListIsNoop(t *testing.T) {
+	for _, kind := range []workload.OpKind{workload.OpDeleteRecord, workload.OpEditField, workload.OpMoveRecord} {
+		c, dots := ctxWithDots(1)
+		s := listdoc.New()
+		op := workload.Op{Kind: kind, Field: "qty", Pos: 0.5, To: 0.5}
+		if _, err := adapter.ListDocState(c, s, op); !errors.Is(err, adapter.ErrNoop) {
+			t.Fatalf("op kind %d on an empty list = %v, want ErrNoop", kind, err)
+		}
+		if *dots != 0 || c.Clock.Tick().Time != 1 || s.Stats() != listdoc.New().Stats() {
+			t.Fatalf("op kind %d: a no-op ticked, drew a dot or changed the state", kind)
+		}
+	}
+}
+
+func TestListDocStateRejects(t *testing.T) {
+	tests := []struct {
+		name  string
+		op    workload.Op
+		wrong bool
+	}{
+		{"list insert", workload.Op{Kind: workload.OpInsert}, true},
+		{"map put", workload.Op{Kind: workload.OpPut}, true},
+		{"add at pos 1", workload.Op{Kind: workload.OpAddRecord, Pos: 1}, false},
+		{"delete at negative pos", workload.Op{Kind: workload.OpDeleteRecord, Pos: -0.5}, false},
+		{"move to 1", workload.Op{Kind: workload.OpMoveRecord, To: 1}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, dots, s := docABC(t)
+			_, err := adapter.ListDocState(c, s, tt.op)
+			if err == nil || errors.Is(err, adapter.ErrNoop) || errors.Is(err, adapter.ErrWrongKind) != tt.wrong {
+				t.Fatalf("error = %v, want ErrWrongKind: %v", err, tt.wrong)
+			}
+			if docNames(s) != "abc" || *dots != 3 || c.Clock.Tick().Time != 4 {
+				t.Fatal("a rejected op changed the state, ticked or drew a dot")
 			}
 		})
 	}
