@@ -3,6 +3,7 @@ module github.com/StanislavSizhuk/crdtsim
 go 1.25.0
 
 require (
+	go.yaml.in/yaml/v3 v3.0.6
 	gonum.org/v1/plot v0.17.0
 	pgregory.net/rapid v1.3.0
 )

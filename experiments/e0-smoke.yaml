@@ -1,0 +1,28 @@
+name: e0-smoke
+description: >-
+  Smoke run of the reference slice: G-Counter, state-based sync, gossip,
+  fault-free network. make smoke and CI run it; T16 compares two runs.
+kind: [gcounter]
+mode: [state]
+topology: [gossip]
+seeds: 1
+replicas: 8
+network:
+  latency: {base: 50ms, jitter: 100ms}
+  loss: 0
+  dup: 0
+  partitions: []
+sync:
+  interval: 10s
+  fanout: 2
+  delta_buffer_max_bytes: 0
+workload:
+  ops_per_replica: 100
+  duration: 10m
+  mix: {inc: 1}
+  key_space: 0
+  value_size: 0
+heal:
+  clean: true
+  max: 10m
+sample_interval: 10s
