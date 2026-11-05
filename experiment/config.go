@@ -191,6 +191,7 @@ var (
 		crdt.KindORMap:       {workload.OpPut, workload.OpDelete},
 		crdt.KindRGA:         {workload.OpInsert, workload.OpDeleteAt, workload.OpMove},
 		crdt.KindListDoc:     {workload.OpAddRecord, workload.OpDeleteRecord, workload.OpEditField, workload.OpMoveRecord},
+		crdt.KindBaselineLWW: {workload.OpAddRecord, workload.OpDeleteRecord, workload.OpEditField, workload.OpMoveRecord},
 	}
 )
 
@@ -244,6 +245,9 @@ func (c *Config) validate() error {
 	case c.SampleInterval <= 0:
 		return errors.New("sample_interval must be positive")
 	}
+	if err := c.checkBaseline(); err != nil {
+		return err
+	}
 	if err := c.checkOffline(); err != nil {
 		return err
 	}
@@ -251,6 +255,23 @@ func (c *Config) validate() error {
 		return err
 	}
 	return c.checkMix()
+}
+
+// checkBaseline requires the baseline (tech.md §9) to run in state mode
+// with a granularity, and its settings to have a baseline to apply to.
+func (c *Config) checkBaseline() error {
+	has := slices.Contains(c.Kind, "baseline")
+	switch {
+	case has && slices.ContainsFunc(c.Mode, func(m string) bool { return m != "state" }):
+		return errors.New("kind baseline runs only with mode state")
+	case has && c.Baseline.Granularity == "":
+		return errors.New("kind baseline needs baseline.granularity")
+	case !has && c.Baseline.Granularity != "":
+		return errors.New("baseline.granularity needs kind baseline")
+	case !has && c.Baseline.MaxSkew > 0:
+		return errors.New("baseline.max_skew needs kind baseline")
+	}
+	return nil
 }
 
 // checkOffline validates the disconnect model of §8.3. A parameter that

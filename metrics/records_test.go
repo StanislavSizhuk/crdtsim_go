@@ -78,3 +78,50 @@ func TestMoveDuplicates(t *testing.T) {
 		}
 	}
 }
+
+// opValue is a value the trace writes: the op ID as 8 big-endian bytes,
+// then a tail.
+func opValue(id uint64, tail string) string {
+	b := []byte{byte(id >> 56), byte(id >> 48), byte(id >> 40), byte(id >> 32), byte(id >> 24), byte(id >> 16), byte(id >> 8), byte(id)}
+	return string(b) + tail
+}
+
+// M7 lost_update_rate = card(V_crdt \ V_base) / card(V_crdt), where V is
+// the set of op IDs that start a field value of a visible record; values
+// shorter than an ID are skipped (tech.md §10).
+func TestLostUpdateRate(t *testing.T) {
+	crdtValue := docValue(
+		[]string{"r1.1", "name", opValue(1, "a"), "qty", opValue(2, "")},
+		[]string{"r2.1", "name", opValue(3, "xyz"), "note", "ab"},
+		[]string{"r1.1", "name", opValue(1, "a"), "qty", opValue(2, "")}, // a copy counts once
+	)
+	tests := []struct {
+		name string
+		base []byte
+		want float64
+	}{
+		{"same value", crdtValue, 0},
+		{"one of three lost", docValue([]string{"r1.1", "name", opValue(1, "a")}, []string{"r2.1", "name", opValue(3, "q")}), 1.0 / 3},
+		{"extra ops of the baseline do not count", docValue([]string{"r1.1", "name", opValue(1, ""), "qty", opValue(2, ""), "note", opValue(9, "")}, []string{"r7.7", "name", opValue(3, "")}), 0},
+		{"everything lost", docValue(), 1},
+		{"short values are no ops", docValue([]string{"r1.1", "name", "ab"}), 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got, err := metrics.LostUpdateRate(crdtValue, tt.base); err != nil || got != tt.want {
+				t.Errorf("LostUpdateRate = %v, %v; want %v", got, err, tt.want)
+			}
+		})
+	}
+	if got, err := metrics.LostUpdateRate(docValue([]string{"r1.1", "name", "short"}), docValue()); err != nil || got != 0 {
+		t.Errorf("no visible ops in the CRDT value: %v, %v; want 0", got, err)
+	}
+	for name, args := range map[string][2][]byte{
+		"corrupt crdt value":     {{0x05}, docValue()},
+		"corrupt baseline value": {crdtValue, {0x01}},
+	} {
+		if _, err := metrics.LostUpdateRate(args[0], args[1]); !errors.Is(err, codec.ErrCorrupt) {
+			t.Errorf("%s: %v, want ErrCorrupt", name, err)
+		}
+	}
+}

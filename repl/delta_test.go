@@ -148,7 +148,7 @@ func TestT12DuplicateDeltaMsgIsIdempotent(t *testing.T) {
 // unlimited buffer the same lagging peer gets deltas (the T3.1 criterion).
 func TestT14TruncatedBufferSendsFull(t *testing.T) {
 	for _, limit := range []int{40, 0} {
-		oracle, err := repl.NewOracle(crdt.KindORSet, repl.ModeDelta)
+		oracle, err := repl.NewOracle(crdt.KindORSet, repl.ModeDelta, repl.Config{})
 		if err != nil {
 			t.Fatal(err)
 		}

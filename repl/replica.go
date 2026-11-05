@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/StanislavSizhuk/crdtsim/baseline"
 	"github.com/StanislavSizhuk/crdtsim/crdt"
 	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
 	"github.com/StanislavSizhuk/crdtsim/crdt/gcounter"
@@ -98,6 +99,9 @@ func NewRelay(kind crdt.Kind, mode Mode, cfg Config) (Replica, error) {
 
 // newReplica builds the replica of a kind and mode; ID 0 makes it the relay.
 func newReplica(kind crdt.Kind, mode Mode, id clock.ReplicaID, cfg Config) (Replica, error) {
+	if kind == crdt.KindBaselineLWW {
+		return baselineReplica(mode, id, cfg)
+	}
 	if mode == ModeOp {
 		newState, adapt, ok := opVariant(kind)
 		if !ok {
@@ -122,6 +126,28 @@ func newReplica(kind crdt.Kind, mode Mode, id clock.ReplicaID, cfg Config) (Repl
 		return latticeReplica(mode, id, cfg, listdoc.New, adapter.ListDocState)
 	}
 	return nil, fmt.Errorf("repl: kind %d, mode %d: %w", kind, mode, ErrUnsupported)
+}
+
+// baselineReplica builds a replica of the naive LWW baseline (tech.md §9).
+// It runs only on the state protocol, with the granularity and the clock
+// skew of cfg.
+func baselineReplica(mode Mode, id clock.ReplicaID, cfg Config) (Replica, error) {
+	if mode != ModeState {
+		return nil, fmt.Errorf("repl: baseline, mode %d: %w", mode, ErrUnsupported)
+	}
+	bottom, err := baselineBottom(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return newStateReplica(id, bottom, adapter.BaselineState(cfg.ClockSkewMs)), nil
+}
+
+func baselineBottom(cfg Config) (func() *baseline.LWWDoc, error) {
+	g, err := baseline.ParseGranularity(cfg.BaselineGranularity)
+	if err != nil {
+		return nil, fmt.Errorf("repl: %w", err)
+	}
+	return func() *baseline.LWWDoc { return baseline.New(g) }, nil
 }
 
 // opVariant returns the constructor of the op-based variant of kind and
@@ -164,10 +190,18 @@ type Oracle interface {
 	ValueBytes() []byte
 }
 
-// NewOracle returns the oracle for replicas of the given kind and mode. In
-// state and delta modes it joins every delta; in op mode it applies every
-// op body to a fresh op variant.
-func NewOracle(kind crdt.Kind, mode Mode) (Oracle, error) {
+// NewOracle returns the oracle for replicas of the given kind and mode,
+// built with cfg. In state and delta modes it joins every delta; in op mode
+// it applies every op body to a fresh op variant. Only the baseline reads
+// cfg: its granularity sets the bottom state.
+func NewOracle(kind crdt.Kind, mode Mode, cfg Config) (Oracle, error) {
+	if kind == crdt.KindBaselineLWW && mode == ModeState {
+		bottom, err := baselineBottom(cfg)
+		if err != nil {
+			return nil, err
+		}
+		return newLatticeOracle(bottom), nil
+	}
 	if mode == ModeOp {
 		if newState, _, ok := opVariant(kind); ok {
 			return &opOracle{state: newState()}, nil

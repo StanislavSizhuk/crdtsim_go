@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/StanislavSizhuk/crdtsim/crdt"
 	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
 	"github.com/StanislavSizhuk/crdtsim/metrics"
 	"github.com/StanislavSizhuk/crdtsim/repl"
@@ -46,16 +47,16 @@ var trafficChart = report.Line{
 }
 
 // RunSeed runs every kind × mode × topology combination of c with one seed.
-// Every combination gets the same trace for its kind, so modes are compared
-// on the same operations. If some runs do not converge, it returns their
-// rows together with an error wrapping ErrNoConvergence.
+// Every combination gets the same trace, so modes and kinds are compared on
+// the same operations. If some runs do not converge, it returns their rows
+// together with an error wrapping ErrNoConvergence.
 func RunSeed(c *Config, seed uint64) (Output, error) {
 	var out Output
 	var failed []string
 	for _, kind := range c.Kind {
 		for _, mode := range c.Mode {
 			for _, topo := range c.Topology {
-				res, err := runOne(c, kind, mode, topo, seed)
+				res, err := runCombination(c, kind, mode, topo, seed)
 				if err != nil {
 					return Output{}, fmt.Errorf("experiment: %s/%s/%s seed %d: %w", kind, mode, topo, seed, err)
 				}
@@ -65,6 +66,7 @@ func RunSeed(c *Config, seed uint64) (Output, error) {
 					Loss:      metrics.FormatValue(c.Network.Loss),
 					Dup:       metrics.FormatValue(c.Network.Dup),
 					OfflineMs: c.offlineLabel(),
+					SkewMs:    c.skewLabel(kind),
 					BufferMax: c.bufferMaxLabel(mode),
 					Seed:      seed,
 				}
@@ -109,34 +111,83 @@ func Trace(c *Config, seed uint64) []workload.Op {
 	}, sim.Stream(seed, "workload"))
 }
 
-func runOne(c *Config, kindName, modeName, topoName string, seed uint64) (sim.Result, error) {
+// runCombination runs one combination of c. A baseline run also gets M7,
+// which compares its final value with that of a listdoc run in state mode
+// on the same trace, topology and seed: both modes send one StateMsg per
+// peer and round, so the two runs see the same network events
+// (tech.md §10).
+func runCombination(c *Config, kind, mode, topo string, seed uint64) (sim.Result, error) {
+	res, value, err := runOne(c, kind, mode, topo, seed)
+	if err != nil || kindNames[kind] != crdt.KindBaselineLWW {
+		return res, err
+	}
+	_, ref, err := runOne(c, "listdoc", "state", topo, seed)
+	if err != nil {
+		return sim.Result{}, fmt.Errorf("listdoc run for M7: %w", err)
+	}
+	rate, err := metrics.LostUpdateRate(ref, value)
+	if err != nil {
+		return sim.Result{}, err
+	}
+	res.Summary = append(res.Summary, metrics.Point{Metric: "lost_update_rate", Value: rate})
+	return res, nil
+}
+
+// runOne runs one combination of c and returns its result and the final
+// value of its oracle, which every device holds once the run converges.
+func runOne(c *Config, kindName, modeName, topoName string, seed uint64) (sim.Result, []byte, error) {
 	kind, mode := kindNames[kindName], modeNames[modeName]
 	trace := Trace(c, seed)
+	skews := clockSkews(c, seed)
 
+	shared := repl.Config{DeltaBufferMaxBytes: c.Sync.DeltaBufferMaxBytes, BaselineGranularity: c.Baseline.Granularity}
 	devices := make([]repl.Replica, c.Replicas)
 	for i := range devices {
-		r, err := repl.New(kind, mode, clock.ReplicaID(i+1), repl.Config{DeltaBufferMaxBytes: c.Sync.DeltaBufferMaxBytes})
+		cfg := shared
+		cfg.ClockSkewMs = skews[i]
+		r, err := repl.New(kind, mode, clock.ReplicaID(i+1), cfg)
 		if err != nil {
-			return sim.Result{}, err
+			return sim.Result{}, nil, err
 		}
 		devices[i] = r
 	}
 	if topoNames[topoName] == sim.Star {
-		relay, err := repl.NewRelay(kind, mode, repl.Config{DeltaBufferMaxBytes: c.Sync.DeltaBufferMaxBytes})
+		// The relay issues no ops, so it needs no clock skew.
+		relay, err := repl.NewRelay(kind, mode, shared)
 		if err != nil {
-			return sim.Result{}, err
+			return sim.Result{}, nil, err
 		}
 		devices = append([]repl.Replica{relay}, devices...)
 	}
-	oracle, err := repl.NewOracle(kind, mode)
+	oracle, err := repl.NewOracle(kind, mode, shared)
 	if err != nil {
-		return sim.Result{}, err
+		return sim.Result{}, nil, err
 	}
 	res, err := sim.Run(c.simConfig(topoNames[topoName]), devices, oracle, trace, seed)
 	if err != nil {
-		return sim.Result{}, err
+		return sim.Result{}, nil, err
 	}
-	return res, addMoveDuplicates(&res, trace, oracle)
+	if err := addMoveDuplicates(&res, trace, oracle); err != nil {
+		return sim.Result{}, nil, err
+	}
+	return res, oracle.ValueBytes(), nil
+}
+
+// clockSkews returns the physical clock skew of the devices 1..replicas,
+// device r at index r−1: uniform whole milliseconds in [−max_skew,
+// +max_skew] from the "skew" stream, fixed for the run (tech.md §9). With
+// no skew nothing is drawn. Only baseline replicas read it.
+func clockSkews(c *Config, seed uint64) []int64 {
+	skews := make([]int64, c.Replicas)
+	maxSkew := int64(c.Baseline.MaxSkew)
+	if maxSkew == 0 {
+		return skews
+	}
+	rng := sim.Stream(seed, "skew")
+	for i := range skews {
+		skews[i] = rng.Int64N(2*maxSkew+1) - maxSkew
+	}
+	return skews
 }
 
 // addMoveDuplicates adds M8 move_duplicates to the summary of a run whose
@@ -199,6 +250,15 @@ func (c *Config) offlineLabel() string {
 		return ""
 	}
 	return strconv.FormatInt(int64(c.Offline.LongOfflineDuration), 10)
+}
+
+// skewLabel is the skew_ms column: the maximal clock skew, which only the
+// baseline has (tech.md §10).
+func (c *Config) skewLabel(kind string) string {
+	if kindNames[kind] != crdt.KindBaselineLWW {
+		return ""
+	}
+	return strconv.FormatInt(int64(c.Baseline.MaxSkew), 10)
 }
 
 // bufferMaxLabel is the buffer_max column: the delta buffer limit, which

@@ -50,7 +50,7 @@ func counterSetup(t interface{ Fatalf(string, ...any) }, kind crdt.Kind, mix map
 		}
 		s.devices = append(s.devices, r)
 	}
-	o, err := repl.NewOracle(kind, repl.ModeState)
+	o, err := repl.NewOracle(kind, repl.ModeState, repl.Config{})
 	if err != nil {
 		t.Fatalf("NewOracle: %v", err)
 	}

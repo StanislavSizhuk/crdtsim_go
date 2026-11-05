@@ -3,6 +3,7 @@ package repl_test
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/StanislavSizhuk/crdtsim/crdt"
@@ -58,7 +59,6 @@ func TestNewRejectsUnsupported(t *testing.T) {
 		kind crdt.Kind
 		mode repl.Mode
 	}{
-		{"baseline state", crdt.KindBaselineLWW, repl.ModeState},
 		{"baseline delta", crdt.KindBaselineLWW, repl.ModeDelta},
 		{"unknown mode", crdt.KindGCounter, repl.ModeOp + 1},
 		{"baseline op", crdt.KindBaselineLWW, repl.ModeOp},
@@ -70,8 +70,18 @@ func TestNewRejectsUnsupported(t *testing.T) {
 			}
 		})
 	}
-	if _, err := repl.NewOracle(crdt.KindBaselineLWW, repl.ModeOp); !errors.Is(err, repl.ErrUnsupported) {
+	if _, err := repl.NewOracle(crdt.KindBaselineLWW, repl.ModeOp, repl.Config{}); !errors.Is(err, repl.ErrUnsupported) {
 		t.Errorf("NewOracle(baseline, op) = %v, want ErrUnsupported", err)
+	}
+	// The baseline runs in state mode only, and needs its granularity
+	// (tech.md §9).
+	for _, g := range []string{"", "page"} {
+		if _, err := repl.New(crdt.KindBaselineLWW, repl.ModeState, 1, repl.Config{BaselineGranularity: g}); err == nil {
+			t.Errorf("baseline with granularity %q accepted", g)
+		}
+		if _, err := repl.NewOracle(crdt.KindBaselineLWW, repl.ModeState, repl.Config{BaselineGranularity: g}); err == nil {
+			t.Errorf("baseline oracle with granularity %q accepted", g)
+		}
 	}
 	if _, err := repl.New(crdt.KindGCounter, repl.ModeState, 0, repl.Config{}); err == nil {
 		t.Error("New accepted ID 0, which is reserved for the relay")
@@ -95,7 +105,7 @@ func TestLocalRejectsWrongKind(t *testing.T) {
 // Replicas that exchange full states converge to the oracle that absorbed
 // every local effect (6.3, 6.5).
 func TestStateReplicasConvergeToOracle(t *testing.T) {
-	oracle, err := repl.NewOracle(crdt.KindGCounter, repl.ModeState)
+	oracle, err := repl.NewOracle(crdt.KindGCounter, repl.ModeState, repl.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +141,7 @@ func TestStateReplicasConvergeToOracle(t *testing.T) {
 // PN-Counter replicas that exchange full states converge to the oracle,
 // whose value is the number of increments minus decrements (6.3, 6.5).
 func TestPNCounterReplicasConvergeToOracle(t *testing.T) {
-	oracle, err := repl.NewOracle(crdt.KindPNCounter, repl.ModeState)
+	oracle, err := repl.NewOracle(crdt.KindPNCounter, repl.ModeState, repl.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +188,7 @@ func TestPNCounterReplicasConvergeToOracle(t *testing.T) {
 // §5.1), so an LWW write made after receiving another one wins over it,
 // even from a smaller replica ID, and the oracle agrees (6.5).
 func TestLWWWriteAfterMergeWins(t *testing.T) {
-	oracle, err := repl.NewOracle(crdt.KindLWWRegister, repl.ModeState)
+	oracle, err := repl.NewOracle(crdt.KindLWWRegister, repl.ModeState, repl.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +229,7 @@ func TestLWWWriteAfterMergeWins(t *testing.T) {
 // on one replica does not cancel an add it has not seen (5.4, 6.5). A remove
 // from an empty view is skipped as ErrNoop.
 func TestORSetReplicasConvergeAddWins(t *testing.T) {
-	oracle, err := repl.NewOracle(crdt.KindORSet, repl.ModeState)
+	oracle, err := repl.NewOracle(crdt.KindORSet, repl.ModeState, repl.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +292,7 @@ func TestORSetReplicasConvergeAddWins(t *testing.T) {
 // Lamport timestamp wins, here by replica ID at equal time. A delete from an
 // empty view is skipped as ErrNoop.
 func TestORMapReplicasConverge(t *testing.T) {
-	oracle, err := repl.NewOracle(crdt.KindORMap, repl.ModeState)
+	oracle, err := repl.NewOracle(crdt.KindORMap, repl.ModeState, repl.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -349,7 +359,7 @@ func TestORMapReplicasConverge(t *testing.T) {
 // in front of the merged node that follows its origin; concurrent inserts
 // at one place come out in the same order everywhere and match the oracle.
 func TestRGAInsertAfterMergeLandsWhereAsked(t *testing.T) {
-	oracle, err := repl.NewOracle(crdt.KindRGA, repl.ModeState)
+	oracle, err := repl.NewOracle(crdt.KindRGA, repl.ModeState, repl.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -414,7 +424,7 @@ func TestRGAInsertAfterMergeLandsWhereAsked(t *testing.T) {
 // one replica while another edits it is invisible with all its fields, and
 // two concurrent moves of one record leave two copies of it.
 func TestListDocReplicasConverge(t *testing.T) {
-	oracle, err := repl.NewOracle(crdt.KindListDoc, repl.ModeState)
+	oracle, err := repl.NewOracle(crdt.KindListDoc, repl.ModeState, repl.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -478,6 +488,67 @@ func TestListDocReplicasConverge(t *testing.T) {
 		if st := r.Stats(); st.Live != 1 {
 			t.Errorf("replica %d Stats() = %+v, want 1 distinct record", id, st)
 		}
+	}
+}
+
+// Baseline replicas run in state mode and converge to the oracle (tech.md
+// §9), yet lose updates: with replica 2's clock 1 s behind, its edit of the
+// record replica 1 added, made after it received the record, is lost in
+// both granularities.
+func TestBaselineReplicasConvergeAndLose(t *testing.T) {
+	for _, g := range []string{"document", "record"} {
+		t.Run(g, func(t *testing.T) {
+			cfg := repl.Config{BaselineGranularity: g}
+			oracle, err := repl.NewOracle(crdt.KindBaselineLWW, repl.ModeState, cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			byID := map[clock.ReplicaID]repl.Replica{}
+			for id, skew := range map[clock.ReplicaID]int64{1: 0, 2: -1_000} {
+				c := cfg
+				c.ClockSkewMs = skew
+				if byID[id], err = repl.New(crdt.KindBaselineLWW, repl.ModeState, id, c); err != nil {
+					t.Fatal(err)
+				}
+			}
+			local := func(id clock.ReplicaID, op workload.Op) {
+				t.Helper()
+				op.Replica = id
+				e, err := byID[id].Local(op)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := oracle.Absorb(e); err != nil {
+					t.Fatal(err)
+				}
+			}
+			local(1, workload.Op{ID: 1, At: 100, Kind: workload.OpAddRecord, Value: []byte("milk")})
+			sendAll(t, byID[1], byID)
+			local(2, workload.Op{ID: 2, At: 500, Kind: workload.OpEditField, Field: "qty", Value: []byte("2")})
+			local(1, workload.Op{ID: 3, At: 600, Kind: workload.OpAddRecord, Value: []byte("tea"), Pos: 0.99})
+			sendAll(t, byID[1], byID)
+			sendAll(t, byID[2], byID)
+			want := []string{"milk", "tea"}
+			var w codec.Writer
+			w.Count(len(want))
+			for i, name := range want {
+				w.Text(fmt.Sprintf("r1.%d", i+1))
+				w.Count(1)
+				w.Text("name")
+				w.Bytes([]byte(name))
+			}
+			if got := oracle.ValueBytes(); !bytes.Equal(got, w.Data()) {
+				t.Fatalf("oracle value %x, want %q without the edit %x", got, want, w.Data())
+			}
+			for id, r := range byID {
+				if got := r.ValueBytes(); !bytes.Equal(got, w.Data()) {
+					t.Errorf("replica %d value %x, want %x", id, got, w.Data())
+				}
+			}
+		})
+	}
+	if _, err := repl.New(crdt.KindBaselineLWW, repl.ModeDelta, 1, repl.Config{BaselineGranularity: "record"}); !errors.Is(err, repl.ErrUnsupported) {
+		t.Errorf("baseline in delta mode = %v, want ErrUnsupported", err)
 	}
 }
 
@@ -550,7 +621,7 @@ func TestReceiveRejectsCorruptPayload(t *testing.T) {
 }
 
 func TestOracleRejectsCorruptEffect(t *testing.T) {
-	o, err := repl.NewOracle(crdt.KindGCounter, repl.ModeDelta)
+	o, err := repl.NewOracle(crdt.KindGCounter, repl.ModeDelta, repl.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/StanislavSizhuk/crdtsim/baseline"
 	"github.com/StanislavSizhuk/crdtsim/crdt"
 	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
 	"github.com/StanislavSizhuk/crdtsim/crdt/gcounter"
@@ -361,6 +362,48 @@ func listDoc[D any](ctx *Ctx, s doc[D], op workload.Op) (D, error) {
 		return s.EditField(recs[i], op.Field, op.Value, ctx.NextDot(), ts)
 	default:
 		return s.MoveRecord(i, index(op.To, n), ctx.Clock.Tick()), nil
+	}
+}
+
+// BaselineState returns the adapter of a baseline replica whose physical
+// clock is skewMs off the model time (tech.md §9). It maps the record ops
+// as listDoc does: an added record picks one of the len+1 slots, the other
+// ops pick a visible record, and ops other than an add on an empty list
+// return ErrNoop before the clock ticks or a dot is drawn. Every applied op
+// ticks the clock once and is stamped with the device's clock reading
+// op.At + skewMs and the next dot.
+func BaselineState(skewMs int64) StateAdapter[*baseline.LWWDoc] {
+	return func(ctx *Ctx, s *baseline.LWWDoc, op workload.Op) (*baseline.LWWDoc, error) {
+		switch op.Kind {
+		case workload.OpAddRecord, workload.OpDeleteRecord, workload.OpEditField, workload.OpMoveRecord:
+		default:
+			return nil, fmt.Errorf("adapter: %w: op kind %d on baseline", ErrWrongKind, op.Kind)
+		}
+		if err := checkFraction("baseline op", "pos", op.Pos); err != nil {
+			return nil, err
+		}
+		if op.Kind == workload.OpMoveRecord {
+			if err := checkFraction("baseline move", "to", op.To); err != nil {
+				return nil, err
+			}
+		}
+		recs := s.Records()
+		n := len(recs)
+		if op.Kind != workload.OpAddRecord && n == 0 {
+			return nil, fmt.Errorf("adapter: baseline op kind %d on an empty list: %w", op.Kind, ErrNoop)
+		}
+		ctx.Clock.Tick()
+		ts := baseline.TS{Phys: op.At + skewMs, Dot: ctx.NextDot()}
+		switch op.Kind {
+		case workload.OpAddRecord:
+			return s.AddRecord(index(op.Pos, n+1), op.Value, ts), nil
+		case workload.OpDeleteRecord:
+			return s.DeleteRecord(index(op.Pos, n), ts), nil
+		case workload.OpEditField:
+			return s.EditField(recs[index(op.Pos, n)], op.Field, op.Value, ts)
+		default:
+			return s.MoveRecord(index(op.Pos, n), index(op.To, n), ts), nil
+		}
 	}
 }
 
