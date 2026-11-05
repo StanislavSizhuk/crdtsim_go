@@ -2,11 +2,8 @@ package sim
 
 import (
 	"bytes"
-	"container/heap"
-	"encoding/binary"
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"math/rand/v2"
 
 	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
@@ -50,29 +47,6 @@ type Result struct {
 	Series []metrics.Point
 }
 
-// Stream returns the random stream name of a run with the given seed. Each
-// source of randomness has its own stream, so changing how one is used does
-// not shift the others: new network parameters keep the same trace
-// (tech.md §8.1).
-func Stream(seed uint64, name string) *rand.Rand {
-	h := fnv.New64a()
-	var b [8]byte
-	binary.BigEndian.PutUint64(b[:], seed)
-	h.Write(b[:])
-	h.Write([]byte(name))
-	s := h.Sum64()
-	return rand.New(rand.NewPCG(s, splitmix(s)))
-}
-
-// splitmix scrambles the first PCG seed into the second, so streams whose
-// hashes differ in few bits still start far apart.
-func splitmix(x uint64) uint64 {
-	x += 0x9e3779b97f4a7c15
-	x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9
-	x = (x ^ (x >> 27)) * 0x94d049bb133111eb
-	return x ^ (x >> 31)
-}
-
 // Run executes the trace on the devices and returns the metrics. The run has
 // two phases (tech.md §8.5): work, until the last op of the trace, and heal,
 // which ends at the first sample where every device matches the oracle or
@@ -106,12 +80,12 @@ func Run(cfg Config, devices []repl.Replica, oracle repl.Oracle, trace []workloa
 		if _, ok := s.index[op.Replica]; !ok {
 			return Result{}, fmt.Errorf("sim: op %d targets unknown replica %d", op.ID, op.Replica)
 		}
-		s.push(event{at: op.At, kind: evOp, op: i})
+		s.queue.push(event{at: op.At, kind: evOp, op: i})
 	}
 	for i := range devices {
-		s.push(event{at: s.timers.Int64N(cfg.SyncInterval), kind: evTimer, node: i})
+		s.queue.push(event{at: s.timers.Int64N(cfg.SyncInterval), kind: evTimer, node: i})
 	}
-	s.push(event{at: 0, kind: evSample})
+	s.queue.push(event{at: 0, kind: evSample})
 
 	var heal int64
 	if len(trace) > 0 {
@@ -120,8 +94,8 @@ func Run(cfg Config, devices []repl.Replica, oracle repl.Oracle, trace []workloa
 	deadline := heal + cfg.HealMax
 	end := deadline
 	converged := false
-	for s.queue.Len() > 0 {
-		ev := heap.Pop(&s.queue).(event)
+	for s.queue.len() > 0 {
+		ev := s.queue.pop()
 		if ev.at > deadline {
 			break
 		}
@@ -131,7 +105,7 @@ func Run(cfg Config, devices []repl.Replica, oracle repl.Oracle, trace []workloa
 				converged, end = true, ev.at
 				break
 			}
-			s.push(event{at: ev.at + cfg.SampleInterval, kind: evSample})
+			s.queue.push(event{at: ev.at + cfg.SampleInterval, kind: evSample})
 			continue
 		}
 		if err := s.handle(ev); err != nil {
@@ -157,44 +131,6 @@ func (c Config) validate() error {
 	return nil
 }
 
-type eventKind uint8
-
-const (
-	evOp eventKind = iota + 1
-	evTimer
-	evDeliver
-	evSample
-)
-
-type event struct {
-	at      int64
-	seq     uint64 // push order: the deterministic tie-break of equal times
-	kind    eventKind
-	op      int             // evOp: index into the trace
-	node    int             // evTimer, evDeliver: index of the target device
-	from    clock.ReplicaID // evDeliver
-	payload []byte          // evDeliver
-}
-
-// queue is a min-heap of events by (at, seq).
-type queue []event
-
-func (q queue) Len() int { return len(q) }
-func (q queue) Less(i, j int) bool {
-	if q[i].at != q[j].at {
-		return q[i].at < q[j].at
-	}
-	return q[i].seq < q[j].seq
-}
-func (q queue) Swap(i, j int) { q[i], q[j] = q[j], q[i] }
-func (q *queue) Push(x any)   { *q = append(*q, x.(event)) }
-func (q *queue) Pop() any {
-	old := *q
-	ev := old[len(old)-1]
-	*q = old[:len(old)-1]
-	return ev
-}
-
 type run struct {
 	cfg     Config
 	devices []repl.Replica
@@ -205,18 +141,11 @@ type run struct {
 	timers  *rand.Rand // timer phase and jitter
 
 	queue   queue
-	seq     uint64
 	opsDone int // ops executed, applied or skipped
 	applied int
 	skipped int
 	traffic metrics.Traffic
 	series  []metrics.Point
-}
-
-func (s *run) push(ev event) {
-	ev.seq = s.seq
-	s.seq++
-	heap.Push(&s.queue, ev)
 }
 
 func (s *run) handle(ev event) error {
@@ -241,9 +170,7 @@ func (s *run) handle(ev event) error {
 		if err := s.send(ev.at, d.ID(), d.OnTimer(ev.at, s.peers(ev.node))); err != nil {
 			return err
 		}
-		jitter := 1 + (s.timers.Float64()*0.2 - 0.1)
-		next := ev.at + max(int64(float64(s.cfg.SyncInterval)*jitter), 1)
-		s.push(event{at: next, kind: evTimer, node: ev.node})
+		s.queue.push(event{at: ev.at + s.timerPeriod(), kind: evTimer, node: ev.node})
 	case evDeliver:
 		d := s.devices[ev.node]
 		replies, err := d.Receive(ev.at, ev.from, ev.payload)
@@ -253,6 +180,14 @@ func (s *run) handle(ev event) error {
 		return s.send(ev.at, d.ID(), replies)
 	}
 	return nil
+}
+
+// timerPeriod draws the gap to a device's next anti-entropy round, uniform
+// in SyncInterval ± 10%: the jitter keeps devices out of lockstep. It draws
+// from the timers stream only, so round times do not depend on the network.
+func (s *run) timerPeriod() int64 {
+	jitter := 1 + (s.timers.Float64()*0.2 - 0.1)
+	return max(int64(float64(s.cfg.SyncInterval)*jitter), 1)
 }
 
 // peers picks Fanout distinct random devices other than node, by a partial
@@ -285,7 +220,7 @@ func (s *run) send(now int64, from clock.ReplicaID, envs []repl.Envelope) error 
 		}
 		s.traffic.Add(repl.MsgKind(env.Payload[0]).String(), len(env.Payload))
 		latency := s.cfg.LatencyBase + int64(s.network.ExpFloat64()*float64(s.cfg.LatencyJitter))
-		s.push(event{at: now + latency, kind: evDeliver, node: to, from: from, payload: env.Payload})
+		s.queue.push(event{at: now + latency, kind: evDeliver, node: to, from: from, payload: env.Payload})
 	}
 	return nil
 }
