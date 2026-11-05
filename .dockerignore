@@ -1,0 +1,8 @@
+.git/
+results/
+.env
+*.test
+*.out
+coverage*
+.idea/
+.vscode/

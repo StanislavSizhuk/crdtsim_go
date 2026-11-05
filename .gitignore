@@ -1,0 +1,12 @@
+# Run output stays local; results/final/ is the frozen data for the report (tech.md §11).
+# results/.gitkeep keeps the directory in a fresh clone, so Docker does not create it as root.
+/results/*
+!/results/final/
+!/results/.gitkeep
+
+.env
+*.test
+*.out
+coverage*
+.idea/
+.vscode/

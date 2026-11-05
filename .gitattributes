@@ -1,0 +1,2 @@
+# The tree is shared between Windows and WSL; scripts and the Makefile run in Linux containers.
+* text=auto eol=lf

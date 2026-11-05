@@ -1,0 +1,59 @@
+# Services from tech.md §15.3. `make image` builds the images; compose only runs them.
+# pull_policy: never keeps compose from pulling an unrelated image of the same name
+# from a registry when the local build is missing.
+name: crdtsim
+
+x-dev: &dev
+  image: crdtsim-dev:${GO_VERSION:?GO_VERSION is not set; run cp .env.example .env}
+  pull_policy: never
+  # Files written to the mounted source tree belong to the host user.
+  user: "${UID:-1000}:${GID:-1000}"
+  volumes:
+    - .:/src
+    - gocache:/cache
+
+services:
+  dev:
+    <<: *dev
+    command: bash
+
+  check:
+    <<: *dev
+    command: make in-check
+
+  test:
+    <<: *dev
+    command: make in-test
+
+  bench:
+    <<: *dev
+    command: make in-bench
+    environment:
+      RESULTS: ${RESULTS:-results}
+    # One pinned CPU keeps E6 numbers comparable between runs (tech.md §15.6).
+    cpuset: "${BENCH_CPU:-1}"
+    profiles: [bench]
+
+  sim:
+    image: crdtsim:latest
+    pull_policy: never
+    user: "${UID:-1000}:${GID:-1000}"
+    volumes:
+      - ./experiments:/app/experiments:ro
+      - ./results:/app/results
+    cpus: ${SIM_CPUS:-4}
+    # A runaway run fails visibly instead of freezing the machine.
+    mem_limit: 4g
+    # Proves the simulator uses no real network.
+    network_mode: none
+
+  report-view:
+    image: nginx:alpine
+    volumes:
+      - ./results:/usr/share/nginx/html:ro
+    ports:
+      - "127.0.0.1:8080:80"
+    profiles: [view]
+
+volumes:
+  gocache:
