@@ -59,7 +59,9 @@ func TestLoadRejects(t *testing.T) {
 	tests := []struct{ name, old, new string }{
 		{"unknown key", "seeds: 1", "seeds: 1\nseedz: 2"},
 		{"unknown kind", "kind: [gcounter]", "kind: [gcounterz]"},
-		{"unsupported kind", "kind: [gcounter]", "kind: [baseline]"},
+		{"counter op on baseline", "kind: [gcounter]", "kind: [baseline]"},
+		{"granularity without baseline", "seeds: 1", "seeds: 1\nbaseline: {granularity: record}"},
+		{"max_skew without baseline", "seeds: 1", "seeds: 1\nbaseline: {max_skew: 1s}"},
 		{"duplicate mode", "mode: [state]", "mode: [state, state]"},
 		{"empty kind", "kind: [gcounter]", "kind: []"},
 		{"no seeds", "seeds: 1", "seeds: 0"},
