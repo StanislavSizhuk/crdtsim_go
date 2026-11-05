@@ -9,6 +9,7 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
 	"github.com/StanislavSizhuk/crdtsim/crdt/gcounter"
 	"github.com/StanislavSizhuk/crdtsim/crdt/lwwreg"
+	"github.com/StanislavSizhuk/crdtsim/crdt/ormap"
 	"github.com/StanislavSizhuk/crdtsim/crdt/orset"
 	"github.com/StanislavSizhuk/crdtsim/crdt/pncounter"
 	"github.com/StanislavSizhuk/crdtsim/repl/adapter"
@@ -255,6 +256,107 @@ func TestORSetStateRejects(t *testing.T) {
 				t.Fatalf("error = %v, want ErrWrongKind: %v", err, tt.wrong)
 			}
 			if !slices.Equal(s.Elems(), []string{"x"}) || s.Stats().Tombstones != 0 {
+				t.Fatal("a rejected op changed the state")
+			}
+		})
+	}
+}
+
+// OpPut writes op.Value to op.Elem with the replica's next dot and the one
+// tick of the op as its timestamp (tech.md §5.4).
+func TestORMapStatePut(t *testing.T) {
+	c, dots := ctxWithDots(3)
+	c.Clock.Observe(4)
+	s := ormap.New()
+	op := workload.Op{Kind: workload.OpPut, Elem: "k", Value: []byte("v")}
+	delta, err := adapter.ORMapState(c, s, op)
+	if err != nil {
+		t.Fatal(err)
+	}
+	op.Value[0] = 'X'
+	want := ormap.New()
+	want.Put("k", []byte("v"), clock.Dot{Replica: 3, Counter: 1}, clock.Lamport{Time: 5, Replica: 3})
+	for name, st := range map[string]*ormap.State{"state": s, "delta": delta} {
+		if !st.Leq(want) || !want.Leq(st) {
+			t.Errorf("%s is not {k: {(3,1): v at (5,3)}}", name)
+		}
+	}
+	if next := c.Clock.Tick().Time; *dots != 1 || next != 6 {
+		t.Fatalf("%d dots drawn, next tick %d; want 1 and 6", *dots, next)
+	}
+}
+
+// OpDelete takes the key floor(Pos × len(view)) of the sorted local view;
+// op.Elem is not used (tech.md §5.4).
+func TestORMapStateDeletePicksByPos(t *testing.T) {
+	tests := []struct {
+		pos  float64
+		want string
+	}{{0, "a"}, {0.24, "a"}, {0.25, "b"}, {0.5, "c"}, {0.99, "d"}}
+	for _, tt := range tests {
+		c, _ := ctxWithDots(1)
+		s := ormap.New()
+		for _, k := range []string{"d", "b", "a", "c"} {
+			if _, err := adapter.ORMapState(c, s, workload.Op{Kind: workload.OpPut, Elem: k}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := adapter.ORMapState(c, s, workload.Op{Kind: workload.OpDelete, Elem: "b", Pos: tt.pos}); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := s.Get(tt.want); ok || len(s.Keys()) != 3 {
+			t.Errorf("pos %v: keys %q, want all but %q", tt.pos, s.Keys(), tt.want)
+		}
+	}
+}
+
+// A delete from an empty view is a no-op: ErrNoop, no tick, no dot
+// (tech.md §6.4).
+func TestORMapStateDeleteFromEmptyIsNoop(t *testing.T) {
+	c, dots := ctxWithDots(1)
+	s := ormap.New()
+	if _, err := adapter.ORMapState(c, s, workload.Op{Kind: workload.OpPut, Elem: "k"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := adapter.ORMapState(c, s, workload.Op{Kind: workload.OpDelete}); err != nil {
+		t.Fatal(err)
+	}
+	before := c.Clock.Tick().Time
+	_, err := adapter.ORMapState(c, s, workload.Op{Kind: workload.OpDelete, Pos: 0.5})
+	if !errors.Is(err, adapter.ErrNoop) {
+		t.Fatalf("delete from an empty map = %v, want ErrNoop", err)
+	}
+	if *dots != 1 || c.Clock.Tick().Time != before+1 {
+		t.Fatal("a no-op delete ticked the clock or drew a dot")
+	}
+	if len(s.Keys()) != 0 || s.Stats().Tombstones != 1 {
+		t.Fatalf("a no-op delete changed the state: %+v", s.Stats())
+	}
+}
+
+func TestORMapStateRejects(t *testing.T) {
+	tests := []struct {
+		name  string
+		op    workload.Op
+		wrong bool
+	}{
+		{"set add", workload.Op{Kind: workload.OpAdd}, true},
+		{"register set", workload.Op{Kind: workload.OpSet}, true},
+		{"pos 1", workload.Op{Kind: workload.OpDelete, Pos: 1}, false},
+		{"negative pos", workload.Op{Kind: workload.OpDelete, Pos: -0.1}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, _ := ctxWithDots(1)
+			s := ormap.New()
+			if _, err := adapter.ORMapState(c, s, workload.Op{Kind: workload.OpPut, Elem: "k"}); err != nil {
+				t.Fatal(err)
+			}
+			_, err := adapter.ORMapState(c, s, tt.op)
+			if err == nil || errors.Is(err, adapter.ErrNoop) || errors.Is(err, adapter.ErrWrongKind) != tt.wrong {
+				t.Fatalf("error = %v, want ErrWrongKind: %v", err, tt.wrong)
+			}
+			if !slices.Equal(s.Keys(), []string{"k"}) || s.Stats().Tombstones != 0 {
 				t.Fatal("a rejected op changed the state")
 			}
 		})
