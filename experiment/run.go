@@ -124,6 +124,13 @@ func runOne(c *Config, kindName, modeName, topoName string, seed uint64) (sim.Re
 		}
 		devices[i] = r
 	}
+	if topoNames[topoName] == sim.Star {
+		relay, err := repl.NewRelay(kind, mode, repl.Config{DeltaBufferMaxBytes: c.Sync.DeltaBufferMaxBytes})
+		if err != nil {
+			return sim.Result{}, err
+		}
+		devices = append([]repl.Replica{relay}, devices...)
+	}
 	oracle, err := repl.NewOracle(kind, mode)
 	if err != nil {
 		return sim.Result{}, err

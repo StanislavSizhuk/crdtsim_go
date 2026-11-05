@@ -61,7 +61,6 @@ func TestLoadRejects(t *testing.T) {
 		{"unknown kind", "kind: [gcounter]", "kind: [gcounterz]"},
 		{"unsupported kind", "kind: [gcounter]", "kind: [orset]"},
 		{"unsupported mode", "mode: [state]", "mode: [delta]"},
-		{"unsupported topology", "topology: [gossip]", "topology: [star]"},
 		{"duplicate mode", "mode: [state]", "mode: [state, state]"},
 		{"empty kind", "kind: [gcounter]", "kind: []"},
 		{"no seeds", "seeds: 1", "seeds: 0"},
@@ -365,6 +364,24 @@ func TestRunSeedRows(t *testing.T) {
 		if !r.Series {
 			t.Fatalf("series row without t_ms: %+v", r)
 		}
+	}
+}
+
+// A star run builds the relay and converges like gossip; both topologies of
+// one seed get rows of their own.
+func TestRunSeedStar(t *testing.T) {
+	c := loadSmoke(t)
+	c.Topology = []string{"star", "gossip"}
+	out, err := experiment.RunSeed(c, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	topos := map[string]bool{}
+	for _, r := range out.Summary {
+		topos[r.Topo] = true
+	}
+	if !topos["star"] || !topos["gossip"] {
+		t.Errorf("summary topologies %v, want star and gossip", topos)
 	}
 }
 
