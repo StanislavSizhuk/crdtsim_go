@@ -1,0 +1,48 @@
+package adapter
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/StanislavSizhuk/crdtsim/crdt"
+	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim/crdt/gcounter"
+	"github.com/StanislavSizhuk/crdtsim/workload"
+)
+
+// Ctx is the replica context an adapter needs to issue an op.
+type Ctx struct {
+	Replica clock.ReplicaID
+	// Clock ticks once per local op (tech.md §5.1); types with timestamps
+	// use the returned Lamport.
+	Clock *clock.LamportClock
+	// NextDot returns the next dot of this replica.
+	NextDot func() clock.Dot
+}
+
+// StateAdapter turns a workload op into a delta of lattice T (already applied to s).
+type StateAdapter[T crdt.Lattice[T]] func(ctx *Ctx, s T, op workload.Op) (delta T, err error)
+
+// OpAdapter turns a workload op into an encoded op body (not yet applied).
+type OpAdapter func(ctx *Ctx, s crdt.OpCRDT, op workload.Op) (body []byte, err error)
+
+// ErrNoop is returned when an op does not apply to the local view, such as a
+// remove from an empty set. It is not a failure: the simulator counts the op
+// as skipped.
+var ErrNoop = errors.New("op not applicable to local view")
+
+// ErrWrongKind is returned for an op kind the CRDT kind does not support. It
+// means the experiment config is wrong.
+var ErrWrongKind = errors.New("op kind not supported by crdt kind")
+
+// GCounterState applies OpInc to a G-Counter lattice.
+func GCounterState(ctx *Ctx, s *gcounter.State, op workload.Op) (*gcounter.State, error) {
+	if op.Kind != workload.OpInc {
+		return nil, fmt.Errorf("adapter: %w: op kind %d on gcounter", ErrWrongKind, op.Kind)
+	}
+	if op.N < 0 {
+		return nil, fmt.Errorf("adapter: gcounter increment by negative N %d", op.N)
+	}
+	ctx.Clock.Tick()
+	return s.Inc(ctx.Replica, uint64(op.N)), nil
+}

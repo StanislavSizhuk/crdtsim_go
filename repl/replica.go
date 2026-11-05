@@ -1,0 +1,122 @@
+package repl
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/StanislavSizhuk/crdtsim/crdt"
+	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim/crdt/gcounter"
+	"github.com/StanislavSizhuk/crdtsim/repl/adapter"
+	"github.com/StanislavSizhuk/crdtsim/workload"
+)
+
+// Mode is the synchronization method of a replica.
+type Mode uint8
+
+// The three synchronization methods (tech.md §6.3).
+const (
+	ModeState Mode = iota + 1
+	ModeDelta
+	ModeOp
+)
+
+// Envelope is one message to one peer.
+type Envelope struct {
+	To      clock.ReplicaID
+	Payload []byte // encoded Message (6.2); read-only once sent
+}
+
+// Effect is the encoded delta (state/delta) or op body (op) of one local op.
+// The simulator forwards every Effect to the oracle (6.5).
+type Effect []byte
+
+// Replica is the only type the simulator knows about.
+type Replica interface {
+	ID() clock.ReplicaID
+	// Local applies a workload op issued on this replica.
+	// Returns ErrNoop if the op is not applicable to the local view.
+	Local(op workload.Op) (Effect, error)
+	// OnTimer runs one anti-entropy round towards peers chosen by the topology.
+	OnTimer(now int64, peers []clock.ReplicaID) []Envelope
+	// Receive handles one payload and returns replies.
+	Receive(now int64, from clock.ReplicaID, payload []byte) ([]Envelope, error)
+	ValueBytes() []byte
+	Stats() ReplicaStats
+}
+
+// ReplicaStats are the sizes of a replica: its CRDT state plus the protocol
+// metadata around it.
+type ReplicaStats struct {
+	crdt.Stats
+	BufferBytes int // delta buffer (delta) or op log + pending (op)
+	ClockBytes  int // version vectors, ack tables
+}
+
+// Config holds the per-replica parameters of the protocols and the baseline.
+type Config struct {
+	DeltaBufferMaxBytes int    // 0 = unlimited
+	ClockSkewMs         int64  // baseline only: physical clock offset of this replica
+	BaselineGranularity string // baseline only: "document" | "record"
+}
+
+// ErrUnsupported is returned for a kind and mode combination that has no
+// implementation.
+var ErrUnsupported = errors.New("unsupported crdt kind and mode combination")
+
+// ErrNoop is returned by Replica.Local for an op that does not apply to the
+// local view. The simulator counts such ops as skipped.
+var ErrNoop = adapter.ErrNoop
+
+// New returns a device replica with the given ID, which must not be 0, the
+// relay's ID.
+func New(kind crdt.Kind, mode Mode, id clock.ReplicaID, cfg Config) (Replica, error) {
+	if id == 0 {
+		return nil, errors.New("repl: replica ID 0 is reserved for the relay")
+	}
+	if mode == ModeState {
+		switch kind {
+		case crdt.KindGCounter:
+			return newStateReplica(id, gcounter.New, adapter.GCounterState), nil
+		}
+	}
+	return nil, fmt.Errorf("repl: kind %d, mode %d: %w", kind, mode, ErrUnsupported)
+}
+
+// Oracle is the reference state that every device must converge to (D13).
+type Oracle interface {
+	Absorb(e Effect) error // every local Effect, in global generation order
+	ValueBytes() []byte
+}
+
+// NewOracle returns the oracle for replicas of the given kind and mode. In
+// state and delta modes it joins every delta.
+func NewOracle(kind crdt.Kind, mode Mode) (Oracle, error) {
+	if mode == ModeState || mode == ModeDelta {
+		switch kind {
+		case crdt.KindGCounter:
+			return &latticeOracle[*gcounter.State]{state: gcounter.New(), bottom: gcounter.New}, nil
+		}
+	}
+	return nil, fmt.Errorf("repl: oracle for kind %d, mode %d: %w", kind, mode, ErrUnsupported)
+}
+
+// latticeOracle joins every delta into one state. Join is ACI, so the result
+// is what a replica that received every delta must hold.
+type latticeOracle[T crdt.Lattice[T]] struct {
+	state  T
+	bottom func() T
+}
+
+func (o *latticeOracle[T]) Absorb(e Effect) error {
+	d := o.bottom()
+	if err := d.UnmarshalBinary(e); err != nil {
+		return fmt.Errorf("repl: oracle: %w", err)
+	}
+	o.state.Join(d)
+	return nil
+}
+
+func (o *latticeOracle[T]) ValueBytes() []byte {
+	return o.state.ValueBytes()
+}

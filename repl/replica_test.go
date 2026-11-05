@@ -1,0 +1,233 @@
+package repl_test
+
+import (
+	"bytes"
+	"errors"
+	"testing"
+
+	"github.com/StanislavSizhuk/crdtsim/crdt"
+	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim/crdt/codec"
+	"github.com/StanislavSizhuk/crdtsim/repl"
+	"github.com/StanislavSizhuk/crdtsim/repl/adapter"
+	"github.com/StanislavSizhuk/crdtsim/workload"
+)
+
+func newGCounter(t *testing.T, id clock.ReplicaID) repl.Replica {
+	t.Helper()
+	r, err := repl.New(crdt.KindGCounter, repl.ModeState, id, repl.Config{})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	return r
+}
+
+func inc(t *testing.T, r repl.Replica, id uint64) repl.Effect {
+	t.Helper()
+	e, err := r.Local(workload.Op{ID: id, Replica: r.ID(), Kind: workload.OpInc, N: 1})
+	if err != nil {
+		t.Fatalf("Local: %v", err)
+	}
+	return e
+}
+
+// sendAll delivers every envelope of a timer round of from to the replicas
+// it addresses.
+func sendAll(t *testing.T, from repl.Replica, byID map[clock.ReplicaID]repl.Replica) {
+	t.Helper()
+	peers := []clock.ReplicaID{}
+	for id := range byID {
+		if id != from.ID() {
+			peers = append(peers, id)
+		}
+	}
+	for _, env := range from.OnTimer(0, peers) {
+		replies, err := byID[env.To].Receive(0, from.ID(), env.Payload)
+		if err != nil {
+			t.Fatalf("Receive: %v", err)
+		}
+		if len(replies) != 0 {
+			t.Fatalf("state protocol replied with %d envelopes", len(replies))
+		}
+	}
+}
+
+func TestNewSupportsGCounterStateOnly(t *testing.T) {
+	tests := []struct {
+		name string
+		kind crdt.Kind
+		mode repl.Mode
+	}{
+		{"gcounter delta", crdt.KindGCounter, repl.ModeDelta},
+		{"gcounter op", crdt.KindGCounter, repl.ModeOp},
+		{"orset state", crdt.KindORSet, repl.ModeState},
+		{"baseline op", crdt.KindBaselineLWW, repl.ModeOp},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := repl.New(tt.kind, tt.mode, 1, repl.Config{}); !errors.Is(err, repl.ErrUnsupported) {
+				t.Errorf("New = %v, want ErrUnsupported", err)
+			}
+		})
+	}
+	if _, err := repl.NewOracle(crdt.KindGCounter, repl.ModeOp); !errors.Is(err, repl.ErrUnsupported) {
+		t.Errorf("NewOracle(op) = %v, want ErrUnsupported", err)
+	}
+	if _, err := repl.New(crdt.KindGCounter, repl.ModeState, 0, repl.Config{}); err == nil {
+		t.Error("New accepted ID 0, which is reserved for the relay")
+	}
+	if r := newGCounter(t, 3); r.ID() != 3 {
+		t.Errorf("ID() = %d, want 3", r.ID())
+	}
+}
+
+func TestLocalRejectsWrongKind(t *testing.T) {
+	r := newGCounter(t, 1)
+	_, err := r.Local(workload.Op{ID: 1, Replica: 1, Kind: workload.OpAdd})
+	if !errors.Is(err, adapter.ErrWrongKind) {
+		t.Fatalf("Local(OpAdd) = %v, want ErrWrongKind", err)
+	}
+	if _, err := r.Local(workload.Op{ID: 2, Replica: 1, Kind: workload.OpInc, N: -1}); err == nil {
+		t.Fatal("Local accepted a negative increment")
+	}
+}
+
+// Replicas that exchange full states converge to the oracle that absorbed
+// every local effect (6.3, 6.5).
+func TestStateReplicasConvergeToOracle(t *testing.T) {
+	oracle, err := repl.NewOracle(crdt.KindGCounter, repl.ModeState)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[clock.ReplicaID]repl.Replica{}
+	for id := clock.ReplicaID(1); id <= 3; id++ {
+		byID[id] = newGCounter(t, id)
+	}
+	var opID uint64
+	for id := clock.ReplicaID(1); id <= 3; id++ {
+		for range int(id) {
+			opID++
+			if err := oracle.Absorb(inc(t, byID[id], opID)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for id := clock.ReplicaID(1); id <= 3; id++ {
+		sendAll(t, byID[id], byID)
+	}
+	want := oracle.ValueBytes()
+	var w codec.Writer
+	w.Uvarint(6)
+	if !bytes.Equal(want, w.Data()) {
+		t.Fatalf("oracle value %x, want uvarint 6", want)
+	}
+	for id, r := range byID {
+		if got := r.ValueBytes(); !bytes.Equal(got, want) {
+			t.Errorf("replica %d value %x, oracle %x", id, got, want)
+		}
+	}
+}
+
+func TestOnTimerSendsStateMsgToEveryPeer(t *testing.T) {
+	r := newGCounter(t, 1)
+	inc(t, r, 1)
+	if envs := r.OnTimer(0, nil); len(envs) != 0 {
+		t.Fatalf("OnTimer without peers sent %d messages", len(envs))
+	}
+	envs := r.OnTimer(0, []clock.ReplicaID{2, 5})
+	if len(envs) != 2 || envs[0].To != 2 || envs[1].To != 5 {
+		t.Fatalf("OnTimer envelopes = %+v, want one to 2 and one to 5", envs)
+	}
+	for _, e := range envs {
+		if repl.MsgKind(e.Payload[0]) != repl.StateMsg {
+			t.Errorf("payload kind %d, want StateMsg", e.Payload[0])
+		}
+	}
+}
+
+// T12: receiving the same message again does not change the state.
+func TestT12DuplicateStateMsgIsIdempotent(t *testing.T) {
+	a, b := newGCounter(t, 1), newGCounter(t, 2)
+	inc(t, a, 1)
+	inc(t, b, 2)
+	msg := a.OnTimer(0, []clock.ReplicaID{2})[0].Payload
+	if _, err := b.Receive(0, 1, msg); err != nil {
+		t.Fatal(err)
+	}
+	once := b.OnTimer(0, []clock.ReplicaID{1})[0].Payload
+	for range 3 {
+		if _, err := b.Receive(0, 1, msg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if twice := b.OnTimer(0, []clock.ReplicaID{1})[0].Payload; !bytes.Equal(once, twice) {
+		t.Fatal("a duplicate StateMsg changed the state")
+	}
+}
+
+func TestStatsAreStateSizes(t *testing.T) {
+	r := newGCounter(t, 1)
+	inc(t, r, 1)
+	st := r.Stats()
+	if st.BufferBytes != 0 || st.ClockBytes != 0 || st.Live != 1 || st.StateBytes == 0 {
+		t.Fatalf("Stats() = %+v", st)
+	}
+}
+
+func TestReceiveRejectsCorruptPayload(t *testing.T) {
+	good := newGCounter(t, 2).OnTimer(0, []clock.ReplicaID{1})[0].Payload
+	for _, p := range [][]byte{
+		nil,
+		{byte(repl.DeltaMsg), 0},
+		{byte(repl.StateMsg)},
+		{byte(repl.StateMsg), 5, 1},
+		{byte(repl.StateMsg), 5, 1, 1, 1, 1, 0}, // state with a zero entry
+		append(append([]byte{}, good...), 0),
+	} {
+		r := newGCounter(t, 1)
+		inc(t, r, 1)
+		before := r.ValueBytes()
+		if _, err := r.Receive(0, 2, p); !errors.Is(err, codec.ErrCorrupt) {
+			t.Errorf("Receive(%x) = %v, want ErrCorrupt", p, err)
+		}
+		if !bytes.Equal(r.ValueBytes(), before) {
+			t.Errorf("rejected payload %x changed the value", p)
+		}
+	}
+}
+
+func TestOracleRejectsCorruptEffect(t *testing.T) {
+	o, err := repl.NewOracle(crdt.KindGCounter, repl.ModeDelta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := o.Absorb(repl.Effect{9}); !errors.Is(err, codec.ErrCorrupt) {
+		t.Fatalf("Absorb = %v, want ErrCorrupt", err)
+	}
+}
+
+func TestMsgKindNames(t *testing.T) {
+	want := map[repl.MsgKind]string{
+		repl.StateMsg: "state", repl.DeltaMsg: "delta", repl.AckMsg: "ack",
+		repl.OpsMsg: "ops", repl.DigestMsg: "digest", 0: "msg0",
+	}
+	for k, name := range want {
+		if k.String() != name {
+			t.Errorf("MsgKind(%d).String() = %q, want %q", k, k.String(), name)
+		}
+	}
+}
+
+// Any payload is an error or a valid message, never a panic.
+func FuzzReceive(f *testing.F) {
+	f.Add([]byte{byte(repl.StateMsg), 3, 1, 1, 0})
+	f.Fuzz(func(t *testing.T, payload []byte) {
+		r, err := repl.New(crdt.KindGCounter, repl.ModeState, 1, repl.Config{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.Receive(0, 2, payload); err != nil && !errors.Is(err, codec.ErrCorrupt) {
+			t.Fatalf("error %v does not wrap ErrCorrupt", err)
+		}
+	})
+}
