@@ -21,7 +21,7 @@ type deltaReplica[T crdt.Lattice[T]] struct {
 
 func newDeltaReplica[T crdt.Lattice[T]](id clock.ReplicaID, bottom func() T, adapt adapter.StateAdapter[T], cfg Config) *deltaReplica[T] {
 	ctx := newCtx(id)
-	return &deltaReplica[T]{id: id, ctx: ctx, adapt: adapt, sync: deltasync.New(bottom, ctx.Clock, cfg.DeltaBufferMaxBytes)}
+	return &deltaReplica[T]{id: id, ctx: ctx, adapt: adapt, sync: deltasync.New(id, bottom, ctx.Clock, cfg.DeltaBufferMaxBytes)}
 }
 
 func (r *deltaReplica[T]) ID() clock.ReplicaID {
@@ -69,7 +69,7 @@ func (r *deltaReplica[T]) Receive(_ int64, from clock.ReplicaID, payload []byte)
 			err = r.sync.Ack(from, m.Seq)
 		} else {
 			var ack uint64
-			if ack, err = r.sync.Merge(m); err == nil {
+			if ack, err = r.sync.Merge(from, m); err == nil {
 				return []Envelope{{To: from, Payload: encodeAckMsg(ack)}}, nil
 			}
 		}
