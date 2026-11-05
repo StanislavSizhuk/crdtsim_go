@@ -1,0 +1,128 @@
+# Two layers (tech.md §15.4):
+#   host targets wrap Docker and need only docker, git and make;
+#   in-* targets run inside the crdtsim-dev container and call Go directly.
+
+SHELL := bash
+.SHELLFLAGS := -e -o pipefail -c
+
+-include .env
+
+# Short commit hash baked into the crdtsim image; "unknown" outside a git checkout.
+VCS_REF := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
+# Output root of runs; exp-final points it at results/final.
+RESULTS ?= results
+# Run by exp-all. E0 is verify, E6 is bench.
+EXPERIMENTS := e1 e2 e3 e4 e5 e7 e8
+# tech.md §15.6: the crdtsim image is at most 20 MiB.
+IMAGE_MAX_BYTES := 20971520
+
+COMPOSE := docker compose
+BUILD_ARGS := --build-arg GO_VERSION=$(GO_VERSION) \
+              --build-arg STATICCHECK_VERSION=$(STATICCHECK_VERSION) \
+              --build-arg BENCHSTAT_VERSION=$(BENCHSTAT_VERSION)
+
+# The bench service reads RESULTS so exp-final can redirect bench.csv.
+export RESULTS
+
+.PHONY: help host-env results-dir image check test shell smoke verify exp exp-all \
+        bench report view exp-final meta in-env in-check in-test in-bench
+
+help:
+	@echo "host:      image check test shell smoke verify exp E=eN exp-all bench report view exp-final"
+	@echo "container: in-check in-test in-bench (run by the compose services, never on the host)"
+
+# ---- host layer --------------------------------------------------------------
+
+# A UID mismatch is only a warning: on Docker Desktop for macOS it does no harm.
+host-env:
+	@test -f .env || { echo "missing .env: run cp .env.example .env" >&2; exit 2; }
+	@test "$(UID):$(GID)" = "$$(id -u):$$(id -g)" || \
+	  echo "warning: .env has UID:GID $(UID):$(GID) but you are $$(id -u):$$(id -g); files in results/ will not be yours" >&2
+
+# Created here so Docker does not create a missing bind-mount source as root.
+results-dir:
+	@mkdir -p $(RESULTS)
+
+image: host-env
+	docker build --target dev $(BUILD_ARGS) -t crdtsim-dev:$(GO_VERSION) .
+	docker build --target runtime $(BUILD_ARGS) --build-arg VCS_REF=$(VCS_REF) \
+	  -t crdtsim:$(VCS_REF) -t crdtsim:latest .
+	@size=$$(docker image inspect -f '{{.Size}}' crdtsim:$(VCS_REF)); \
+	echo "crdtsim:$(VCS_REF) is $$size bytes (limit $(IMAGE_MAX_BYTES))"; \
+	test "$$size" -le $(IMAGE_MAX_BYTES) || { echo "crdtsim image exceeds 20 MiB (tech.md §15.6)" >&2; exit 1; }
+
+check: host-env
+	$(COMPOSE) run --rm check
+
+test: host-env
+	$(COMPOSE) run --rm test
+
+shell: host-env
+	$(COMPOSE) run --rm dev
+
+smoke: host-env results-dir
+	$(COMPOSE) run --rm sim run -config experiments/e0-smoke.yaml -seed 1 -out results/smoke
+
+verify: host-env results-dir
+	$(COMPOSE) run --rm sim verify -seeds 200 -out $(RESULTS)/e0 -workers $(SIM_CPUS)
+
+exp: host-env results-dir
+	@test -n "$(E)" || { echo "usage: make exp E=eN" >&2; exit 2; }
+	$(COMPOSE) run --rm sim sweep -config experiments/$(E).yaml -out $(RESULTS)/$(E) -workers $(SIM_CPUS)
+
+exp-all:
+	@for e in $(EXPERIMENTS); do $(MAKE) --no-print-directory exp E=$$e; done
+
+# Other containers would compete for the CPU and skew E6 (tech.md §15.6).
+bench: host-env results-dir
+	@test -z "$$(docker ps -q)" || { echo "stop all running containers before make bench" >&2; exit 1; }
+	$(COMPOSE) --profile bench run --rm bench
+
+report: host-env results-dir
+	$(COMPOSE) run --rm sim report -in results/final -html results/report.html -png results/fig
+
+view: host-env
+	$(COMPOSE) --profile view up report-view
+
+# Final data must be traceable to one commit and one image (tech.md §11, §15.6).
+exp-final: host-env
+	@test -z "$$(git status --porcelain)" || { echo "exp-final refuses to run on a dirty git tree" >&2; exit 1; }
+	$(MAKE) --no-print-directory image
+	$(MAKE) --no-print-directory verify exp-all bench RESULTS=results/final
+	for e in $(EXPERIMENTS); do cp experiments/$$e.yaml results/final/$$e/; done
+	$(MAKE) --no-print-directory -s meta > results/final/meta.json
+
+# Environment of a frozen run as JSON; Linux sources first, macOS fallbacks second.
+meta:
+	@printf '{\n'
+	@printf '  "commit": "%s",\n' "$$(git rev-parse HEAD)"
+	@printf '  "image_id": "%s",\n' "$$(docker image inspect -f '{{.Id}}' crdtsim:$(VCS_REF))"
+	@printf '  "go_version": "%s",\n' "$(GO_VERSION)"
+	@printf '  "cpu_model": "%s",\n' "$$({ grep -m1 'model name' /proc/cpuinfo 2>/dev/null || sysctl -n machdep.cpu.brand_string; } | sed 's/^model name[[:space:]]*:[[:space:]]*//')"
+	@printf '  "cpu_cores": %s,\n' "$$(nproc 2>/dev/null || sysctl -n hw.ncpu)"
+	@printf '  "ram_bytes": %s,\n' "$$(awk '/^MemTotal:/ {printf "%.0f", $$2 * 1024}' /proc/meminfo 2>/dev/null || sysctl -n hw.memsize)"
+	@printf '  "host_os": "%s",\n' "$$(uname -srm)"
+	@printf '  "docker_version": "%s",\n' "$$(docker version -f '{{.Server.Version}}')"
+	@printf '  "date": "%s"\n' "$$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+	@printf '}\n'
+
+# ---- container layer ---------------------------------------------------------
+
+# The host Go may differ from GO_VERSION; only the image toolchain is the reference.
+in-env:
+	@test -n "$${CRDTSIM_CONTAINER:-}" || { echo "in-* targets run only inside crdtsim-dev; use make check, test or bench" >&2; exit 2; }
+
+in-check: in-env
+	@unformatted=$$(gofmt -l .); \
+	if [ -n "$$unformatted" ]; then echo "gofmt -l reports:" >&2; echo "$$unformatted" >&2; exit 1; fi
+	go vet ./...
+	staticcheck ./...
+	GOOS=js GOARCH=wasm go build ./crdt/...
+
+in-test: in-env
+	go test -short ./...
+
+in-bench: in-env
+	mkdir -p $(RESULTS)
+	go test -run='^$$' -bench=. -benchmem -count=10 -cpu=1 ./crdt/... | tee $(RESULTS)/bench.txt
+	benchstat -format csv $(RESULTS)/bench.txt > $(RESULTS)/bench.csv
