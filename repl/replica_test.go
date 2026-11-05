@@ -60,7 +60,7 @@ func TestNewRejectsUnsupported(t *testing.T) {
 	}{
 		{"gcounter delta", crdt.KindGCounter, repl.ModeDelta},
 		{"gcounter op", crdt.KindGCounter, repl.ModeOp},
-		{"listdoc state", crdt.KindListDoc, repl.ModeState},
+		{"baseline state", crdt.KindBaselineLWW, repl.ModeState},
 		{"baseline op", crdt.KindBaselineLWW, repl.ModeOp},
 	}
 	for _, tt := range tests {
@@ -406,6 +406,77 @@ func TestRGAInsertAfterMergeLandsWhereAsked(t *testing.T) {
 	for id, r := range byID {
 		if got := r.ValueBytes(); !bytes.Equal(got, want) {
 			t.Errorf("replica %d list %x, want %x", id, got, want)
+		}
+	}
+}
+
+// ListDoc replicas converge to the oracle (5.4, 6.5): a record deleted on
+// one replica while another edits it is invisible with all its fields, and
+// two concurrent moves of one record leave two copies of it.
+func TestListDocReplicasConverge(t *testing.T) {
+	oracle, err := repl.NewOracle(crdt.KindListDoc, repl.ModeState)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[clock.ReplicaID]repl.Replica{}
+	for id := clock.ReplicaID(1); id <= 2; id++ {
+		if byID[id], err = repl.New(crdt.KindListDoc, repl.ModeState, id, repl.Config{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var opID uint64
+	local := func(id clock.ReplicaID, op workload.Op) error {
+		t.Helper()
+		opID++
+		op.ID, op.Replica = opID, id
+		e, err := byID[id].Local(op)
+		if err == nil {
+			err = oracle.Absorb(e)
+		}
+		return err
+	}
+	if err := local(2, workload.Op{Kind: workload.OpMoveRecord}); !errors.Is(err, repl.ErrNoop) {
+		t.Fatalf("move in an empty list = %v, want ErrNoop", err)
+	}
+	for _, v := range []string{"milk", "tea"} { // r1.1, r1.2
+		if err := local(1, workload.Op{Kind: workload.OpAddRecord, Value: []byte(v), Pos: 0.99}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sendAll(t, byID[1], byID)
+	for _, step := range []struct {
+		id clock.ReplicaID
+		op workload.Op
+	}{
+		{1, workload.Op{Kind: workload.OpDeleteRecord, Pos: 0}},                                   // milk, while ...
+		{2, workload.Op{Kind: workload.OpEditField, Field: "qty", Value: []byte("2"), Pos: 0}},    // ... 2 edits it
+		{1, workload.Op{Kind: workload.OpMoveRecord, Pos: 0, To: 0}},                              // tea, now first ...
+		{2, workload.Op{Kind: workload.OpMoveRecord, Pos: 0.9, To: 0}},                            // ... and moved to first by 2
+		{2, workload.Op{Kind: workload.OpEditField, Field: "note", Value: []byte("x"), Pos: 0.9}}, // milk, second at 2 now
+	} {
+		if err := local(step.id, step.op); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sendAll(t, byID[1], byID)
+	sendAll(t, byID[2], byID)
+	var w codec.Writer
+	w.Count(2)
+	for range 2 {
+		w.Text("r1.2")
+		w.Count(1)
+		w.Text("name")
+		w.Bytes([]byte("tea"))
+	}
+	if got := oracle.ValueBytes(); !bytes.Equal(got, w.Data()) {
+		t.Fatalf("oracle value %x, want tea twice and no milk %x", got, w.Data())
+	}
+	for id, r := range byID {
+		if got := r.ValueBytes(); !bytes.Equal(got, w.Data()) {
+			t.Errorf("replica %d value %x, want %x", id, got, w.Data())
+		}
+		if st := r.Stats(); st.Live != 1 {
+			t.Errorf("replica %d Stats() = %+v, want 1 distinct record", id, st)
 		}
 	}
 }

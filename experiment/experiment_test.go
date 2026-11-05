@@ -59,7 +59,7 @@ func TestLoadRejects(t *testing.T) {
 	tests := []struct{ name, old, new string }{
 		{"unknown key", "seeds: 1", "seeds: 1\nseedz: 2"},
 		{"unknown kind", "kind: [gcounter]", "kind: [gcounterz]"},
-		{"unsupported kind", "kind: [gcounter]", "kind: [listdoc]"},
+		{"unsupported kind", "kind: [gcounter]", "kind: [baseline]"},
 		{"unsupported mode", "mode: [state]", "mode: [delta]"},
 		{"duplicate mode", "mode: [state]", "mode: [state, state]"},
 		{"empty kind", "kind: [gcounter]", "kind: []"},
@@ -406,6 +406,7 @@ func TestRunSeedKinds(t *testing.T) {
 		{"orset", "add: 2, remove: 1", "dec: 1"},
 		{"ormap", "put: 2, delete: 1", "add: 1"},
 		{"rga", "insert: 2, delete_at: 1, move: 1", "put: 1"},
+		{"listdoc", "add_record: 2, delete_record: 1, move_record: 1", "insert: 1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.kind, func(t *testing.T) {
@@ -437,6 +438,15 @@ func TestRunSeedKinds(t *testing.T) {
 	}
 	if _, err := experiment.Load(strings.NewReader(kindConfig(t, "pncounter, gcounter", "inc: 1, dec: 1"))); !errors.Is(err, experiment.ErrConfig) {
 		t.Errorf("dec with a gcounter: Load = %v, want ErrConfig", err)
+	}
+	// edit_field applies to listdoc, but until T4.1 the trace has no field
+	// to edit, so it is not supported yet (tech.md §12.1).
+	_, err := experiment.Load(strings.NewReader(kindConfig(t, "listdoc", "add_record: 1, edit_field: 1")))
+	if !errors.Is(err, experiment.ErrConfig) || !strings.Contains(err.Error(), "not supported yet") {
+		t.Errorf("edit_field: Load = %v, want ErrConfig, not supported yet", err)
+	}
+	if _, err := experiment.Load(strings.NewReader(kindConfig(t, "listdoc", "add_record: 1, edit_field: 0"))); err != nil {
+		t.Errorf("edit_field with weight 0: Load = %v, want nil", err)
 	}
 }
 
