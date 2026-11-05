@@ -86,36 +86,32 @@ func RunSeed(c *Config, seed uint64) (Output, error) {
 	return out, nil
 }
 
-// Trace returns the workload trace of one kind of c, a config returned by
-// Load, for a seed. It reads only the workload section, the replica count
-// and the "workload" stream, so every mode, topology and network setting of
-// the kind runs on the same ops (tech.md §8.1).
-func Trace(c *Config, kind string, seed uint64) ([]workload.Op, error) {
-	k, ok := kindNames[kind]
-	if !ok {
-		return nil, fmt.Errorf("experiment: %w: unknown kind %q", ErrConfig, kind)
-	}
+// Trace returns the workload trace of c, a config returned by Load, for a
+// seed. It reads only the workload section, the replica count and the
+// "workload" stream, so every mode, topology and network setting runs on
+// the same ops (tech.md §8.1). The trace does not depend on the kind
+// either (§7): every kind of c runs on it, and crdtsim trace writes it.
+func Trace(c *Config, seed uint64) []workload.Op {
 	mix := make(map[workload.OpKind]float64, len(c.Workload.Mix))
 	for name, w := range c.Workload.Mix {
-		mix[opNames[name]] = w
+		// Load has checked every name.
+		op, _ := workload.ParseOpKind(name)
+		mix[op] = w
 	}
 	return workload.Generate(workload.Params{
-		Kind:          k,
+		Kind:          kindNames[c.Kind[0]],
 		Replicas:      c.Replicas,
 		OpsPerReplica: c.Workload.OpsPerReplica,
 		Duration:      int64(c.Workload.Duration),
 		Mix:           mix,
 		KeySpace:      c.Workload.KeySpace,
 		ValueSize:     c.Workload.ValueSize,
-	}, sim.Stream(seed, "workload")), nil
+	}, sim.Stream(seed, "workload"))
 }
 
 func runOne(c *Config, kindName, modeName, topoName string, seed uint64) (sim.Result, error) {
 	kind, mode := kindNames[kindName], modeNames[modeName]
-	trace, err := Trace(c, kindName, seed)
-	if err != nil {
-		return sim.Result{}, err
-	}
+	trace := Trace(c, seed)
 
 	devices := make([]repl.Replica, c.Replicas)
 	for i := range devices {

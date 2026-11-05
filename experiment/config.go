@@ -182,13 +182,6 @@ var (
 	}
 	modeNames = map[string]repl.Mode{"state": repl.ModeState, "delta": repl.ModeDelta, "op": repl.ModeOp}
 	topoNames = map[string]sim.Topology{"star": sim.Star, "gossip": sim.Gossip}
-	opNames   = map[string]workload.OpKind{
-		"inc": workload.OpInc, "dec": workload.OpDec, "set": workload.OpSet,
-		"add": workload.OpAdd, "remove": workload.OpRemove, "put": workload.OpPut, "delete": workload.OpDelete,
-		"insert": workload.OpInsert, "delete_at": workload.OpDeleteAt, "move": workload.OpMove,
-		"add_record": workload.OpAddRecord, "delete_record": workload.OpDeleteRecord,
-		"edit_field": workload.OpEditField, "move_record": workload.OpMoveRecord,
-	}
 	// kindOps lists the op kinds each implemented CRDT kind accepts.
 	kindOps = map[crdt.Kind][]workload.OpKind{
 		crdt.KindGCounter:    {workload.OpInc},
@@ -206,9 +199,6 @@ var (
 var (
 	supportedModes = []string{"state", "delta", "op"}
 	supportedTopos = []string{"star", "gossip"}
-	// pendingOps need trace fields that workload.Generate does not fill
-	// until T4.1: an edit_field op has no op.Field to edit (tech.md §5.4).
-	pendingOps = []workload.OpKind{workload.OpEditField}
 )
 
 func (c *Config) validate() error {
@@ -311,20 +301,21 @@ func (c *Config) checkPartitions() error {
 }
 
 // checkMix requires known op names, non-negative weights with a positive
-// total, and only op kinds that every configured CRDT kind accepts.
+// total, only op kinds that every configured CRDT kind accepts, and a key
+// space for the ops that draw an element or key from it (tech.md §7).
 func (c *Config) checkMix() error {
 	var total float64
 	for _, name := range slices.Sorted(maps.Keys(c.Workload.Mix)) {
 		w := c.Workload.Mix[name]
-		op, ok := opNames[name]
-		if !ok {
+		op, err := workload.ParseOpKind(name)
+		if err != nil {
 			return fmt.Errorf("workload.mix: unknown op %q", name)
 		}
 		if w < 0 {
 			return fmt.Errorf("workload.mix: negative weight of %q", name)
 		}
-		if w > 0 && slices.Contains(pendingOps, op) {
-			return fmt.Errorf("workload.mix: op %q is not supported yet", name)
+		if w > 0 && (op == workload.OpAdd || op == workload.OpPut) && c.Workload.KeySpace < 1 {
+			return fmt.Errorf("workload.mix: op %q needs a key_space of at least 1", name)
 		}
 		total += w
 		for _, k := range c.Kind {
