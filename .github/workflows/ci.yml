@@ -1,0 +1,63 @@
+# CI from tech.md §15.5: the same images and GO_VERSION as a local `make image`.
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  docker:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      # tech.md §15.6: GO_VERSION in .env and the Dockerfile ARG default match.
+      - name: Dockerfile ARG defaults match .env.example
+        run: |
+          for v in GO_VERSION STATICCHECK_VERSION BENCHSTAT_VERSION; do
+            env_val=$(grep -E "^${v}=" .env.example | cut -d= -f2-)
+            arg_val=$(grep -E "^ARG ${v}=" Dockerfile | cut -d= -f2-)
+            echo "${v}: .env.example=${env_val} Dockerfile=${arg_val}"
+            test -n "${env_val}" && test "${env_val}" = "${arg_val}"
+          done
+
+      - name: Check and test (test stage)
+        run: docker build --target test .
+
+      - name: Build runtime image
+        run: |
+          echo "VCS_REF=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
+          docker build --target runtime --build-arg VCS_REF="$(git rev-parse --short HEAD)" -t crdtsim:ci .
+
+      - name: Runtime image is at most 20 MiB
+        run: |
+          size=$(docker image inspect -f '{{.Size}}' crdtsim:ci)
+          echo "crdtsim:ci is ${size} bytes"
+          test "${size}" -le 20971520
+
+      - name: Version prints the commit and the image Go version
+        run: |
+          out=$(docker run --rm --network none crdtsim:ci version)
+          echo "${out}"
+          go_version=$(grep -E '^GO_VERSION=' .env.example | cut -d= -f2-)
+          grep -q "commit=${VCS_REF} " <<<"${out}"
+          grep -q "go=go${go_version} " <<<"${out}"
+
+      # The smoke scenario arrives with T0.3; until then these two steps are skipped.
+      - name: Smoke
+        if: hashFiles('experiments/e0-smoke.yaml') != ''
+        run: |
+          mkdir -p out
+          docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD/out:/out" \
+            crdtsim:ci run -config experiments/e0-smoke.yaml -seed 1 -out /out
+
+      - name: Determinism (T16)
+        if: hashFiles('experiments/e0-smoke.yaml') != ''
+        run: |
+          mkdir -p out2
+          docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD/out2:/out" \
+            crdtsim:ci run -config experiments/e0-smoke.yaml -seed 1 -out /out
+          cmp out/summary.csv out2/summary.csv
