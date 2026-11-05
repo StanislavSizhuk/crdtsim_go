@@ -60,7 +60,7 @@ func TestNewRejectsUnsupported(t *testing.T) {
 	}{
 		{"gcounter delta", crdt.KindGCounter, repl.ModeDelta},
 		{"gcounter op", crdt.KindGCounter, repl.ModeOp},
-		{"orset state", crdt.KindORSet, repl.ModeState},
+		{"ormap state", crdt.KindORMap, repl.ModeState},
 		{"baseline op", crdt.KindBaselineLWW, repl.ModeOp},
 	}
 	for _, tt := range tests {
@@ -211,6 +211,68 @@ func TestLWWWriteAfterMergeWins(t *testing.T) {
 	for id, r := range byID {
 		if got := r.ValueBytes(); !bytes.Equal(got, want) {
 			t.Errorf("replica %d value %x, want %x", id, got, want)
+		}
+	}
+}
+
+// OR-Set replicas converge to the oracle with add-wins semantics: a remove
+// on one replica does not cancel an add it has not seen (5.4, 6.5). A remove
+// from an empty view is skipped as ErrNoop.
+func TestORSetReplicasConvergeAddWins(t *testing.T) {
+	oracle, err := repl.NewOracle(crdt.KindORSet, repl.ModeState)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[clock.ReplicaID]repl.Replica{}
+	for id := clock.ReplicaID(1); id <= 2; id++ {
+		if byID[id], err = repl.New(crdt.KindORSet, repl.ModeState, id, repl.Config{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var opID uint64
+	local := func(id clock.ReplicaID, kind workload.OpKind, elem string) error {
+		t.Helper()
+		opID++
+		e, err := byID[id].Local(workload.Op{ID: opID, Replica: id, Kind: kind, Elem: elem})
+		if err == nil {
+			err = oracle.Absorb(e)
+		}
+		return err
+	}
+	if err := local(2, workload.OpRemove, ""); !errors.Is(err, repl.ErrNoop) {
+		t.Fatalf("remove from an empty set = %v, want ErrNoop", err)
+	}
+	for _, step := range []struct {
+		id   clock.ReplicaID
+		kind workload.OpKind
+		elem string
+	}{{1, workload.OpAdd, "x"}, {1, workload.OpAdd, "y"}} {
+		if err := local(step.id, step.kind, step.elem); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sendAll(t, byID[1], byID)
+	if err := local(1, workload.OpAdd, "x"); err != nil { // concurrent with ...
+		t.Fatal(err)
+	}
+	if err := local(2, workload.OpRemove, ""); err != nil { // ... the remove of x, the first element
+		t.Fatal(err)
+	}
+	sendAll(t, byID[1], byID)
+	sendAll(t, byID[2], byID)
+	var w codec.Writer
+	w.Count(2)
+	w.Text("x")
+	w.Text("y")
+	if got := oracle.ValueBytes(); !bytes.Equal(got, w.Data()) {
+		t.Fatalf("oracle value %x, want {x, y} %x", got, w.Data())
+	}
+	for id, r := range byID {
+		if got := r.ValueBytes(); !bytes.Equal(got, w.Data()) {
+			t.Errorf("replica %d value %x, want %x", id, got, w.Data())
+		}
+		if st := r.Stats(); st.Tombstones != 1 || st.Live != 2 {
+			t.Errorf("replica %d Stats() = %+v, want 1 tombstone and 2 elements", id, st)
 		}
 	}
 }
