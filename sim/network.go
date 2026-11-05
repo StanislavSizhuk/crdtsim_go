@@ -24,7 +24,7 @@ import (
 // Step 6, an offline receiver, is checked when the message arrives. With
 // HealClean the heal phase skips steps 3 and 5.
 func (s *run) send(now int64, node int, envs []repl.Envelope) error {
-	from := s.devices[node].ID()
+	from := s.nodes[node].ID()
 	loss, dup := s.cfg.Loss, s.cfg.Dup
 	if s.cfg.HealClean && now >= s.heal {
 		loss, dup = 0, 0
@@ -38,17 +38,26 @@ func (s *run) send(now int64, node int, envs []repl.Envelope) error {
 			return fmt.Errorf("sim: replica %d sent an empty payload", from)
 		}
 		kind := repl.MsgKind(env.Payload[0]).String()
-		s.traffic.Add(kind, len(env.Payload))
+		s.count(now, kind, len(env.Payload))
 		if s.apart(node, to, now) || chance(s.network, loss) {
 			continue
 		}
 		s.deliver(now, from, to, env.Payload)
 		if chance(s.network, dup) {
-			s.traffic.Add(kind, len(env.Payload))
+			s.count(now, kind, len(env.Payload))
 			s.deliver(now, from, to, env.Payload)
 		}
 	}
 	return nil
+}
+
+// count records one created message: M2 traffic and, from t_heal on, M5
+// heal_msgs.
+func (s *run) count(now int64, kind string, size int) {
+	s.traffic.Add(kind, size)
+	if now >= s.heal {
+		s.healMsgs++
+	}
 }
 
 // deliver schedules one copy of a payload at device index to. The copies of

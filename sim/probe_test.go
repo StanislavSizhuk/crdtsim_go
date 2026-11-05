@@ -35,8 +35,10 @@ type message struct {
 // message to every peer; Receive checks that a message reaches the receiver
 // it was addressed to, from its sender, and logs the arrival.
 type probe struct {
-	id  clock.ReplicaID
-	log *ledger
+	id    clock.ReplicaID
+	log   *ledger
+	value []byte            // ValueBytes
+	stats repl.ReplicaStats // Stats
 }
 
 // newProbes returns n probes with IDs 1..n that share one ledger.
@@ -47,6 +49,12 @@ func newProbes(n int, stop int64) ([]repl.Replica, *ledger) {
 		ps[i] = &probe{id: clock.ReplicaID(i + 1), log: l}
 	}
 	return ps, l
+}
+
+// newRelayProbe returns a probe with ID 0, the relay of a star run, that
+// shares log.
+func newRelayProbe(log *ledger) repl.Replica {
+	return &probe{id: 0, log: log}
 }
 
 func (p *probe) ID() clock.ReplicaID { return p.id }
@@ -86,9 +94,9 @@ func (p *probe) Receive(now int64, from clock.ReplicaID, payload []byte) ([]repl
 	return nil, nil
 }
 
-func (p *probe) ValueBytes() []byte { return nil }
+func (p *probe) ValueBytes() []byte { return p.value }
 
-func (p *probe) Stats() repl.ReplicaStats { return repl.ReplicaStats{} }
+func (p *probe) Stats() repl.ReplicaStats { return p.stats }
 
 // neverOracle accepts every effect and matches no probe, so a run of probes
 // always lasts until its deadline.
@@ -97,3 +105,11 @@ type neverOracle struct{}
 func (neverOracle) Absorb(repl.Effect) error { return nil }
 
 func (neverOracle) ValueBytes() []byte { return []byte("never") }
+
+// nilOracle accepts every effect and matches every probe with no value, so
+// a run of such probes converges at its first check.
+type nilOracle struct{}
+
+func (nilOracle) Absorb(repl.Effect) error { return nil }
+
+func (nilOracle) ValueBytes() []byte { return nil }

@@ -38,16 +38,19 @@ func (c Config) validateFaults() error {
 // only on the seed and these parameters. Nothing starts at or after t_heal:
 // the heal phase has every device online and no partition.
 func (s *run) scheduleFaults() error {
-	n := len(s.devices)
-	s.flapOff = make([]bool, n)
-	s.longOff = make([]bool, n)
+	s.flapOff = make([]bool, len(s.nodes))
+	s.longOff = make([]bool, len(s.nodes))
 
-	// A partial Fisher-Yates shuffle of the device indices picks k of them.
-	k := int(math.Round(s.cfg.LongOfflineFraction * float64(n)))
-	chosen := make([]int, n)
-	for i := range chosen {
-		chosen[i] = i
+	// A partial Fisher-Yates shuffle of the device indices picks k of them;
+	// the relay is always online.
+	var chosen []int
+	for i := range s.nodes {
+		if i != s.relay {
+			chosen = append(chosen, i)
+		}
 	}
+	n := len(chosen)
+	k := int(math.Round(s.cfg.LongOfflineFraction * float64(n)))
 	for i := range k {
 		j := i + s.offline.IntN(n-i)
 		chosen[i], chosen[j] = chosen[j], chosen[i]
@@ -61,8 +64,10 @@ func (s *run) scheduleFaults() error {
 	}
 
 	if s.cfg.FlapOfflineMean > 0 {
-		for i := range n {
-			s.scheduleFlap(i, 0, s.cfg.FlapOnlineMean)
+		for i := range s.nodes {
+			if i != s.relay {
+				s.scheduleFlap(i, 0, s.cfg.FlapOnlineMean)
+			}
 		}
 	}
 
@@ -84,10 +89,11 @@ func (s *run) scheduleFaults() error {
 }
 
 // partitionGroups returns the group of every node during p: k+1 for the
-// nodes of p.Groups[k] and 0 for the implicit group of unlisted nodes. ID 0
-// stands for the relay and has no effect in a run without one.
+// nodes of p.Groups[k] and 0 for the implicit group of unlisted nodes, the
+// relay included unless listed. ID 0 stands for the relay and has no effect
+// in a run without one.
 func (s *run) partitionGroups(p Partition) ([]int, error) {
-	g := make([]int, len(s.devices))
+	g := make([]int, len(s.nodes))
 	seen := map[clock.ReplicaID]bool{}
 	for k, ids := range p.Groups {
 		for _, id := range ids {
@@ -132,9 +138,9 @@ func (s *run) connect(ev event) {
 	}
 }
 
-// online reports whether device i is online at now: always in the heal
-// phase, otherwise unless it is in a flap-offline or its long-offline
-// period.
+// online reports whether node i is online at now: always in the heal phase,
+// otherwise unless it is in a flap-offline or its long-offline period. The
+// relay has neither, so it is always online.
 func (s *run) online(i int, now int64) bool {
 	return now >= s.heal || !(s.flapOff[i] || s.longOff[i])
 }

@@ -68,12 +68,29 @@ var ErrUnsupported = errors.New("unsupported crdt kind and mode combination")
 // local view. The simulator counts such ops as skipped.
 var ErrNoop = adapter.ErrNoop
 
+// ErrRelayLocal is returned by the relay's Local: the relay only stores and
+// forwards changes and issues no ops of its own (D12).
+var ErrRelayLocal = errors.New("the relay issues no local ops")
+
 // New returns a device replica with the given ID, which must not be 0, the
 // relay's ID.
 func New(kind crdt.Kind, mode Mode, id clock.ReplicaID, cfg Config) (Replica, error) {
 	if id == 0 {
 		return nil, errors.New("repl: replica ID 0 is reserved for the relay")
 	}
+	return newReplica(kind, mode, id, cfg)
+}
+
+// NewRelay returns the relay of a star topology, the replica with ID 0. In
+// state and delta modes it is a replica without local ops (D12): it joins
+// what devices send and passes the result on. It supports the kinds and
+// modes New does.
+func NewRelay(kind crdt.Kind, mode Mode, cfg Config) (Replica, error) {
+	return newReplica(kind, mode, 0, cfg)
+}
+
+// newReplica builds the replica of a kind and mode; ID 0 makes it the relay.
+func newReplica(kind crdt.Kind, mode Mode, id clock.ReplicaID, _ Config) (Replica, error) {
 	if mode == ModeState {
 		switch kind {
 		case crdt.KindGCounter:

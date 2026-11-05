@@ -197,7 +197,7 @@ var (
 // clear message until the simulator supports it.
 var (
 	supportedModes = []string{"state"}
-	supportedTopos = []string{"gossip"}
+	supportedTopos = []string{"star", "gossip"}
 )
 
 func (c *Config) validate() error {

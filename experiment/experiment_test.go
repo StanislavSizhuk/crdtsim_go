@@ -61,7 +61,6 @@ func TestLoadRejects(t *testing.T) {
 		{"unknown kind", "kind: [gcounter]", "kind: [gcounterz]"},
 		{"unsupported kind", "kind: [gcounter]", "kind: [orset]"},
 		{"unsupported mode", "mode: [state]", "mode: [delta]"},
-		{"unsupported topology", "topology: [gossip]", "topology: [star]"},
 		{"duplicate mode", "mode: [state]", "mode: [state, state]"},
 		{"empty kind", "kind: [gcounter]", "kind: []"},
 		{"no seeds", "seeds: 1", "seeds: 0"},
@@ -356,7 +355,8 @@ func TestRunSeedRows(t *testing.T) {
 		}
 		metricsSeen[r.Metric] = true
 	}
-	for _, m := range []string{"overhead_per_elem", "state_overhead_per_elem", "traffic_bytes", "traffic_msgs", "traffic_per_op", "traffic_bytes_state", "skipped_ops"} {
+	for _, m := range []string{"overhead_per_elem", "state_overhead_per_elem", "traffic_bytes", "traffic_msgs", "traffic_per_op", "traffic_bytes_state", "skipped_ops",
+		"converged", "convergence_ms", "convergence_rounds", "heal_msgs"} {
 		if !metricsSeen[m] {
 			t.Errorf("summary has no %s", m)
 		}
@@ -365,6 +365,24 @@ func TestRunSeedRows(t *testing.T) {
 		if !r.Series {
 			t.Fatalf("series row without t_ms: %+v", r)
 		}
+	}
+}
+
+// A star run builds the relay and converges like gossip; both topologies of
+// one seed get rows of their own.
+func TestRunSeedStar(t *testing.T) {
+	c := loadSmoke(t)
+	c.Topology = []string{"star", "gossip"}
+	out, err := experiment.RunSeed(c, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	topos := map[string]bool{}
+	for _, r := range out.Summary {
+		topos[r.Topo] = true
+	}
+	if !topos["star"] || !topos["gossip"] {
+		t.Errorf("summary topologies %v, want star and gossip", topos)
 	}
 }
 
@@ -378,6 +396,17 @@ func TestRunSeedNoConvergence(t *testing.T) {
 	}
 	if len(out.Summary) == 0 {
 		t.Fatal("a failed run returned no rows to write")
+	}
+	// M5 (tech.md §10): a failed run says so and has no convergence time.
+	for _, r := range out.Summary {
+		switch r.Metric {
+		case "converged":
+			if r.Value != 0 {
+				t.Errorf("converged = %v, want 0", r.Value)
+			}
+		case "convergence_ms", "convergence_rounds":
+			t.Errorf("a run without convergence has %s", r.Metric)
+		}
 	}
 }
 
