@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -126,6 +127,66 @@ func TestT16Determinism(t *testing.T) {
 	}
 	if bytes.Equal(csvBytes(t, a.Series), csvBytes(t, other.Series)) {
 		t.Error("seeds 1 and 2 gave identical series; the seed is not used")
+	}
+}
+
+// The trace comes from its own stream (tech.md §8.1): changing the network,
+// sync, offline or heal settings keeps it, while the seed and the workload
+// change it. Loss, duplication, partitions and offline periods need not run
+// yet for the trace to be checked.
+func TestTraceIgnoresNetwork(t *testing.T) {
+	c := loadSmoke(t)
+	base, err := experiment.Trace(c, "gcounter", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(base) == 0 {
+		t.Fatal("smoke trace is empty")
+	}
+	same := []struct {
+		name   string
+		change func(*experiment.Config)
+	}{
+		{"loss", func(c *experiment.Config) { c.Network.Loss = 0.3 }},
+		{"dup", func(c *experiment.Config) { c.Network.Dup = 0.1 }},
+		{"latency", func(c *experiment.Config) { c.Network.Latency = experiment.Latency{Base: 1, Jitter: 5_000} }},
+		{"partitions", func(c *experiment.Config) {
+			c.Network.Partitions = []experiment.Partition{{From: 0, To: 60_000, Groups: [][]int{{1, 2}, {3, 4}}}}
+		}},
+		{"sync", func(c *experiment.Config) { c.Sync = experiment.Sync{Interval: 1_000, Fanout: 5} }},
+		{"offline", func(c *experiment.Config) {
+			c.Offline = experiment.Offline{FlapOnlineMean: 60_000, FlapOfflineMean: 5_000}
+		}},
+		{"heal", func(c *experiment.Config) { c.Heal = experiment.Heal{Clean: false, Max: 1} }},
+	}
+	for _, tt := range same {
+		t.Run(tt.name, func(t *testing.T) {
+			changed := *c
+			tt.change(&changed)
+			got, err := experiment.Trace(&changed, "gcounter", 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, base) {
+				t.Errorf("changing %s changed the trace", tt.name)
+			}
+		})
+	}
+	other, err := experiment.Trace(c, "gcounter", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	longer := *c
+	longer.Workload.OpsPerReplica++
+	more, err := experiment.Trace(&longer, "gcounter", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reflect.DeepEqual(other, base) || reflect.DeepEqual(more, base) {
+		t.Error("the trace ignores the seed or the workload")
+	}
+	if _, err := experiment.Trace(c, "gcounterz", 1); !errors.Is(err, experiment.ErrConfig) {
+		t.Errorf("Trace of an unknown kind = %v, want ErrConfig", err)
 	}
 }
 

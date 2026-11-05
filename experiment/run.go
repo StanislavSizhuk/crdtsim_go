@@ -84,21 +84,36 @@ func RunSeed(c *Config, seed uint64) (Output, error) {
 	return out, nil
 }
 
-func runOne(c *Config, kindName, modeName, topoName string, seed uint64) (sim.Result, error) {
-	kind, mode := kindNames[kindName], modeNames[modeName]
+// Trace returns the workload trace of one kind of c, a config returned by
+// Load, for a seed. It reads only the workload section, the replica count
+// and the "workload" stream, so every mode, topology and network setting of
+// the kind runs on the same ops (tech.md §8.1).
+func Trace(c *Config, kind string, seed uint64) ([]workload.Op, error) {
+	k, ok := kindNames[kind]
+	if !ok {
+		return nil, fmt.Errorf("experiment: %w: unknown kind %q", ErrConfig, kind)
+	}
 	mix := make(map[workload.OpKind]float64, len(c.Workload.Mix))
 	for name, w := range c.Workload.Mix {
 		mix[opNames[name]] = w
 	}
-	trace := workload.Generate(workload.Params{
-		Kind:          kind,
+	return workload.Generate(workload.Params{
+		Kind:          k,
 		Replicas:      c.Replicas,
 		OpsPerReplica: c.Workload.OpsPerReplica,
 		Duration:      int64(c.Workload.Duration),
 		Mix:           mix,
 		KeySpace:      c.Workload.KeySpace,
 		ValueSize:     c.Workload.ValueSize,
-	}, sim.Stream(seed, "workload"))
+	}, sim.Stream(seed, "workload")), nil
+}
+
+func runOne(c *Config, kindName, modeName, topoName string, seed uint64) (sim.Result, error) {
+	kind, mode := kindNames[kindName], modeNames[modeName]
+	trace, err := Trace(c, kindName, seed)
+	if err != nil {
+		return sim.Result{}, err
+	}
 
 	devices := make([]repl.Replica, c.Replicas)
 	for i := range devices {
