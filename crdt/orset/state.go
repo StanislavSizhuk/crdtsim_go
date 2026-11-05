@@ -11,7 +11,10 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt/codec"
 )
 
-var _ crdt.Lattice[*State] = (*State)(nil)
+var (
+	_ crdt.Lattice[*State] = (*State)(nil)
+	_ crdt.Differ[*State]  = (*State)(nil)
+)
 
 // dots is a set of add tags.
 type dots = map[clock.Dot]struct{}
@@ -184,4 +187,26 @@ func sortedDots(ds dots) []clock.Dot {
 // encoding fields.
 func compareDots(a, b clock.Dot) int {
 	return cmp.Or(cmp.Compare(a.Replica, b.Replica), cmp.Compare(a.Counter, b.Counter))
+}
+
+// Diff returns the tags and tombstones of s that x lacks (crdt.Differ).
+func (s *State) Diff(x *State) *State {
+	d := New()
+	for e, ds := range s.adds {
+		for t := range ds {
+			if _, ok := x.adds[e][t]; ok {
+				continue
+			}
+			if d.adds[e] == nil {
+				d.adds[e] = dots{}
+			}
+			d.adds[e][t] = struct{}{}
+		}
+	}
+	for t := range s.removed {
+		if _, ok := x.removed[t]; !ok {
+			d.removed[t] = struct{}{}
+		}
+	}
+	return d
 }

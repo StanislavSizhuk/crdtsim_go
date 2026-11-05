@@ -14,6 +14,7 @@ import (
 
 var (
 	_ crdt.Lattice[*State] = (*State)(nil)
+	_ crdt.Differ[*State]  = (*State)(nil)
 	_ crdt.Clocked         = (*State)(nil)
 )
 
@@ -366,4 +367,23 @@ func (s *State) init() {
 // compareIDs orders IDs as Lamport.Less does: by time, then by replica.
 func compareIDs(a, b clock.Lamport) int {
 	return cmp.Or(cmp.Compare(a.Time, b.Time), cmp.Compare(a.Replica, b.Replica))
+}
+
+// Diff returns the nodes and tombstones of s that x lacks (crdt.Differ).
+// An ID names one node, so comparing IDs suffices.
+func (s *State) Diff(x *State) *State {
+	d := &State{nodes: map[clock.Lamport]node{}, deleted: ids{}}
+	for id, n := range s.nodes {
+		if _, ok := x.nodes[id]; !ok {
+			d.nodes[id] = node{origin: n.origin, value: bytes.Clone(n.value)}
+			d.maxTime = max(d.maxTime, id.Time)
+		}
+	}
+	for id := range s.deleted {
+		if _, ok := x.deleted[id]; !ok {
+			d.deleted[id] = struct{}{}
+			d.maxTime = max(d.maxTime, id.Time)
+		}
+	}
+	return d
 }

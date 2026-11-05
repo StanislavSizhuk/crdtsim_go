@@ -14,6 +14,7 @@ import (
 
 var (
 	_ crdt.Lattice[*State] = (*State)(nil)
+	_ crdt.Differ[*State]  = (*State)(nil)
 	_ crdt.Clocked         = (*State)(nil)
 )
 
@@ -261,4 +262,10 @@ func stats(o orderView, fv fieldView, stateBytes int) crdt.Stats {
 		}
 	}
 	return st
+}
+
+// Diff returns the parts of both components of s that x lacks
+// (crdt.Differ).
+func (s *State) Diff(x *State) *State {
+	return &State{order: *s.order.Diff(&x.order), fields: *s.fields.Diff(&x.fields)}
 }

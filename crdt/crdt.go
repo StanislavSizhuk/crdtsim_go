@@ -53,6 +53,17 @@ type Viewer interface {
 	ValueBytes() []byte
 }
 
+// Differ is implemented by lattices that can strip from a delta what a state
+// already holds. The delta protocol buffers only the new part of a received
+// delta, so it does not forward again what its peers sent before (RR of
+// Almeida et al. 2018). The library's lattices implement it.
+type Differ[T any] interface {
+	// Diff returns the part of the receiver that x lacks: the smallest δ ⊑
+	// receiver with x ⊔ δ = x ⊔ receiver, bottom if receiver ⊑ x. It
+	// changes neither the receiver nor x and shares nothing with them.
+	Diff(x T) T
+}
+
 // Clocked is implemented by types that carry Lamport timestamps.
 // The replica calls clock.Observe(MaxTime()) after every Join/ApplyOp.
 type Clocked interface {
