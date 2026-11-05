@@ -30,8 +30,9 @@ type OpAdapter func(ctx *Ctx, s crdt.OpCRDT, op workload.Op) (body []byte, err e
 
 // ErrNoop is returned when an op does not apply to the local view, such as a
 // remove from an empty set. It is not a failure: the simulator counts the op
-// as skipped.
-var ErrNoop = errors.New("op not applicable to local view")
+// as skipped. It is the sentinel of the type packages, so a mutator's ErrNoop
+// passes through unchanged.
+var ErrNoop = crdt.ErrNoop
 
 // ErrWrongKind is returned for an op kind the CRDT kind does not support. It
 // means the experiment config is wrong.

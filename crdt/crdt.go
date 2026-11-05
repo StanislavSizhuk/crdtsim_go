@@ -1,6 +1,9 @@
 package crdt
 
-import "encoding"
+import (
+	"encoding"
+	"errors"
+)
 
 // Kind identifies a CRDT type. It is the first byte of every encoded state.
 type Kind uint8
@@ -69,3 +72,9 @@ type Stats struct {
 	StateBytes   int // len(MarshalBinary())
 	PayloadBytes int // encoded bytes of user values only
 }
+
+// ErrNoop is returned by a mutator that does not apply to the local view,
+// such as a remove of an element without live tags. It is not a failure: the
+// simulator counts the op as skipped. It lives here because type packages
+// cannot import repl/adapter, which re-exports it.
+var ErrNoop = errors.New("op not applicable to local view")
