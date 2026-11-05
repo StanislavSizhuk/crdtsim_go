@@ -131,6 +131,8 @@ func runOne(c *Config, kindName, modeName, topoName string, seed uint64) (sim.Re
 		Topology:       topoNames[topoName],
 		LatencyBase:    int64(c.Network.Latency.Base),
 		LatencyJitter:  int64(c.Network.Latency.Jitter),
+		Loss:           c.Network.Loss,
+		Dup:            c.Network.Dup,
 		SyncInterval:   int64(c.Sync.Interval),
 		Fanout:         c.Sync.Fanout,
 		SampleInterval: int64(c.SampleInterval),

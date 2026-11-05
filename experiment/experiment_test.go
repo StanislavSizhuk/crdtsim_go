@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -64,7 +65,9 @@ func TestLoadRejects(t *testing.T) {
 		{"empty kind", "kind: [gcounter]", "kind: []"},
 		{"no seeds", "seeds: 1", "seeds: 0"},
 		{"sweep", "seeds: 1", "seeds: 1\nsweep:\n  replicas: [4, 8]"},
-		{"loss", "loss: 0", "loss: 0.1"},
+		{"loss with clean heal", "loss: 0", "loss: 0.1"},
+		{"dup with clean heal", "dup: 0", "dup: 0.1"},
+		{"partitions", "partitions: []", "partitions: [{from: 1m, to: 2m, groups: [[1, 2], [3, 4]]}]"},
 		{"offline", "sample_interval: 10s", "sample_interval: 10s\noffline:\n  long_offline_fraction: 0.5"},
 		{"bad duration", "interval: 10s", "interval: 10"},
 		{"zero interval", "interval: 10s", "interval: 0s"},
@@ -91,6 +94,53 @@ func TestLoadRejects(t *testing.T) {
 	}
 	if _, err := experiment.LoadFile("does-not-exist.yaml"); !errors.Is(err, experiment.ErrConfig) {
 		t.Fatalf("LoadFile(missing) = %v, want ErrConfig", err)
+	}
+}
+
+// lossySmoke is the smoke config on a network that loses and duplicates
+// messages also in the heal phase.
+const lossySmoke = `
+  loss: 0.3
+  dup: 0.1
+`
+
+func loadLossySmoke(t *testing.T) string {
+	t.Helper()
+	smoke, err := os.ReadFile(smokePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := strings.Replace(string(smoke), "\n  loss: 0\n  dup: 0\n", lossySmoke, 1)
+	src = strings.Replace(src, "clean: true", "clean: false", 1)
+	if !strings.Contains(src, "loss: 0.3") || !strings.Contains(src, "clean: false") {
+		t.Fatal("smoke config no longer has the expected network and heal lines")
+	}
+	return src
+}
+
+// Loss and duplication are probabilities (tech.md §8.2); a value outside
+// [0, 1] is a config error.
+func TestLoadNetworkFaults(t *testing.T) {
+	src := loadLossySmoke(t)
+	c, err := experiment.Load(strings.NewReader(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Network.Loss != 0.3 || c.Network.Dup != 0.1 || c.Heal.Clean {
+		t.Fatalf("network %+v, heal %+v", c.Network, c.Heal)
+	}
+	bad := []struct{ old, new string }{
+		{"loss: 0.3", "loss: 1.5"},
+		{"loss: 0.3", "loss: -0.1"},
+		{"loss: 0.3", "loss: .nan"},
+		{"dup: 0.1", "dup: 2"},
+		{"dup: 0.1", "dup: -1"},
+		{"clean: false", "clean: true"},
+	}
+	for _, tt := range bad {
+		if _, err := experiment.Load(strings.NewReader(strings.Replace(src, tt.old, tt.new, 1))); !errors.Is(err, experiment.ErrConfig) {
+			t.Errorf("%s: Load = %v, want ErrConfig", tt.new, err)
+		}
 	}
 }
 
@@ -187,6 +237,46 @@ func TestTraceIgnoresNetwork(t *testing.T) {
 	}
 	if _, err := experiment.Trace(c, "gcounterz", 1); !errors.Is(err, experiment.ErrConfig) {
 		t.Errorf("Trace of an unknown kind = %v, want ErrConfig", err)
+	}
+}
+
+// T16 on a lossy network: loss and duplication draw from the seeded network
+// stream, so one seed still gives byte-identical CSVs, and the faults show in
+// the output.
+func TestT16DeterminismWithFaults(t *testing.T) {
+	c, err := experiment.Load(strings.NewReader(loadLossySmoke(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := experiment.RunSeed(c, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := experiment.RunSeed(c, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(csvBytes(t, a.Summary), csvBytes(t, b.Summary)) || !bytes.Equal(csvBytes(t, a.Series), csvBytes(t, b.Series)) {
+		t.Error("a lossy run of one seed is not reproducible")
+	}
+	for _, r := range a.Summary {
+		if r.Loss != "0.3" || r.Dup != "0.1" {
+			t.Fatalf("row labels loss %q, dup %q", r.Loss, r.Dup)
+		}
+	}
+	clean, err := experiment.RunSeed(loadSmoke(t), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	values := func(o experiment.Output) []float64 {
+		var v []float64
+		for _, r := range o.Summary {
+			v = append(v, r.Value)
+		}
+		return v
+	}
+	if slices.Equal(values(a), values(clean)) {
+		t.Error("loss and dup did not change the run")
 	}
 }
 
