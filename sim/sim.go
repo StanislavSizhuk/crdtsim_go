@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"slices"
+	"strings"
 
 	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
 	"github.com/StanislavSizhuk/crdtsim/metrics"
@@ -151,7 +153,7 @@ func Run(cfg Config, devices []repl.Replica, oracle repl.Oracle, trace []workloa
 			return Result{}, err
 		}
 	}
-	return Result{Converged: converged, EndMs: end, Summary: s.summary(), Series: s.series}, nil
+	return Result{Converged: converged, EndMs: end, Summary: s.summary(converged, end), Series: s.series}, nil
 }
 
 func (c Config) validate() error {
@@ -187,12 +189,14 @@ type run struct {
 	groups  [][]int // per partition: the group of every node
 	group   []int   // groups of the active partition; nil when there is none
 
-	queue   queue
-	opsDone int // ops executed, applied or skipped
-	applied int
-	skipped int
-	traffic metrics.Traffic
-	series  []metrics.Point
+	queue      queue
+	opsDone    int   // ops executed, applied or skipped
+	healMsgs   int64 // messages created from t_heal on
+	healRounds int   // device rounds run from t_heal on
+	applied    int
+	skipped    int
+	traffic    metrics.Traffic
+	series     []metrics.Point
 }
 
 func (s *run) handle(ev event) error {
@@ -216,6 +220,9 @@ func (s *run) handle(ev event) error {
 		// An offline device skips the round but keeps its timer schedule,
 		// so offline periods do not shift its later rounds.
 		if s.online(ev.node, ev.at) {
+			if ev.node != s.relay && ev.at >= s.heal {
+				s.healRounds++
+			}
 			d := s.nodes[ev.node]
 			if err := s.send(ev.at, ev.node, d.OnTimer(ev.at, s.peers(ev.node, ev.at))); err != nil {
 				return err
@@ -287,12 +294,29 @@ func (s *run) sample(now int64) {
 	)
 }
 
-func (s *run) summary() []metrics.Point {
+// summary returns the end-of-run metrics sorted by name. M5
+// (tech.md §10): converged and heal_msgs always; convergence_ms and
+// convergence_rounds, the device rounds per device from t_heal on, only for
+// a run that converged at end.
+func (s *run) summary(converged bool, end int64) []metrics.Point {
 	total, state := s.overhead()
+	ok := 0.0
+	if converged {
+		ok = 1
+	}
 	pts := []metrics.Point{
+		{Metric: "converged", Value: ok},
+		{Metric: "heal_msgs", Value: float64(s.healMsgs)},
 		{Metric: "overhead_per_elem", Value: total},
 		{Metric: "skipped_ops", Value: float64(s.skipped)},
 		{Metric: "state_overhead_per_elem", Value: state},
 	}
-	return append(pts, s.traffic.Summary(s.applied)...)
+	if converged {
+		pts = append(pts,
+			metrics.Point{Metric: "convergence_ms", Value: float64(end - s.heal)},
+			metrics.Point{Metric: "convergence_rounds", Value: float64(s.healRounds) / float64(s.devices())})
+	}
+	pts = append(pts, s.traffic.Summary(s.applied)...)
+	slices.SortFunc(pts, func(a, b metrics.Point) int { return strings.Compare(a.Metric, b.Metric) })
+	return pts
 }
