@@ -87,121 +87,255 @@ func PNCounterState(ctx *Ctx, s *pncounter.State, op workload.Op) (*pncounter.St
 	return s.Inc(ctx.Replica, uint64(op.N)), nil
 }
 
-// LWWRegisterState applies OpSet to an LWW-Register. The write takes the
-// replica's next Lamport timestamp, which is larger than every timestamp the
-// replica has merged, so it wins over every write the replica has seen.
+// PNCounterOp issues OpInc and OpDec on an op-based PN-Counter: the body of
+// an addition of N or of −N.
+func PNCounterOp(ctx *Ctx, s crdt.OpCRDT, op workload.Op) ([]byte, error) {
+	c, err := opState[*pncounter.OpCounter](s, "pncounter")
+	if err != nil {
+		return nil, err
+	}
+	if op.Kind != workload.OpInc && op.Kind != workload.OpDec {
+		return nil, fmt.Errorf("adapter: %w: op kind %d on pncounter", ErrWrongKind, op.Kind)
+	}
+	if op.N < 0 {
+		return nil, fmt.Errorf("adapter: pncounter step by negative N %d", op.N)
+	}
+	ctx.Clock.Tick()
+	if op.Kind == workload.OpDec {
+		return c.Add(-op.N), nil
+	}
+	return c.Add(op.N), nil
+}
+
+// The types below the counters have the same mutators in both variants;
+// only the result differs: a delta of the lattice or an op body. One
+// generic mapping per kind serves both, so every mode runs the same
+// sequence of mutators on the same trace (tech.md §6.4). D is the result.
+
+// register is what the two LWW-Register variants share.
+type register[D any] interface {
+	Set(v []byte, ts clock.Lamport) D
+}
+
+// LWWRegisterState applies OpSet to an LWW-Register lattice.
 func LWWRegisterState(ctx *Ctx, s *lwwreg.State, op workload.Op) (*lwwreg.State, error) {
+	return lwwRegister[*lwwreg.State](ctx, s, op)
+}
+
+// LWWRegisterOp issues OpSet on an op-based LWW-Register.
+func LWWRegisterOp(ctx *Ctx, s crdt.OpCRDT, op workload.Op) ([]byte, error) {
+	r, err := opState[*lwwreg.OpRegister](s, "lwwreg")
+	if err != nil {
+		return nil, err
+	}
+	return lwwRegister[[]byte](ctx, r, op)
+}
+
+// lwwRegister maps OpSet to a write with the replica's next Lamport
+// timestamp, which is larger than every timestamp the replica has merged,
+// so it wins over every write the replica has seen.
+func lwwRegister[D any](ctx *Ctx, s register[D], op workload.Op) (D, error) {
 	if op.Kind != workload.OpSet {
-		return nil, fmt.Errorf("adapter: %w: op kind %d on lwwreg", ErrWrongKind, op.Kind)
+		var zero D
+		return zero, fmt.Errorf("adapter: %w: op kind %d on lwwreg", ErrWrongKind, op.Kind)
 	}
 	return s.Set(op.Value, ctx.Clock.Tick()), nil
 }
 
-// ORSetState applies OpAdd and OpRemove to an OR-Set. An add tags op.Elem
-// with the replica's next dot. A remove takes the element at op.Pos of the
-// sorted local view, since the trace does not depend on state (tech.md §7),
-// and removes the tags of it seen here, so a concurrent add survives. A
-// remove from an empty view returns ErrNoop before the clock ticks or a dot
-// is drawn.
+// set is what the two OR-Set variants share.
+type set[D any] interface {
+	Elems() []string
+	Add(e string, dot clock.Dot) D
+	Remove(e string) (D, error)
+}
+
+// ORSetState applies OpAdd and OpRemove to an OR-Set lattice.
 func ORSetState(ctx *Ctx, s *orset.State, op workload.Op) (*orset.State, error) {
+	return orSet[*orset.State](ctx, s, op)
+}
+
+// ORSetOp issues OpAdd and OpRemove on an op-based OR-Set.
+func ORSetOp(ctx *Ctx, s crdt.OpCRDT, op workload.Op) ([]byte, error) {
+	c, err := opState[*orset.OpSet](s, "orset")
+	if err != nil {
+		return nil, err
+	}
+	return orSet[[]byte](ctx, c, op)
+}
+
+// orSet maps the set ops. An add tags op.Elem with the replica's next dot.
+// A remove takes the element at op.Pos of the sorted local view, since the
+// trace does not depend on state (tech.md §7), and removes the tags of it
+// seen here, so a concurrent add survives. A remove from an empty view
+// returns ErrNoop before the clock ticks or a dot is drawn.
+func orSet[D any](ctx *Ctx, s set[D], op workload.Op) (D, error) {
+	var zero D
 	switch op.Kind {
 	case workload.OpAdd:
 		ctx.Clock.Tick()
 		return s.Add(op.Elem, ctx.NextDot()), nil
 	case workload.OpRemove:
 		if err := checkFraction("orset remove", "pos", op.Pos); err != nil {
-			return nil, err
+			return zero, err
 		}
 		view := s.Elems()
 		if len(view) == 0 {
-			return nil, fmt.Errorf("adapter: orset remove from an empty set: %w", ErrNoop)
+			return zero, fmt.Errorf("adapter: orset remove from an empty set: %w", ErrNoop)
 		}
 		ctx.Clock.Tick()
 		return s.Remove(view[index(op.Pos, len(view))])
 	}
-	return nil, fmt.Errorf("adapter: %w: op kind %d on orset", ErrWrongKind, op.Kind)
+	return zero, fmt.Errorf("adapter: %w: op kind %d on orset", ErrWrongKind, op.Kind)
 }
 
-// ORMapState applies OpPut and OpDelete to an OR-Map. A put writes op.Value
-// to op.Elem with the replica's next dot and next Lamport timestamp, so it
-// replaces every write of the key seen here and orders against concurrent
-// ones. A delete takes the key at op.Pos of the sorted local view, as an
-// OR-Set remove does, and removes the writes of it seen here. A delete from
-// an empty view returns ErrNoop before the clock ticks or a dot is drawn.
+// kvMap is what the two OR-Map variants share.
+type kvMap[D any] interface {
+	Keys() []string
+	Put(k string, v []byte, dot clock.Dot, ts clock.Lamport) D
+	Delete(k string) (D, error)
+}
+
+// ORMapState applies OpPut and OpDelete to an OR-Map lattice.
 func ORMapState(ctx *Ctx, s *ormap.State, op workload.Op) (*ormap.State, error) {
+	return orMap[*ormap.State](ctx, s, op)
+}
+
+// ORMapOp issues OpPut and OpDelete on an op-based OR-Map.
+func ORMapOp(ctx *Ctx, s crdt.OpCRDT, op workload.Op) ([]byte, error) {
+	m, err := opState[*ormap.OpMap](s, "ormap")
+	if err != nil {
+		return nil, err
+	}
+	return orMap[[]byte](ctx, m, op)
+}
+
+// orMap maps the map ops. A put writes op.Value to op.Elem with the
+// replica's next dot and next Lamport timestamp, so it replaces every write
+// of the key seen here and orders against concurrent ones. A delete takes
+// the key at op.Pos of the sorted local view, as an OR-Set remove does, and
+// removes the writes of it seen here. A delete from an empty view returns
+// ErrNoop before the clock ticks or a dot is drawn.
+func orMap[D any](ctx *Ctx, s kvMap[D], op workload.Op) (D, error) {
+	var zero D
 	switch op.Kind {
 	case workload.OpPut:
 		ts := ctx.Clock.Tick()
 		return s.Put(op.Elem, op.Value, ctx.NextDot(), ts), nil
 	case workload.OpDelete:
 		if err := checkFraction("ormap delete", "pos", op.Pos); err != nil {
-			return nil, err
+			return zero, err
 		}
 		view := s.Keys()
 		if len(view) == 0 {
-			return nil, fmt.Errorf("adapter: ormap delete from an empty map: %w", ErrNoop)
+			return zero, fmt.Errorf("adapter: ormap delete from an empty map: %w", ErrNoop)
 		}
 		ctx.Clock.Tick()
 		return s.Delete(view[index(op.Pos, len(view))])
 	}
-	return nil, fmt.Errorf("adapter: %w: op kind %d on ormap", ErrWrongKind, op.Kind)
+	return zero, fmt.Errorf("adapter: %w: op kind %d on ormap", ErrWrongKind, op.Kind)
 }
 
-// RGAState applies OpInsert, OpDeleteAt and OpMove to an RGA. Positions are
-// fractions of the local list (tech.md §7): an insert picks one of the
-// Len()+1 slots, so it can also append; a delete and both ends of a move
-// pick an element. Inserts and moves take the next Lamport tick as the new
-// node ID; the replica's clock has observed every merged ID, so the node
-// lands where it was asked (§5.4). A delete or move on an empty list
-// returns ErrNoop before the clock ticks.
+// list is what the two RGA variants share.
+type list[D any] interface {
+	Len() int
+	InsertAt(i int, v []byte, id clock.Lamport) D
+	DeleteAt(i int) D
+	Move(from, to int, id clock.Lamport) D
+}
+
+// RGAState applies OpInsert, OpDeleteAt and OpMove to an RGA lattice.
 func RGAState(ctx *Ctx, s *rga.State, op workload.Op) (*rga.State, error) {
+	return rgaList[*rga.State](ctx, s, op)
+}
+
+// RGAOp issues OpInsert, OpDeleteAt and OpMove on an op-based RGA.
+func RGAOp(ctx *Ctx, s crdt.OpCRDT, op workload.Op) ([]byte, error) {
+	l, err := opState[*rga.OpList](s, "rga")
+	if err != nil {
+		return nil, err
+	}
+	return rgaList[[]byte](ctx, l, op)
+}
+
+// rgaList maps the list ops. Positions are fractions of the local list
+// (tech.md §7): an insert picks one of the Len()+1 slots, so it can also
+// append; a delete and both ends of a move pick an element. Inserts and
+// moves take the next Lamport tick as the new node ID; the replica's clock
+// has observed every merged ID, so the node lands where it was asked
+// (§5.4). A delete or move on an empty list returns ErrNoop before the
+// clock ticks.
+func rgaList[D any](ctx *Ctx, s list[D], op workload.Op) (D, error) {
+	var zero D
 	switch op.Kind {
 	case workload.OpInsert:
 		if err := checkFraction("rga insert", "pos", op.Pos); err != nil {
-			return nil, err
+			return zero, err
 		}
 		return s.InsertAt(index(op.Pos, s.Len()+1), op.Value, ctx.Clock.Tick()), nil
 	case workload.OpDeleteAt:
 		if err := checkFraction("rga delete", "pos", op.Pos); err != nil {
-			return nil, err
+			return zero, err
 		}
 		n := s.Len()
 		if n == 0 {
-			return nil, fmt.Errorf("adapter: rga delete from an empty list: %w", ErrNoop)
+			return zero, fmt.Errorf("adapter: rga delete from an empty list: %w", ErrNoop)
 		}
 		ctx.Clock.Tick()
 		return s.DeleteAt(index(op.Pos, n)), nil
 	case workload.OpMove:
 		if err := checkFraction("rga move", "pos", op.Pos); err != nil {
-			return nil, err
+			return zero, err
 		}
 		if err := checkFraction("rga move", "to", op.To); err != nil {
-			return nil, err
+			return zero, err
 		}
 		n := s.Len()
 		if n == 0 {
-			return nil, fmt.Errorf("adapter: rga move in an empty list: %w", ErrNoop)
+			return zero, fmt.Errorf("adapter: rga move in an empty list: %w", ErrNoop)
 		}
 		return s.Move(index(op.Pos, n), index(op.To, n), ctx.Clock.Tick()), nil
 	}
-	return nil, fmt.Errorf("adapter: %w: op kind %d on rga", ErrWrongKind, op.Kind)
+	return zero, fmt.Errorf("adapter: %w: op kind %d on rga", ErrWrongKind, op.Kind)
 }
 
-// ListDocState applies the record ops to a ListDoc. Positions are fractions
-// of the visible records (tech.md §7): an added record picks one of the
-// len+1 slots, the other ops pick a record, and a move also picks its
-// target index by To. An add or edit takes the replica's next dot, which
-// also names a new record, and every applied op ticks the clock once. Ops
-// other than an add on an empty list return ErrNoop before the clock ticks
-// or a dot is drawn.
+// doc is what the two ListDoc variants share.
+type doc[D any] interface {
+	Records() []string
+	AddRecord(pos int, v []byte, dot clock.Dot, ts clock.Lamport) D
+	DeleteRecord(pos int) D
+	EditField(recID, field string, v []byte, dot clock.Dot, ts clock.Lamport) (D, error)
+	MoveRecord(from, to int, id clock.Lamport) D
+}
+
+// ListDocState applies the record ops to a ListDoc lattice.
 func ListDocState(ctx *Ctx, s *listdoc.State, op workload.Op) (*listdoc.State, error) {
+	return listDoc[*listdoc.State](ctx, s, op)
+}
+
+// ListDocOp issues the record ops on an op-based ListDoc.
+func ListDocOp(ctx *Ctx, s crdt.OpCRDT, op workload.Op) ([]byte, error) {
+	d, err := opState[*listdoc.OpDoc](s, "listdoc")
+	if err != nil {
+		return nil, err
+	}
+	return listDoc[[]byte](ctx, d, op)
+}
+
+// listDoc maps the record ops. Positions are fractions of the visible
+// records (tech.md §7): an added record picks one of the len+1 slots, the
+// other ops pick a record, and a move also picks its target index by To.
+// An add or edit takes the replica's next dot, which also names a new
+// record, and every applied op ticks the clock once. Ops other than an add
+// on an empty list return ErrNoop before the clock ticks or a dot is drawn.
+func listDoc[D any](ctx *Ctx, s doc[D], op workload.Op) (D, error) {
+	var zero D
 	switch op.Kind {
 	case workload.OpAddRecord, workload.OpDeleteRecord, workload.OpEditField, workload.OpMoveRecord:
 	default:
-		return nil, fmt.Errorf("adapter: %w: op kind %d on listdoc", ErrWrongKind, op.Kind)
+		return zero, fmt.Errorf("adapter: %w: op kind %d on listdoc", ErrWrongKind, op.Kind)
 	}
 	if err := checkFraction("listdoc op", "pos", op.Pos); err != nil {
-		return nil, err
+		return zero, err
 	}
 	recs := s.Records()
 	n := len(recs)
@@ -211,11 +345,11 @@ func ListDocState(ctx *Ctx, s *listdoc.State, op workload.Op) (*listdoc.State, e
 	}
 	if op.Kind == workload.OpMoveRecord {
 		if err := checkFraction("listdoc move", "to", op.To); err != nil {
-			return nil, err
+			return zero, err
 		}
 	}
 	if n == 0 {
-		return nil, fmt.Errorf("adapter: listdoc op kind %d on an empty list: %w", op.Kind, ErrNoop)
+		return zero, fmt.Errorf("adapter: listdoc op kind %d on an empty list: %w", op.Kind, ErrNoop)
 	}
 	i := index(op.Pos, n)
 	switch op.Kind {
