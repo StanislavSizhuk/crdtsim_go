@@ -9,6 +9,7 @@ import (
 	"runtime"
 
 	"github.com/StanislavSizhuk/crdtsim/experiment"
+	"github.com/StanislavSizhuk/crdtsim/workload"
 )
 
 // commit is the VCS revision of the build. The Docker build stage sets it with
@@ -27,6 +28,7 @@ const usageText = `usage: crdtsim <command> [flags]
 
 commands:
   run      run every kind × mode × topology of a config with one seed
+  trace    write the JSONL workload trace of a config for one seed
   version  print the commit and the Go version of this build
 `
 
@@ -44,6 +46,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "run":
 		return runRun(args[1:], stdout, stderr)
+	case "trace":
+		return runTrace(args[1:], stdout, stderr)
 	case "version":
 		return runVersion(args[1:], stdout, stderr)
 	case "help", "-h", "-help", "--help":
@@ -104,4 +108,47 @@ func runRun(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stdout, "crdtsim run: %s seed %d: %d summary rows, %d series rows in %s\n",
 		cfg.Name, *seed, len(res.Summary), len(res.Series), *out)
 	return exitOK
+}
+
+// runTrace writes the JSONL trace of a config for one seed (tech.md §7, §12):
+// the ops every run of that seed executes, in a form other CRDT libraries
+// can replay.
+func runTrace(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("trace", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	cfgPath := fs.String("config", "", "experiment config `file` (YAML)")
+	seed := fs.Uint64("seed", 1, "seed of the trace")
+	out := fs.String("out", "", "output `file` (JSON Lines)")
+	if err := fs.Parse(args); err != nil {
+		return exitConfig
+	}
+	if *cfgPath == "" || *out == "" || fs.NArg() > 0 {
+		fmt.Fprintln(stderr, "usage: crdtsim trace -config <file> [-seed <n>] -out <file>")
+		return exitConfig
+	}
+	cfg, err := experiment.LoadFile(*cfgPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "crdtsim trace: %v\n", err)
+		return exitConfig
+	}
+	ops := experiment.Trace(cfg, *seed)
+	if err := writeTrace(*out, ops); err != nil {
+		fmt.Fprintf(stderr, "crdtsim trace: %v\n", err)
+		return exitRuntime
+	}
+	fmt.Fprintf(stdout, "crdtsim trace: %s seed %d: %d ops in %s\n", cfg.Name, *seed, len(ops), *out)
+	return exitOK
+}
+
+func writeTrace(path string, ops []workload.Op) (err error) {
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+	}()
+	return workload.WriteJSONL(f, ops)
 }
