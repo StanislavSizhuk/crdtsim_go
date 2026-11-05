@@ -61,10 +61,11 @@ func RunSeed(c *Config, seed uint64) (Output, error) {
 				}
 				labels := metrics.Labels{
 					Exp: c.Name, Kind: kind, Mode: mode, Topo: topo,
-					Replicas: strconv.Itoa(c.Replicas),
-					Loss:     metrics.FormatValue(c.Network.Loss),
-					Dup:      metrics.FormatValue(c.Network.Dup),
-					Seed:     seed,
+					Replicas:  strconv.Itoa(c.Replicas),
+					Loss:      metrics.FormatValue(c.Network.Loss),
+					Dup:       metrics.FormatValue(c.Network.Dup),
+					OfflineMs: c.offlineLabel(),
+					Seed:      seed,
 				}
 				for _, p := range res.Summary {
 					out.Summary = append(out.Summary, metrics.Row{Labels: labels, Point: p})
@@ -127,17 +128,48 @@ func runOne(c *Config, kindName, modeName, topoName string, seed uint64) (sim.Re
 	if err != nil {
 		return sim.Result{}, err
 	}
-	return sim.Run(sim.Config{
-		Topology:       topoNames[topoName],
-		LatencyBase:    int64(c.Network.Latency.Base),
-		LatencyJitter:  int64(c.Network.Latency.Jitter),
-		Loss:           c.Network.Loss,
-		Dup:            c.Network.Dup,
-		SyncInterval:   int64(c.Sync.Interval),
-		Fanout:         c.Sync.Fanout,
-		SampleInterval: int64(c.SampleInterval),
-		HealMax:        int64(c.Heal.Max),
-	}, devices, oracle, trace, seed)
+	return sim.Run(c.simConfig(topoNames[topoName]), devices, oracle, trace, seed)
+}
+
+// simConfig converts the network, offline, sync and heal sections.
+func (c *Config) simConfig(topo sim.Topology) sim.Config {
+	parts := make([]sim.Partition, len(c.Network.Partitions))
+	for i, p := range c.Network.Partitions {
+		groups := make([][]clock.ReplicaID, len(p.Groups))
+		for k, g := range p.Groups {
+			for _, id := range g {
+				groups[k] = append(groups[k], clock.ReplicaID(id))
+			}
+		}
+		parts[i] = sim.Partition{From: int64(p.From), To: int64(p.To), Groups: groups}
+	}
+	return sim.Config{
+		Topology:            topo,
+		LatencyBase:         int64(c.Network.Latency.Base),
+		LatencyJitter:       int64(c.Network.Latency.Jitter),
+		Loss:                c.Network.Loss,
+		Dup:                 c.Network.Dup,
+		SyncInterval:        int64(c.Sync.Interval),
+		Fanout:              c.Sync.Fanout,
+		SampleInterval:      int64(c.SampleInterval),
+		HealMax:             int64(c.Heal.Max),
+		HealClean:           c.Heal.Clean,
+		FlapOnlineMean:      int64(c.Offline.FlapOnlineMean),
+		FlapOfflineMean:     int64(c.Offline.FlapOfflineMean),
+		LongOfflineFraction: c.Offline.LongOfflineFraction,
+		LongOfflineStart:    int64(c.Offline.LongOfflineStart),
+		LongOfflineDuration: int64(c.Offline.LongOfflineDuration),
+		Partitions:          parts,
+	}
+}
+
+// offlineLabel is the offline_ms column: the long-offline duration, when
+// some devices go offline for long (tech.md §10).
+func (c *Config) offlineLabel() string {
+	if c.Offline.LongOfflineFraction == 0 {
+		return ""
+	}
+	return strconv.FormatInt(int64(c.Offline.LongOfflineDuration), 10)
 }
 
 // WriteFiles writes summary.csv, series.csv and traffic.png into dir,

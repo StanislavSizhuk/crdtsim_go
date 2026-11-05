@@ -3,6 +3,7 @@ package experiment_test
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -65,10 +66,16 @@ func TestLoadRejects(t *testing.T) {
 		{"empty kind", "kind: [gcounter]", "kind: []"},
 		{"no seeds", "seeds: 1", "seeds: 0"},
 		{"sweep", "seeds: 1", "seeds: 1\nsweep:\n  replicas: [4, 8]"},
-		{"loss with clean heal", "loss: 0", "loss: 0.1"},
-		{"dup with clean heal", "dup: 0", "dup: 0.1"},
-		{"partitions", "partitions: []", "partitions: [{from: 1m, to: 2m, groups: [[1, 2], [3, 4]]}]"},
-		{"offline", "sample_interval: 10s", "sample_interval: 10s\noffline:\n  long_offline_fraction: 0.5"},
+		{"flap online mean only", "sample_interval: 10s", "sample_interval: 10s\noffline:\n  flap_online_mean: 30m"},
+		{"flap offline mean only", "sample_interval: 10s", "sample_interval: 10s\noffline:\n  flap_offline_mean: 5m"},
+		{"long offline without duration", "sample_interval: 10s", "sample_interval: 10s\noffline:\n  long_offline_fraction: 0.5"},
+		{"long offline fraction above 1", "sample_interval: 10s", "sample_interval: 10s\noffline:\n  long_offline_fraction: 1.5\n  long_offline_duration: 1h"},
+		{"long offline without fraction", "sample_interval: 10s", "sample_interval: 10s\noffline:\n  long_offline_duration: 1h"},
+		{"empty partition", "partitions: []", "partitions: [{from: 2m, to: 2m, groups: [[1]]}]"},
+		{"overlapping partitions", "partitions: []", "partitions: [{from: 1m, to: 3m, groups: [[1]]}, {from: 2m, to: 4m, groups: [[2]]}]"},
+		{"partition node above replicas", "partitions: []", "partitions: [{from: 1m, to: 2m, groups: [[9]]}]"},
+		{"negative partition node", "partitions: []", "partitions: [{from: 1m, to: 2m, groups: [[-1]]}]"},
+		{"partition node twice", "partitions: []", "partitions: [{from: 1m, to: 2m, groups: [[1, 2], [2]]}]"},
 		{"bad duration", "interval: 10s", "interval: 10"},
 		{"zero interval", "interval: 10s", "interval: 0s"},
 		{"zero fanout", "fanout: 2", "fanout: 0"},
@@ -135,7 +142,6 @@ func TestLoadNetworkFaults(t *testing.T) {
 		{"loss: 0.3", "loss: .nan"},
 		{"dup: 0.1", "dup: 2"},
 		{"dup: 0.1", "dup: -1"},
-		{"clean: false", "clean: true"},
 	}
 	for _, tt := range bad {
 		if _, err := experiment.Load(strings.NewReader(strings.Replace(src, tt.old, tt.new, 1))); !errors.Is(err, experiment.ErrConfig) {
@@ -182,8 +188,7 @@ func TestT16Determinism(t *testing.T) {
 
 // The trace comes from its own stream (tech.md §8.1): changing the network,
 // sync, offline or heal settings keeps it, while the seed and the workload
-// change it. Loss, duplication, partitions and offline periods need not run
-// yet for the trace to be checked.
+// change it.
 func TestTraceIgnoresNetwork(t *testing.T) {
 	c := loadSmoke(t)
 	base, err := experiment.Trace(c, "gcounter", 1)
@@ -240,11 +245,70 @@ func TestTraceIgnoresNetwork(t *testing.T) {
 	}
 }
 
-// T16 on a lossy network: loss and duplication draw from the seeded network
-// stream, so one seed still gives byte-identical CSVs, and the faults show in
-// the output.
+// faultySmoke is the lossy smoke config with flaps, one long-offline
+// device and a partition that splits devices 1-3 off from the rest.
+func faultySmoke(t *testing.T) string {
+	t.Helper()
+	src := strings.Replace(loadLossySmoke(t), "  partitions: []\n",
+		"  partitions: [{from: 1m, to: 4m, groups: [[1, 2, 3]]}]\n", 1)
+	src = strings.Replace(src, "sample_interval: 10s", `sample_interval: 10s
+offline:
+  flap_online_mean: 2m
+  flap_offline_mean: 30s
+  long_offline_fraction: 0.125
+  long_offline_start: 1m
+  long_offline_duration: 1h`, 1)
+	if !strings.Contains(src, "groups: [[1, 2, 3]]") || !strings.Contains(src, "long_offline_duration") {
+		t.Fatal("smoke config no longer has the expected partitions and sample lines")
+	}
+	return src
+}
+
+// Offline periods and partitions are parsed as in §12.1: durations in ms,
+// groups of node IDs.
+func TestLoadOfflineAndPartitions(t *testing.T) {
+	c, err := experiment.Load(strings.NewReader(faultySmoke(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := experiment.Offline{FlapOnlineMean: 120_000, FlapOfflineMean: 30_000, LongOfflineFraction: 0.125, LongOfflineStart: 60_000, LongOfflineDuration: 3_600_000}
+	if c.Offline != want {
+		t.Errorf("offline %+v, want %+v", c.Offline, want)
+	}
+	parts := []experiment.Partition{{From: 60_000, To: 240_000, Groups: [][]int{{1, 2, 3}}}}
+	if !reflect.DeepEqual(c.Network.Partitions, parts) {
+		t.Errorf("partitions %+v, want %+v", c.Network.Partitions, parts)
+	}
+	relay := strings.Replace(faultySmoke(t), "groups: [[1, 2, 3]]", "groups: [[0, 1], [2]]}, {from: 4m, to: 5m, groups: [[8]]", 1)
+	if _, err := experiment.Load(strings.NewReader(relay)); err != nil {
+		t.Errorf("the relay in a group and adjacent partitions rejected: %v", err)
+	}
+}
+
+// heal.clean turns loss off in the heal phase (§8.5): on a network that
+// loses everything, only a clean heal phase converges.
+func TestHealCleanConverges(t *testing.T) {
+	src := strings.Replace(loadLossySmoke(t), "loss: 0.3", "loss: 1", 1)
+	for _, clean := range []bool{true, false} {
+		c, err := experiment.Load(strings.NewReader(strings.Replace(src, "clean: false", fmt.Sprintf("clean: %v", clean), 1)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = experiment.RunSeed(c, 1)
+		if clean && err != nil {
+			t.Errorf("clean heal: %v", err)
+		}
+		if !clean && !errors.Is(err, experiment.ErrNoConvergence) {
+			t.Errorf("lossy heal: RunSeed = %v, want ErrNoConvergence", err)
+		}
+	}
+}
+
+// T16 with every fault: loss, duplication, offline periods and partitions
+// draw from seeded streams, so one seed still gives byte-identical CSVs, and
+// the faults show in the output.
 func TestT16DeterminismWithFaults(t *testing.T) {
-	c, err := experiment.Load(strings.NewReader(loadLossySmoke(t)))
+	c, err := experiment.Load(strings.NewReader(faultySmoke(t)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,8 +324,8 @@ func TestT16DeterminismWithFaults(t *testing.T) {
 		t.Error("a lossy run of one seed is not reproducible")
 	}
 	for _, r := range a.Summary {
-		if r.Loss != "0.3" || r.Dup != "0.1" {
-			t.Fatalf("row labels loss %q, dup %q", r.Loss, r.Dup)
+		if r.Loss != "0.3" || r.Dup != "0.1" || r.OfflineMs != "3600000" {
+			t.Fatalf("row labels loss %q, dup %q, offline_ms %q", r.Loss, r.Dup, r.OfflineMs)
 		}
 	}
 	clean, err := experiment.RunSeed(loadSmoke(t), 1)
@@ -287,7 +351,7 @@ func TestRunSeedRows(t *testing.T) {
 	}
 	metricsSeen := map[string]bool{}
 	for _, r := range out.Summary {
-		if r.Series || r.Exp != "e0-smoke" || r.Kind != "gcounter" || r.Mode != "state" || r.Topo != "gossip" || r.Replicas != "8" || r.Seed != 1 {
+		if r.Series || r.OfflineMs != "" || r.Exp != "e0-smoke" || r.Kind != "gcounter" || r.Mode != "state" || r.Topo != "gossip" || r.Replicas != "8" || r.Seed != 1 {
 			t.Fatalf("bad summary row %+v", r)
 		}
 		metricsSeen[r.Metric] = true
