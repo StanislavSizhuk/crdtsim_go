@@ -17,9 +17,11 @@ type Topology uint8
 
 // Topologies.
 const (
-	// Star: devices talk only to the relay.
+	// Star: devices talk only to the relay, and the relay to the devices
+	// that are online.
 	Star Topology = iota + 1
-	// Gossip: every round goes to Fanout random devices; there is no relay.
+	// Gossip: every round goes to Fanout random devices that are online and
+	// in the same partition group; there is no relay.
 	Gossip
 )
 
@@ -71,7 +73,10 @@ type Result struct {
 	Series []metrics.Point
 }
 
-// Run executes the trace on the devices and returns the metrics. The run has
+// Run executes the trace on the devices and returns the metrics. A star run
+// gets its relay in devices, as the replica with ID 0; a gossip run has none
+// (tech.md §8.1). The relay is always online, takes no ops and is not
+// checked against the oracle. The run has
 // two phases (tech.md §8.5): work, until the last op of the trace at t_heal,
 // with every configured fault, and heal, from t_heal on, with every device
 // online and no partition, which ends at the first sample where every device
@@ -85,12 +90,10 @@ func Run(cfg Config, devices []repl.Replica, oracle repl.Oracle, trace []workloa
 	if err := cfg.validate(); err != nil {
 		return Result{}, err
 	}
-	if len(devices) == 0 {
-		return Result{}, errors.New("sim: no devices")
-	}
 	s := &run{
 		cfg:     cfg,
-		devices: devices,
+		nodes:   devices,
+		relay:   -1,
 		index:   make(map[clock.ReplicaID]int, len(devices)),
 		oracle:  oracle,
 		trace:   trace,
@@ -103,10 +106,16 @@ func Run(cfg Config, devices []repl.Replica, oracle repl.Oracle, trace []workloa
 			return Result{}, fmt.Errorf("sim: duplicate replica ID %d", d.ID())
 		}
 		s.index[d.ID()] = i
+		if d.ID() == 0 {
+			s.relay = i
+		}
+	}
+	if err := s.checkTopology(); err != nil {
+		return Result{}, err
 	}
 	for i, op := range trace {
-		if _, ok := s.index[op.Replica]; !ok {
-			return Result{}, fmt.Errorf("sim: op %d targets unknown replica %d", op.ID, op.Replica)
+		if _, ok := s.index[op.Replica]; !ok || op.Replica == 0 {
+			return Result{}, fmt.Errorf("sim: op %d targets replica %d, which is not a device", op.ID, op.Replica)
 		}
 		s.queue.push(event{at: op.At, kind: evOp, op: i})
 	}
@@ -116,7 +125,7 @@ func Run(cfg Config, devices []repl.Replica, oracle repl.Oracle, trace []workloa
 	if err := s.scheduleFaults(); err != nil {
 		return Result{}, err
 	}
-	for i := range devices {
+	for i := range s.nodes {
 		s.queue.push(event{at: s.timers.Int64N(cfg.SyncInterval), kind: evTimer, node: i})
 	}
 	s.queue.push(event{at: 0, kind: evSample})
@@ -147,9 +156,7 @@ func Run(cfg Config, devices []repl.Replica, oracle repl.Oracle, trace []workloa
 
 func (c Config) validate() error {
 	switch {
-	case c.Topology == Star:
-		return errors.New("sim: star topology is not supported yet")
-	case c.Topology != Gossip:
+	case c.Topology != Star && c.Topology != Gossip:
 		return fmt.Errorf("sim: unknown topology %d", c.Topology)
 	case c.SyncInterval <= 0, c.SampleInterval <= 0:
 		return errors.New("sim: sync and sample intervals must be positive")
@@ -165,7 +172,8 @@ func (c Config) validate() error {
 
 type run struct {
 	cfg     Config
-	devices []repl.Replica
+	nodes   []repl.Replica          // the devices and, in a star run, the relay
+	relay   int                     // index of the relay in nodes; -1 in a gossip run
 	index   map[clock.ReplicaID]int // lookup only; never iterated
 	oracle  repl.Oracle
 	trace   []workload.Op
@@ -174,8 +182,8 @@ type run struct {
 	offline *rand.Rand // long-offline choice and flap durations
 
 	heal    int64   // t_heal: the time of the last op, where the heal phase starts
-	flapOff []bool  // per device: in a flap-offline period
-	longOff []bool  // per device: in its long-offline period
+	flapOff []bool  // per node: in a flap-offline period
+	longOff []bool  // per node: in its long-offline period
 	groups  [][]int // per partition: the group of every node
 	group   []int   // groups of the active partition; nil when there is none
 
@@ -192,7 +200,7 @@ func (s *run) handle(ev event) error {
 	case evOp:
 		op := s.trace[ev.op]
 		s.opsDone++
-		effect, err := s.devices[s.index[op.Replica]].Local(op)
+		effect, err := s.nodes[s.index[op.Replica]].Local(op)
 		if errors.Is(err, repl.ErrNoop) {
 			s.skipped++
 			return nil
@@ -208,8 +216,8 @@ func (s *run) handle(ev event) error {
 		// An offline device skips the round but keeps its timer schedule,
 		// so offline periods do not shift its later rounds.
 		if s.online(ev.node, ev.at) {
-			d := s.devices[ev.node]
-			if err := s.send(ev.at, ev.node, d.OnTimer(ev.at, s.peers(ev.node))); err != nil {
+			d := s.nodes[ev.node]
+			if err := s.send(ev.at, ev.node, d.OnTimer(ev.at, s.peers(ev.node, ev.at))); err != nil {
 				return err
 			}
 		}
@@ -218,7 +226,7 @@ func (s *run) handle(ev event) error {
 		if !s.online(ev.node, ev.at) {
 			return nil // step 6 of §8.2: the receiver is offline, the message is lost
 		}
-		d := s.devices[ev.node]
+		d := s.nodes[ev.node]
 		replies, err := d.Receive(ev.at, ev.from, ev.payload)
 		if err != nil {
 			return fmt.Errorf("sim: deliver to replica %d: %w", d.ID(), err)
@@ -243,27 +251,12 @@ func (s *run) timerPeriod() int64 {
 	return max(int64(float64(s.cfg.SyncInterval)*jitter), 1)
 }
 
-// peers picks Fanout distinct random devices other than node, by a partial
-// Fisher-Yates shuffle of the devices in index order.
-func (s *run) peers(node int) []clock.ReplicaID {
-	cand := make([]clock.ReplicaID, 0, len(s.devices)-1)
-	for i, d := range s.devices {
-		if i != node {
-			cand = append(cand, d.ID())
-		}
-	}
-	k := min(s.cfg.Fanout, len(cand))
-	for i := range k {
-		j := i + s.network.IntN(len(cand)-i)
-		cand[i], cand[j] = cand[j], cand[i]
-	}
-	return cand[:k]
-}
-
+// converged reports whether every device matches the oracle. The relay is
+// not a device: in op mode it holds no value at all (D12).
 func (s *run) converged() bool {
 	want := s.oracle.ValueBytes()
-	for _, d := range s.devices {
-		if !bytes.Equal(d.ValueBytes(), want) {
+	for i, d := range s.nodes {
+		if i != s.relay && !bytes.Equal(d.ValueBytes(), want) {
 			return false
 		}
 	}
@@ -272,13 +265,16 @@ func (s *run) converged() bool {
 
 // overhead returns M1 averaged over the devices.
 func (s *run) overhead() (total, state float64) {
-	for _, d := range s.devices {
+	for i, d := range s.nodes {
+		if i == s.relay {
+			continue
+		}
 		st := d.Stats()
 		sz := metrics.Sizes{State: st.StateBytes, Buffer: st.BufferBytes, Clock: st.ClockBytes, Payload: st.PayloadBytes, Live: st.Live}
 		total += sz.OverheadPerElem()
 		state += sz.StateOverheadPerElem()
 	}
-	n := float64(len(s.devices))
+	n := float64(s.devices())
 	return total / n, state / n
 }
 
