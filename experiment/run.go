@@ -65,6 +65,7 @@ func RunSeed(c *Config, seed uint64) (Output, error) {
 					Loss:      metrics.FormatValue(c.Network.Loss),
 					Dup:       metrics.FormatValue(c.Network.Dup),
 					OfflineMs: c.offlineLabel(),
+					BufferMax: c.bufferMaxLabel(mode),
 					Seed:      seed,
 				}
 				for _, p := range res.Summary {
@@ -177,6 +178,15 @@ func (c *Config) offlineLabel() string {
 		return ""
 	}
 	return strconv.FormatInt(int64(c.Offline.LongOfflineDuration), 10)
+}
+
+// bufferMaxLabel is the buffer_max column: the delta buffer limit, which
+// only the delta mode has (tech.md §10).
+func (c *Config) bufferMaxLabel(mode string) string {
+	if modeNames[mode] != repl.ModeDelta {
+		return ""
+	}
+	return strconv.Itoa(c.Sync.DeltaBufferMaxBytes)
 }
 
 // WriteFiles writes summary.csv, series.csv and traffic.png into dir,

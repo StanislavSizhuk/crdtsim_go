@@ -204,7 +204,7 @@ var (
 // Implemented so far; the rest of the schema is parsed and rejected with a
 // clear message until the simulator supports it.
 var (
-	supportedModes = []string{"state"}
+	supportedModes = []string{"state", "delta"}
 	supportedTopos = []string{"star", "gossip"}
 	// pendingOps need trace fields that workload.Generate does not fill
 	// until T4.1: an edit_field op has no op.Field to edit (tech.md §5.4).
