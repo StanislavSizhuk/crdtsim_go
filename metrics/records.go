@@ -1,6 +1,7 @@
 package metrics
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 
@@ -54,4 +55,48 @@ func MoveDuplicates(value []byte, moves int) (float64, error) {
 		distinct[r.id] = struct{}{}
 	}
 	return float64(len(recs)-len(distinct)) / float64(moves), nil
+}
+
+// LostUpdateRate is M7 lost_update_rate (tech.md §10): the share of the ops
+// visible in the CRDT's final value that the baseline's final value lost.
+// An op is visible if its ID, the 8-byte big-endian prefix of every value
+// the trace writes, starts a field value of a visible record. Both values
+// are in the ListDoc layout. Without visible ops the rate is 0.
+func LostUpdateRate(crdtValue, baseValue []byte) (float64, error) {
+	vc, err := visibleOps(crdtValue)
+	if err != nil {
+		return 0, err
+	}
+	vb, err := visibleOps(baseValue)
+	if err != nil {
+		return 0, err
+	}
+	if len(vc) == 0 {
+		return 0, nil
+	}
+	lost := 0
+	for id := range vc {
+		if _, ok := vb[id]; !ok {
+			lost++
+		}
+	}
+	return float64(lost) / float64(len(vc)), nil
+}
+
+// visibleOps returns the op IDs that start a field value of a visible
+// record; values shorter than an ID are skipped.
+func visibleOps(value []byte) (map[uint64]struct{}, error) {
+	recs, err := parseRecords(value)
+	if err != nil {
+		return nil, err
+	}
+	ids := map[uint64]struct{}{}
+	for _, r := range recs {
+		for _, v := range r.values {
+			if len(v) >= 8 {
+				ids[binary.BigEndian.Uint64(v)] = struct{}{}
+			}
+		}
+	}
+	return ids, nil
 }
