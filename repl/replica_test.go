@@ -60,7 +60,7 @@ func TestNewRejectsUnsupported(t *testing.T) {
 	}{
 		{"gcounter delta", crdt.KindGCounter, repl.ModeDelta},
 		{"gcounter op", crdt.KindGCounter, repl.ModeOp},
-		{"ormap state", crdt.KindORMap, repl.ModeState},
+		{"rga state", crdt.KindRGA, repl.ModeState},
 		{"baseline op", crdt.KindBaselineLWW, repl.ModeOp},
 	}
 	for _, tt := range tests {
@@ -273,6 +273,73 @@ func TestORSetReplicasConvergeAddWins(t *testing.T) {
 		}
 		if st := r.Stats(); st.Tombstones != 1 || st.Live != 2 {
 			t.Errorf("replica %d Stats() = %+v, want 1 tombstone and 2 elements", id, st)
+		}
+	}
+}
+
+// OR-Map replicas converge to the oracle (5.4, 6.5): a put concurrent with
+// a delete of the key survives it, and of two concurrent puts the larger
+// Lamport timestamp wins, here by replica ID at equal time. A delete from an
+// empty view is skipped as ErrNoop.
+func TestORMapReplicasConverge(t *testing.T) {
+	oracle, err := repl.NewOracle(crdt.KindORMap, repl.ModeState)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[clock.ReplicaID]repl.Replica{}
+	for id := clock.ReplicaID(1); id <= 2; id++ {
+		if byID[id], err = repl.New(crdt.KindORMap, repl.ModeState, id, repl.Config{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var opID uint64
+	local := func(id clock.ReplicaID, kind workload.OpKind, key, v string) error {
+		t.Helper()
+		opID++
+		e, err := byID[id].Local(workload.Op{ID: opID, Replica: id, Kind: kind, Elem: key, Value: []byte(v)})
+		if err == nil {
+			err = oracle.Absorb(e)
+		}
+		return err
+	}
+	if err := local(2, workload.OpDelete, "", ""); !errors.Is(err, repl.ErrNoop) {
+		t.Fatalf("delete from an empty map = %v, want ErrNoop", err)
+	}
+	if err := local(1, workload.OpPut, "k", "v1"); err != nil {
+		t.Fatal(err)
+	}
+	sendAll(t, byID[1], byID)
+	for _, step := range []struct {
+		id     clock.ReplicaID
+		kind   workload.OpKind
+		key, v string
+	}{
+		{1, workload.OpPut, "k", "v2"}, // concurrent with ...
+		{2, workload.OpDelete, "", ""}, // ... the delete of k, the only key
+		{1, workload.OpPut, "j", "y"},  // time 3 at replica 1 ...
+		{2, workload.OpPut, "j", "x"},  // ... and at replica 2, which wins
+	} {
+		if err := local(step.id, step.kind, step.key, step.v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sendAll(t, byID[1], byID)
+	sendAll(t, byID[2], byID)
+	var w codec.Writer
+	w.Count(2)
+	w.Text("j")
+	w.Bytes([]byte("x"))
+	w.Text("k")
+	w.Bytes([]byte("v2"))
+	if got := oracle.ValueBytes(); !bytes.Equal(got, w.Data()) {
+		t.Fatalf("oracle value %x, want {j: x, k: v2} %x", got, w.Data())
+	}
+	for id, r := range byID {
+		if got := r.ValueBytes(); !bytes.Equal(got, w.Data()) {
+			t.Errorf("replica %d value %x, want %x", id, got, w.Data())
+		}
+		if st := r.Stats(); st.Tombstones != 1 || st.Live != 2 {
+			t.Errorf("replica %d Stats() = %+v, want 1 tombstone and 2 keys", id, st)
 		}
 	}
 }
