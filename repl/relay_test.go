@@ -125,7 +125,14 @@ func TestNewRelayModes(t *testing.T) {
 			}
 		}
 	}
-	if _, err := repl.NewRelay(crdt.KindBaselineLWW, repl.ModeState, repl.Config{}); !errors.Is(err, repl.ErrUnsupported) {
-		t.Errorf("NewRelay(baseline) = %v, want ErrUnsupported", err)
+	// The baseline runs in state mode only (tech.md §9).
+	cfg := repl.Config{BaselineGranularity: "record"}
+	if r, err := repl.NewRelay(crdt.KindBaselineLWW, repl.ModeState, cfg); err != nil || r.ID() != 0 {
+		t.Errorf("NewRelay(baseline, state) = %v, want the relay with ID 0", err)
+	}
+	for _, mode := range []repl.Mode{repl.ModeDelta, repl.ModeOp} {
+		if _, err := repl.NewRelay(crdt.KindBaselineLWW, mode, cfg); !errors.Is(err, repl.ErrUnsupported) {
+			t.Errorf("NewRelay(baseline, mode %d) = %v, want ErrUnsupported", mode, err)
+		}
 	}
 }

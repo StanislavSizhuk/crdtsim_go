@@ -128,7 +128,7 @@ func runOne(c *Config, kindName, modeName, topoName string, seed uint64) (sim.Re
 		}
 		devices = append([]repl.Replica{relay}, devices...)
 	}
-	oracle, err := repl.NewOracle(kind, mode)
+	oracle, err := repl.NewOracle(kind, mode, repl.Config{BaselineGranularity: c.Baseline.Granularity})
 	if err != nil {
 		return sim.Result{}, err
 	}

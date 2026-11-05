@@ -141,7 +141,7 @@ func TestOpMsgLayout(t *testing.T) {
 // Op replicas that exchange rounds converge to the op oracle, which applied
 // every Effect in generation order (tech.md §6.5).
 func TestOpReplicasConvergeToOracle(t *testing.T) {
-	oracle, err := repl.NewOracle(crdt.KindGCounter, repl.ModeOp)
+	oracle, err := repl.NewOracle(crdt.KindGCounter, repl.ModeOp, repl.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +255,7 @@ func TestOpReceiveRejectsCorrupt(t *testing.T) {
 }
 
 func TestOpOracleRejectsCorruptEffect(t *testing.T) {
-	o, err := repl.NewOracle(crdt.KindGCounter, repl.ModeOp)
+	o, err := repl.NewOracle(crdt.KindGCounter, repl.ModeOp, repl.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}

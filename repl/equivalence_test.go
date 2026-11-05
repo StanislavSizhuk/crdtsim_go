@@ -74,7 +74,7 @@ func checkEquivalence(t *rapid.T, kind crdt.Kind, ops []workload.OpKind) {
 	oracles := make([]repl.Oracle, len(modes))
 	for m, mode := range modes {
 		var err error
-		if oracles[m], err = repl.NewOracle(kind, mode); err != nil {
+		if oracles[m], err = repl.NewOracle(kind, mode, repl.Config{}); err != nil {
 			t.Fatal(err)
 		}
 		for i := range n {
