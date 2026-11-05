@@ -197,6 +197,7 @@ var (
 		crdt.KindORSet:       {workload.OpAdd, workload.OpRemove},
 		crdt.KindORMap:       {workload.OpPut, workload.OpDelete},
 		crdt.KindRGA:         {workload.OpInsert, workload.OpDeleteAt, workload.OpMove},
+		crdt.KindListDoc:     {workload.OpAddRecord, workload.OpDeleteRecord, workload.OpEditField, workload.OpMoveRecord},
 	}
 )
 
@@ -205,6 +206,9 @@ var (
 var (
 	supportedModes = []string{"state"}
 	supportedTopos = []string{"star", "gossip"}
+	// pendingOps need trace fields that workload.Generate does not fill
+	// until T4.1: an edit_field op has no op.Field to edit (tech.md §5.4).
+	pendingOps = []workload.OpKind{workload.OpEditField}
 )
 
 func (c *Config) validate() error {
@@ -318,6 +322,9 @@ func (c *Config) checkMix() error {
 		}
 		if w < 0 {
 			return fmt.Errorf("workload.mix: negative weight of %q", name)
+		}
+		if w > 0 && slices.Contains(pendingOps, op) {
+			return fmt.Errorf("workload.mix: op %q is not supported yet", name)
 		}
 		total += w
 		for _, k := range c.Kind {
