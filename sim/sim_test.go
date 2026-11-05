@@ -32,6 +32,8 @@ type setup struct {
 	trace   []workload.Op
 }
 
+// gcounterSetup builds G-Counter devices 1..replicas in state mode and their
+// oracle; withRelay adds the relay of a star run.
 func gcounterSetup(t interface{ Fatalf(string, ...any) }, replicas, opsPerReplica int, seed uint64) setup {
 	var s setup
 	for id := 1; id <= replicas; id++ {
@@ -62,6 +64,15 @@ func nodeIDs(replicas int) []clock.ReplicaID {
 	return ids
 }
 
+// withRelay returns the devices of s and the relay of a star run.
+func (s setup) withRelay(t interface{ Fatalf(string, ...any) }) []repl.Replica {
+	r, err := repl.NewRelay(crdt.KindGCounter, repl.ModeState, repl.Config{})
+	if err != nil {
+		t.Fatalf("NewRelay: %v", err)
+	}
+	return append([]repl.Replica{r}, s.devices...)
+}
+
 func decodeCounter(t interface{ Fatalf(string, ...any) }, b []byte) uint64 {
 	r := codec.NewReader(b)
 	v := r.Uvarint()
@@ -74,7 +85,7 @@ func decodeCounter(t interface{ Fatalf(string, ...any) }, b []byte) uint64 {
 // T20: the oracle value equals the exact sum of all Inc in the trace, and
 // every replica matches the oracle when the run ends (D13), also when the
 // network loses, duplicates and reorders messages and devices go offline or
-// get partitioned: the heal phase lets them catch up.
+// get partitioned: the heal phase lets them catch up, in both topologies.
 func TestT20CounterMatchesTraceSum(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		replicas := rapid.IntRange(1, 8).Draw(t, "replicas")
@@ -98,7 +109,12 @@ func TestT20CounterMatchesTraceSum(t *testing.T) {
 			cfg.Partitions = append(cfg.Partitions, sim.Partition{From: from, To: to, Groups: [][]clock.ReplicaID{ids[:cut]}})
 			from = to
 		}
-		res, err := sim.Run(cfg, s.devices, s.oracle, s.trace, 1)
+		nodes := s.devices
+		if rapid.Bool().Draw(t, "star") {
+			cfg.Topology = sim.Star
+			nodes = s.withRelay(t)
+		}
+		res, err := sim.Run(cfg, nodes, s.oracle, s.trace, 1)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -206,7 +222,7 @@ func TestRunRejectsBadInput(t *testing.T) {
 	noFanout := baseCfg
 	noFanout.Fanout = 0
 	if _, err := sim.Run(star, s.devices, s.oracle, s.trace, 1); err == nil {
-		t.Error("star topology accepted")
+		t.Error("star run without a relay accepted")
 	}
 	if _, err := sim.Run(noFanout, s.devices, s.oracle, s.trace, 1); err == nil {
 		t.Error("fanout 0 accepted")

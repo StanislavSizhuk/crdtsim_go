@@ -24,7 +24,7 @@ import (
 // Step 6, an offline receiver, is checked when the message arrives. With
 // HealClean the heal phase skips steps 3 and 5.
 func (s *run) send(now int64, node int, envs []repl.Envelope) error {
-	from := s.devices[node].ID()
+	from := s.nodes[node].ID()
 	loss, dup := s.cfg.Loss, s.cfg.Dup
 	if s.cfg.HealClean && now >= s.heal {
 		loss, dup = 0, 0

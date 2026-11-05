@@ -18,11 +18,15 @@ func healAt(at int64) []workload.Op {
 	return []workload.Op{{ID: 1, At: at, Replica: 1, Kind: workload.OpInc, N: 1}}
 }
 
-// faultRun runs n probes that send to their peers every second until the
-// deadline. neverOracle keeps the run going until heal + cfg.HealMax.
+// faultRun runs n probes, plus a relay probe in a star run, that send to
+// their peers every second until the deadline. neverOracle keeps the run
+// going until heal + cfg.HealMax.
 func faultRun(t *testing.T, cfg sim.Config, n int, heal int64, seed uint64) *ledger {
 	t.Helper()
 	devices, log := newProbes(n, 1<<50)
+	if cfg.Topology == sim.Star {
+		devices = append(devices, newRelayProbe(log))
+	}
 	if _, err := sim.Run(cfg, devices, neverOracle{}, healAt(heal), seed); err != nil {
 		t.Fatal(err)
 	}
@@ -185,12 +189,14 @@ func TestFlapsSkipRounds(t *testing.T) {
 }
 
 // A message created during a partition reaches its receiver only inside the
-// sender's group; unlisted nodes share one implicit group, and the heal
-// phase removes a partition that is still on (tech.md §8.3, §8.5).
+// sender's group; unlisted nodes, the relay included, share one implicit
+// group, and the heal phase removes a partition that is still on
+// (tech.md §8.3, §8.5). The relay of a star run sends to every online
+// device, so it creates messages across groups.
 func TestPartitionGroups(t *testing.T) {
 	const n, heal, end = 6, 100_000, 150_000
 	cfg := probeCfg
-	cfg.Fanout = n - 1
+	cfg.Topology = sim.Star
 	cfg.HealMax = end - heal
 	cfg.Partitions = []sim.Partition{
 		{From: 10_000, To: 40_000, Groups: [][]clock.ReplicaID{{1, 2}, {3}}},
