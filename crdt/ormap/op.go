@@ -41,6 +41,9 @@ type OpMap struct {
 	// keyOf maps the dot of every live write to its key, so a put finds a
 	// dot that already carries a write without a scan.
 	keyOf map[clock.Dot]string
+	// maxTime is the largest time of every write applied, deleted ones
+	// included, so MaxTime does not scan the writes after every op.
+	maxTime uint64
 }
 
 // NewOpMap returns the empty map.
@@ -103,6 +106,7 @@ func (m *OpMap) ApplyOp(body []byte) error {
 	}
 	ws[op.Dot] = e
 	m.keyOf[op.Dot] = op.Key
+	m.maxTime = max(m.maxTime, op.TS.Time)
 	return nil
 }
 
@@ -145,17 +149,12 @@ func (m *OpMap) Keys() []string {
 	return codec.SortedKeys(m.entries)
 }
 
-// MaxTime returns the largest Lamport time of the writes held here. The
-// replica observes it after every applied op, so its clock passes every
-// write it applied, deleted ones too.
+// MaxTime returns the largest Lamport time of every write applied here,
+// deleted ones included, like State.MaxTime. The replica observes it after
+// every applied op, so its clock passes every write it applied. A decoded
+// OpMap knows only the writes it holds.
 func (m *OpMap) MaxTime() uint64 {
-	var t uint64
-	for _, ws := range m.entries {
-		for _, e := range ws {
-			t = max(t, e.ts.Time)
-		}
-	}
-	return t
+	return m.maxTime
 }
 
 // ValueBytes returns the value in the same canonical form as State.

@@ -75,8 +75,8 @@ func (h *history) merge(t fataler, i, j int) {
 			h.apply(t, to, idx, h.ops[idx])
 		}
 	}
-	if to.clock.Tick().Time <= to.st.MaxTime() {
-		t.Fatalf("the op clock of replica %d did not pass every write of the merged state", i)
+	if to.op.MaxTime() != to.st.MaxTime() {
+		t.Fatalf("replica %d: op MaxTime %d, state MaxTime %d", i, to.op.MaxTime(), to.st.MaxTime())
 	}
 }
 

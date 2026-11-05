@@ -241,10 +241,11 @@ func (m *OpMap) UnmarshalBinary(data []byte) error {
 	if err := r.Finish(); err != nil {
 		return fmt.Errorf("ormap: decode op state: %w", err)
 	}
-	m.entries, m.keyOf = entries, map[clock.Dot]string{}
+	m.entries, m.keyOf, m.maxTime = entries, map[clock.Dot]string{}, 0
 	for k, ws := range entries {
-		for d := range ws {
+		for d, e := range ws {
 			m.keyOf[d] = k
+			m.maxTime = max(m.maxTime, e.ts.Time)
 		}
 	}
 	return nil
