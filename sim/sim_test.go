@@ -1,0 +1,209 @@
+package sim_test
+
+import (
+	"bytes"
+	"reflect"
+	"testing"
+
+	"pgregory.net/rapid"
+
+	"github.com/StanislavSizhuk/crdtsim/crdt"
+	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim/crdt/codec"
+	"github.com/StanislavSizhuk/crdtsim/repl"
+	"github.com/StanislavSizhuk/crdtsim/sim"
+	"github.com/StanislavSizhuk/crdtsim/workload"
+)
+
+var baseCfg = sim.Config{
+	Topology:       sim.Gossip,
+	LatencyBase:    50,
+	LatencyJitter:  100,
+	SyncInterval:   10_000,
+	Fanout:         2,
+	SampleInterval: 5_000,
+	HealMax:        600_000,
+}
+
+type setup struct {
+	devices []repl.Replica
+	oracle  repl.Oracle
+	trace   []workload.Op
+}
+
+func gcounterSetup(t interface{ Fatalf(string, ...any) }, replicas, opsPerReplica int, seed uint64) setup {
+	var s setup
+	for id := 1; id <= replicas; id++ {
+		r, err := repl.New(crdt.KindGCounter, repl.ModeState, clock.ReplicaID(id), repl.Config{})
+		if err != nil {
+			t.Fatalf("New: %v", err)
+		}
+		s.devices = append(s.devices, r)
+	}
+	o, err := repl.NewOracle(crdt.KindGCounter, repl.ModeState)
+	if err != nil {
+		t.Fatalf("NewOracle: %v", err)
+	}
+	s.oracle = o
+	s.trace = workload.Generate(workload.Params{
+		Kind: crdt.KindGCounter, Replicas: replicas, OpsPerReplica: opsPerReplica,
+		Duration: 120_000, Mix: map[workload.OpKind]float64{workload.OpInc: 1},
+	}, sim.Stream(seed, "workload"))
+	return s
+}
+
+func decodeCounter(t interface{ Fatalf(string, ...any) }, b []byte) uint64 {
+	r := codec.NewReader(b)
+	v := r.Uvarint()
+	if err := r.Finish(); err != nil {
+		t.Fatalf("counter value %x: %v", b, err)
+	}
+	return v
+}
+
+// T20: the oracle value equals the exact sum of all Inc in the trace, and
+// every replica matches the oracle when the run ends (D13).
+func TestT20CounterMatchesTraceSum(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		s := gcounterSetup(t, rapid.IntRange(1, 8).Draw(t, "replicas"), rapid.IntRange(0, 30).Draw(t, "ops"), rapid.Uint64().Draw(t, "seed"))
+		res, err := sim.Run(baseCfg, s.devices, s.oracle, s.trace, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !res.Converged {
+			t.Fatalf("run did not converge by %d ms", res.EndMs)
+		}
+		var sum uint64
+		for _, op := range s.trace {
+			if op.Kind == workload.OpInc {
+				sum += uint64(op.N)
+			}
+		}
+		if got := decodeCounter(t, s.oracle.ValueBytes()); got != sum {
+			t.Fatalf("oracle value %d, trace sum %d", got, sum)
+		}
+		for _, d := range s.devices {
+			if !bytes.Equal(d.ValueBytes(), s.oracle.ValueBytes()) {
+				t.Fatalf("replica %d value %x, oracle %x", d.ID(), d.ValueBytes(), s.oracle.ValueBytes())
+			}
+		}
+	})
+}
+
+// Determinism at the simulator level (D10, T16): the same inputs and seed
+// give the same result.
+func TestRunDeterministic(t *testing.T) {
+	a := gcounterSetup(t, 6, 20, 7)
+	b := gcounterSetup(t, 6, 20, 7)
+	ra, err := sim.Run(baseCfg, a.devices, a.oracle, a.trace, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rb, err := sim.Run(baseCfg, b.devices, b.oracle, b.trace, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(ra, rb) {
+		t.Fatal("two runs with the same inputs differ")
+	}
+	if len(ra.Series) == 0 || len(ra.Summary) == 0 {
+		t.Fatal("run produced no metrics")
+	}
+}
+
+func summaryValue(t *testing.T, res sim.Result, metric string) float64 {
+	t.Helper()
+	for _, p := range res.Summary {
+		if p.Metric == metric {
+			return p.Value
+		}
+	}
+	t.Fatalf("summary has no %s", metric)
+	return 0
+}
+
+// M2 counts every message: in state mode all of them are StateMsg, and a
+// gossip round sends Fanout of them.
+func TestTrafficIsCounted(t *testing.T) {
+	s := gcounterSetup(t, 4, 10, 1)
+	res, err := sim.Run(baseCfg, s.devices, s.oracle, s.trace, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msgs, bytes := summaryValue(t, res, "traffic_msgs"), summaryValue(t, res, "traffic_bytes")
+	if msgs == 0 || msgs != summaryValue(t, res, "traffic_msgs_state") || bytes != summaryValue(t, res, "traffic_bytes_state") {
+		t.Fatalf("traffic: %v msgs, %v bytes; all should be StateMsg", msgs, bytes)
+	}
+	if got, want := summaryValue(t, res, "traffic_per_op"), bytes/40; got != want {
+		t.Fatalf("traffic_per_op = %v, want %v", got, want)
+	}
+	if int(msgs)%baseCfg.Fanout != 0 {
+		t.Fatalf("%v messages is not a multiple of fanout %d", msgs, baseCfg.Fanout)
+	}
+	last := res.Series[len(res.Series)-1]
+	for _, p := range res.Series {
+		if p.T > res.EndMs || p.T < 0 {
+			t.Fatalf("sample at %d outside [0, %d]", p.T, res.EndMs)
+		}
+	}
+	if last.T != res.EndMs {
+		t.Fatalf("last sample at %d, run ended at %d", last.T, res.EndMs)
+	}
+}
+
+// Without anti-entropy before the deadline the replicas cannot match the
+// oracle, and the run reports it instead of claiming convergence.
+func TestNoConvergenceBeforeDeadline(t *testing.T) {
+	s := gcounterSetup(t, 3, 5, 1)
+	cfg := baseCfg
+	cfg.SyncInterval = 10_000_000
+	cfg.HealMax = 1_000
+	res, err := sim.Run(cfg, s.devices, s.oracle, s.trace, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Converged {
+		t.Fatal("run converged without any exchange")
+	}
+}
+
+func TestRunRejectsBadInput(t *testing.T) {
+	s := gcounterSetup(t, 2, 1, 1)
+	star := baseCfg
+	star.Topology = sim.Star
+	noFanout := baseCfg
+	noFanout.Fanout = 0
+	if _, err := sim.Run(star, s.devices, s.oracle, s.trace, 1); err == nil {
+		t.Error("star topology accepted")
+	}
+	if _, err := sim.Run(noFanout, s.devices, s.oracle, s.trace, 1); err == nil {
+		t.Error("fanout 0 accepted")
+	}
+	if _, err := sim.Run(baseCfg, nil, s.oracle, nil, 1); err == nil {
+		t.Error("run without devices accepted")
+	}
+	bad := append([]workload.Op{}, s.trace...)
+	bad[0].Replica = 99
+	if _, err := sim.Run(baseCfg, s.devices, s.oracle, bad, 1); err == nil {
+		t.Error("op of an unknown replica accepted")
+	}
+	if _, err := sim.Run(baseCfg, []repl.Replica{s.devices[0], s.devices[0]}, s.oracle, nil, 1); err == nil {
+		t.Error("duplicate replica IDs accepted")
+	}
+}
+
+// Streams are reproducible per (seed, name) and differ between names and
+// seeds.
+func TestStreams(t *testing.T) {
+	draw := func(seed uint64, name string) [4]uint64 {
+		r := sim.Stream(seed, name)
+		return [4]uint64{r.Uint64(), r.Uint64(), r.Uint64(), r.Uint64()}
+	}
+	first, again := draw(1, "network"), draw(1, "network")
+	if first != again {
+		t.Error("same seed and name give different streams")
+	}
+	if first == draw(1, "timers") || first == draw(2, "network") {
+		t.Error("different names or seeds give the same stream")
+	}
+}

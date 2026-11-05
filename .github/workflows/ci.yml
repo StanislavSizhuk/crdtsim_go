@@ -50,18 +50,19 @@ jobs:
           grep -q "commit=${VCS_REF} " <<<"${out}"
           grep -q "go=go${go_version} " <<<"${out}"
 
-      # The smoke scenario arrives with T0.3; until then these two steps are skipped.
+      # tech.md §15.5 step 3: the smoke run needs no network and exits with 0.
       - name: Smoke
-        if: hashFiles('experiments/e0-smoke.yaml') != ''
         run: |
           mkdir -p out
           docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD/out:/out" \
             crdtsim:ci run -config experiments/e0-smoke.yaml -seed 1 -out /out
+          test -s out/summary.csv && test -s out/series.csv && test -s out/traffic.png
 
+      # T16: the same config and seed give byte-identical CSV files.
       - name: Determinism (T16)
-        if: hashFiles('experiments/e0-smoke.yaml') != ''
         run: |
           mkdir -p out2
           docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD/out2:/out" \
             crdtsim:ci run -config experiments/e0-smoke.yaml -seed 1 -out /out
           cmp out/summary.csv out2/summary.csv
+          cmp out/series.csv out2/series.csv

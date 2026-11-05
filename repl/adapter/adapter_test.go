@@ -1,0 +1,61 @@
+package adapter_test
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim/crdt/gcounter"
+	"github.com/StanislavSizhuk/crdtsim/repl/adapter"
+	"github.com/StanislavSizhuk/crdtsim/workload"
+)
+
+func ctx(r clock.ReplicaID) *adapter.Ctx {
+	return &adapter.Ctx{Replica: r, Clock: clock.NewLamportClock(r)}
+}
+
+// OpInc increments the entry of the issuing replica by N, returns the delta
+// and ticks the clock once, as every local event does (tech.md §5.1).
+func TestGCounterStateInc(t *testing.T) {
+	c := ctx(2)
+	s := gcounter.New()
+	delta, err := adapter.GCounterState(c, s, workload.Op{Kind: workload.OpInc, N: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Value() != 3 || delta.Value() != 3 {
+		t.Fatalf("value %d, delta %d, want 3 and 3", s.Value(), delta.Value())
+	}
+	other := gcounter.New()
+	other.Inc(2, 3)
+	if !s.Leq(other) || !other.Leq(s) {
+		t.Fatal("increment is not on the entry of the issuing replica")
+	}
+	if ts := c.Clock.Tick(); ts.Time != 2 {
+		t.Fatalf("clock after one op ticks to %d, want 2", ts.Time)
+	}
+}
+
+func TestGCounterStateRejects(t *testing.T) {
+	tests := []struct {
+		name  string
+		op    workload.Op
+		wrong bool
+	}{
+		{"decrement", workload.Op{Kind: workload.OpDec, N: 1}, true},
+		{"set op", workload.Op{Kind: workload.OpSet}, true},
+		{"negative increment", workload.Op{Kind: workload.OpInc, N: -1}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := gcounter.New()
+			_, err := adapter.GCounterState(ctx(1), s, tt.op)
+			if err == nil || errors.Is(err, adapter.ErrWrongKind) != tt.wrong {
+				t.Fatalf("error = %v, want ErrWrongKind: %v", err, tt.wrong)
+			}
+			if s.Value() != 0 {
+				t.Fatalf("rejected op changed the state to %d", s.Value())
+			}
+		})
+	}
+}
