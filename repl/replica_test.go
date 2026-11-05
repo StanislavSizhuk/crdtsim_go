@@ -52,7 +52,7 @@ func sendAll(t *testing.T, from repl.Replica, byID map[clock.ReplicaID]repl.Repl
 	}
 }
 
-func TestNewSupportsGCounterStateOnly(t *testing.T) {
+func TestNewRejectsUnsupported(t *testing.T) {
 	tests := []struct {
 		name string
 		kind crdt.Kind
@@ -124,6 +124,52 @@ func TestStateReplicasConvergeToOracle(t *testing.T) {
 	for id, r := range byID {
 		if got := r.ValueBytes(); !bytes.Equal(got, want) {
 			t.Errorf("replica %d value %x, oracle %x", id, got, want)
+		}
+	}
+}
+
+// PN-Counter replicas that exchange full states converge to the oracle,
+// whose value is the number of increments minus decrements (6.3, 6.5).
+func TestPNCounterReplicasConvergeToOracle(t *testing.T) {
+	oracle, err := repl.NewOracle(crdt.KindPNCounter, repl.ModeState)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[clock.ReplicaID]repl.Replica{}
+	for id := clock.ReplicaID(1); id <= 3; id++ {
+		if byID[id], err = repl.New(crdt.KindPNCounter, repl.ModeState, id, repl.Config{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ops := []struct {
+		replica clock.ReplicaID
+		kind    workload.OpKind
+		count   int
+	}{{1, workload.OpInc, 2}, {2, workload.OpDec, 3}, {3, workload.OpInc, 4}, {1, workload.OpDec, 1}}
+	var opID uint64
+	for _, o := range ops {
+		for range o.count {
+			opID++
+			e, err := byID[o.replica].Local(workload.Op{ID: opID, Replica: o.replica, Kind: o.kind, N: 1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := oracle.Absorb(e); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for id := clock.ReplicaID(1); id <= 3; id++ {
+		sendAll(t, byID[id], byID)
+	}
+	var w codec.Writer
+	w.Varint(2)
+	if got := oracle.ValueBytes(); !bytes.Equal(got, w.Data()) {
+		t.Fatalf("oracle value %x, want varint 2", got)
+	}
+	for id, r := range byID {
+		if got := r.ValueBytes(); !bytes.Equal(got, oracle.ValueBytes()) {
+			t.Errorf("replica %d value %x, oracle %x", id, got, oracle.ValueBytes())
 		}
 	}
 }
