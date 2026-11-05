@@ -125,11 +125,23 @@ func newReplica(kind crdt.Kind, mode Mode, id clock.ReplicaID, cfg Config) (Repl
 }
 
 // opVariant returns the constructor of the op-based variant of kind and
-// its op adapter. The other kinds get theirs with T3.4.
+// its op adapter.
 func opVariant(kind crdt.Kind) (newState func() crdt.OpCRDT, adapt adapter.OpAdapter, ok bool) {
 	switch kind {
 	case crdt.KindGCounter:
 		return func() crdt.OpCRDT { return gcounter.NewOpCounter() }, adapter.GCounterOp, true
+	case crdt.KindPNCounter:
+		return func() crdt.OpCRDT { return pncounter.NewOpCounter() }, adapter.PNCounterOp, true
+	case crdt.KindLWWRegister:
+		return func() crdt.OpCRDT { return lwwreg.NewOpRegister() }, adapter.LWWRegisterOp, true
+	case crdt.KindORSet:
+		return func() crdt.OpCRDT { return orset.NewOpSet() }, adapter.ORSetOp, true
+	case crdt.KindORMap:
+		return func() crdt.OpCRDT { return ormap.NewOpMap() }, adapter.ORMapOp, true
+	case crdt.KindRGA:
+		return func() crdt.OpCRDT { return rga.NewOpList() }, adapter.RGAOp, true
+	case crdt.KindListDoc:
+		return func() crdt.OpCRDT { return listdoc.NewOpDoc() }, adapter.ListDocOp, true
 	}
 	return nil, nil, false
 }
