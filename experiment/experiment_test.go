@@ -355,7 +355,8 @@ func TestRunSeedRows(t *testing.T) {
 		}
 		metricsSeen[r.Metric] = true
 	}
-	for _, m := range []string{"overhead_per_elem", "state_overhead_per_elem", "traffic_bytes", "traffic_msgs", "traffic_per_op", "traffic_bytes_state", "skipped_ops"} {
+	for _, m := range []string{"overhead_per_elem", "state_overhead_per_elem", "traffic_bytes", "traffic_msgs", "traffic_per_op", "traffic_bytes_state", "skipped_ops",
+		"converged", "convergence_ms", "convergence_rounds", "heal_msgs"} {
 		if !metricsSeen[m] {
 			t.Errorf("summary has no %s", m)
 		}
@@ -395,6 +396,17 @@ func TestRunSeedNoConvergence(t *testing.T) {
 	}
 	if len(out.Summary) == 0 {
 		t.Fatal("a failed run returned no rows to write")
+	}
+	// M5 (tech.md §10): a failed run says so and has no convergence time.
+	for _, r := range out.Summary {
+		switch r.Metric {
+		case "converged":
+			if r.Value != 0 {
+				t.Errorf("converged = %v, want 0", r.Value)
+			}
+		case "convergence_ms", "convergence_rounds":
+			t.Errorf("a run without convergence has %s", r.Metric)
+		}
 	}
 }
 
