@@ -16,6 +16,39 @@ type Op struct {
 	Body []byte
 }
 
+// Encode writes op as one element of an OpsMsg (tech.md §6.2): Dot, Deps as
+// a version vector, then Body as length-prefixed bytes. The encoding lives
+// here, next to the struct, so the layer measures its buffer in the same
+// bytes the wire carries.
+func (o Op) Encode(w *codec.Writer) {
+	w.Dot(o.Dot)
+	w.VersionVector(o.Deps)
+	w.Bytes(o.Body)
+}
+
+// DecodeOp reads one op written by Encode. Body is a copy, so the op keeps
+// no reference to the input. An op with counter 0, or whose Deps entry of
+// its origin is not the counter before it, is corrupt: no replica issues
+// such an op.
+func DecodeOp(r *codec.Reader) Op {
+	o := Op{Dot: r.Dot(), Deps: r.VersionVector(), Body: r.Bytes()}
+	switch {
+	case r.Err() != nil:
+	case o.Dot.Counter == 0:
+		r.Fail("op with counter 0")
+	case o.Deps.Get(o.Dot.Replica) != o.Dot.Counter-1:
+		r.Fail("op %v depends on %d ops of its origin, want %d", o.Dot, o.Deps.Get(o.Dot.Replica), o.Dot.Counter-1)
+	}
+	return o
+}
+
+// size is the length of the encoding of op.
+func size(op Op) int {
+	var w codec.Writer
+	op.Encode(&w)
+	return len(w.Data())
+}
+
 // Layer delivers ops exactly once and in causal order (tech.md §6.3): it
 // keeps the version vector of delivered ops, the log of delivered ops in
 // delivery order and the ops that wait for their causal past.
@@ -32,6 +65,10 @@ type Layer struct {
 	// pending[r][n] is the received op (r, n) that is not deliverable yet.
 	pending map[clock.ReplicaID]map[uint64]Op
 	waiting int
+
+	// bytes is the encoded size of the logged and the waiting ops. A
+	// waiting op keeps its size when it is delivered.
+	bytes int
 }
 
 // New returns the layer of replica self with nothing delivered. apply
@@ -51,6 +88,7 @@ func (l *Layer) Local(body []byte) (Op, error) {
 	if err := l.deliver(op); err != nil {
 		return Op{}, err
 	}
+	l.bytes += size(op)
 	return op, l.deliverReady()
 }
 
@@ -80,6 +118,7 @@ func (l *Layer) Receive(op Op) error {
 	}
 	q[d.Counter] = op
 	l.waiting++
+	l.bytes += size(op)
 	return l.deliverReady()
 }
 
@@ -100,6 +139,12 @@ func (l *Layer) Pending() int {
 	return l.waiting
 }
 
+// Bytes returns the encoded size of the delivered and the waiting ops, each
+// as an element of an OpsMsg (tech.md §6.1).
+func (l *Layer) Bytes() int {
+	return l.bytes
+}
+
 // deliverReady delivers waiting ops until none is ready. Origins are
 // visited in ascending ID order, so the delivery order, and with it the
 // log, does not depend on map iteration.
@@ -117,6 +162,8 @@ func (l *Layer) deliverReady() error {
 				delete(q, op.Dot.Counter)
 				l.waiting--
 				if err := l.deliver(op); err != nil {
+					// The op is dropped; a later copy is tried again.
+					l.bytes -= size(op)
 					return err
 				}
 				progress = true

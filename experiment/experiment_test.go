@@ -60,7 +60,7 @@ func TestLoadRejects(t *testing.T) {
 		{"unknown key", "seeds: 1", "seeds: 1\nseedz: 2"},
 		{"unknown kind", "kind: [gcounter]", "kind: [gcounterz]"},
 		{"unsupported kind", "kind: [gcounter]", "kind: [baseline]"},
-		{"unsupported mode", "mode: [state]", "mode: [op]"},
+		{"op mode without an op variant", "kind: [gcounter]\nmode: [state]", "kind: [pncounter]\nmode: [state, op]"},
 		{"duplicate mode", "mode: [state]", "mode: [state, state]"},
 		{"empty kind", "kind: [gcounter]", "kind: []"},
 		{"no seeds", "seeds: 1", "seeds: 0"},
@@ -506,6 +506,101 @@ func TestT16DeterminismDeltaMode(t *testing.T) {
 	}
 	if !bytes.Equal(csvBytes(t, a.Summary), csvBytes(t, b.Summary)) || !bytes.Equal(csvBytes(t, a.Series), csvBytes(t, b.Series)) {
 		t.Error("a delta run of one seed is not reproducible")
+	}
+}
+
+// Op mode runs next to state mode on the same trace; its traffic is ops and
+// digest messages only, and the delta buffer limit stays out of its rows
+// (tech.md §6.2, §10).
+func TestRunSeedOpMode(t *testing.T) {
+	c := loadSmoke(t)
+	c.Mode = []string{"state", "op"}
+	c.Topology = []string{"star", "gossip"}
+	out, err := experiment.RunSeed(c, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	op := map[string]map[string]float64{} // by topology
+	for _, r := range out.Summary {
+		if r.BufferMax != "" {
+			t.Fatalf("%s row buffer_max %q, want empty", r.Mode, r.BufferMax)
+		}
+		if r.Mode != "op" {
+			continue
+		}
+		if op[r.Topo] == nil {
+			op[r.Topo] = map[string]float64{}
+		}
+		op[r.Topo][r.Metric] = r.Value
+	}
+	for topo, m := range op {
+		if m["converged"] != 1 || m["traffic_msgs_ops"] == 0 || m["traffic_msgs_digest"] == 0 {
+			t.Errorf("op mode, %s: %v, want convergence with ops and digest messages", topo, m)
+		}
+		for _, k := range []string{"state", "delta", "ack"} {
+			if _, ok := m["traffic_msgs_"+k]; ok {
+				t.Errorf("op mode, %s, sent %s messages", topo, k)
+			}
+		}
+	}
+	if len(op) != 2 {
+		t.Fatalf("op rows for topologies %v, want star and gossip", op)
+	}
+}
+
+// T16 in op mode with every fault: one seed gives byte-identical CSVs.
+func TestT16DeterminismOpMode(t *testing.T) {
+	c, err := experiment.Load(strings.NewReader(strings.Replace(faultySmoke(t), "mode: [state]", "mode: [op]", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Topology = []string{"star", "gossip"}
+	a, err := experiment.RunSeed(c, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := experiment.RunSeed(c, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(csvBytes(t, a.Summary), csvBytes(t, b.Summary)) || !bytes.Equal(csvBytes(t, a.Series), csvBytes(t, b.Series)) {
+		t.Error("an op run of one seed is not reproducible")
+	}
+}
+
+// E0 for G-Counter in op mode (T3.3; short in go test -short, T18): with
+// loss 0.3 in the heal phase too, dup 0.1, flaps, a long-offline device and
+// a partition, every run in both topologies converges to the oracle. Every
+// increment is 1 and delivery is exactly once, so a device matches the
+// oracle only if it received every op: the T3.3 criterion.
+func TestE0OpModeGCounter(t *testing.T) {
+	seeds := uint64(10)
+	if testing.Short() {
+		seeds = 2
+	}
+	c, err := experiment.Load(strings.NewReader(faultySmoke(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Network.Loss != 0.3 || c.Heal.Clean {
+		t.Fatal("the faulty smoke config no longer loses 30% in the heal phase")
+	}
+	c.Mode = []string{"op"}
+	c.Topology = []string{"star", "gossip"}
+	for seed := uint64(1); seed <= seeds; seed++ {
+		out, err := experiment.RunSeed(c, seed)
+		if err != nil {
+			t.Fatalf("seed %d: %v", seed, err)
+		}
+		converged := 0
+		for _, r := range out.Summary {
+			if r.Metric == "converged" {
+				converged += int(r.Value)
+			}
+		}
+		if converged != 2 {
+			t.Fatalf("seed %d: %d of 2 runs converged", seed, converged)
+		}
 	}
 }
 

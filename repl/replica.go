@@ -89,14 +89,22 @@ func New(kind crdt.Kind, mode Mode, id clock.ReplicaID, cfg Config) (Replica, er
 
 // NewRelay returns the relay of a star topology, the replica with ID 0. In
 // state and delta modes it is a replica without local ops (D12): it joins
-// what devices send and passes it on. It supports the kinds and modes New
-// does.
+// what devices send and passes it on. In op mode it has no CRDT at all: it
+// stores the ops devices send and forwards them. It supports the kinds and
+// modes New does.
 func NewRelay(kind crdt.Kind, mode Mode, cfg Config) (Replica, error) {
 	return newReplica(kind, mode, 0, cfg)
 }
 
 // newReplica builds the replica of a kind and mode; ID 0 makes it the relay.
 func newReplica(kind crdt.Kind, mode Mode, id clock.ReplicaID, cfg Config) (Replica, error) {
+	if mode == ModeOp {
+		newState, adapt, ok := opVariant(kind)
+		if !ok {
+			return nil, fmt.Errorf("repl: kind %d, mode %d: %w", kind, mode, ErrUnsupported)
+		}
+		return newOpReplica(id, newState, adapt), nil
+	}
 	switch kind {
 	case crdt.KindGCounter:
 		return latticeReplica(mode, id, cfg, gcounter.New, adapter.GCounterState)
@@ -114,6 +122,16 @@ func newReplica(kind crdt.Kind, mode Mode, id clock.ReplicaID, cfg Config) (Repl
 		return latticeReplica(mode, id, cfg, listdoc.New, adapter.ListDocState)
 	}
 	return nil, fmt.Errorf("repl: kind %d, mode %d: %w", kind, mode, ErrUnsupported)
+}
+
+// opVariant returns the constructor of the op-based variant of kind and
+// its op adapter. The other kinds get theirs with T3.4.
+func opVariant(kind crdt.Kind) (newState func() crdt.OpCRDT, adapt adapter.OpAdapter, ok bool) {
+	switch kind {
+	case crdt.KindGCounter:
+		return func() crdt.OpCRDT { return gcounter.NewOpCounter() }, adapter.GCounterOp, true
+	}
+	return nil, nil, false
 }
 
 // latticeReplica builds the state or delta replica of lattice T. One
@@ -135,8 +153,14 @@ type Oracle interface {
 }
 
 // NewOracle returns the oracle for replicas of the given kind and mode. In
-// state and delta modes it joins every delta.
+// state and delta modes it joins every delta; in op mode it applies every
+// op body to a fresh op variant.
 func NewOracle(kind crdt.Kind, mode Mode) (Oracle, error) {
+	if mode == ModeOp {
+		if newState, _, ok := opVariant(kind); ok {
+			return &opOracle{state: newState()}, nil
+		}
+	}
 	if mode == ModeState || mode == ModeDelta {
 		switch kind {
 		case crdt.KindGCounter:

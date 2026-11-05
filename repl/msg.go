@@ -3,6 +3,7 @@ package repl
 import (
 	"fmt"
 
+	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
 	"github.com/StanislavSizhuk/crdtsim/crdt/codec"
 	"github.com/StanislavSizhuk/crdtsim/repl/causal"
 	"github.com/StanislavSizhuk/crdtsim/repl/deltasync"
@@ -104,4 +105,58 @@ func decodeDeltaPayload(payload []byte) (kind MsgKind, m deltasync.Msg, err erro
 		return 0, deltasync.Msg{}, fmt.Errorf("repl: decode %s message: %w", kind, err)
 	}
 	return kind, m, nil
+}
+
+// encodeOpsMsg frames a non-empty list of ops: kind byte, then the ops as a
+// collection of op elements, in the given order (tech.md §6.2).
+func encodeOpsMsg(ops []EncodedOp) []byte {
+	var w codec.Writer
+	w.Byte(byte(OpsMsg))
+	w.Count(len(ops))
+	for _, op := range ops {
+		op.Encode(&w)
+	}
+	return w.Data()
+}
+
+func encodeDigestMsg(vv clock.VersionVector) []byte {
+	var w codec.Writer
+	w.Byte(byte(DigestMsg))
+	w.VersionVector(vv)
+	return w.Data()
+}
+
+// minOpSize is the shortest op element: a dot of two one-byte uvarints, an
+// empty version vector and an empty body.
+const minOpSize = 4
+
+// decodeOpPayload decodes an OpsMsg or a DigestMsg, the two messages of the
+// op protocol. For an OpsMsg only ops is set, for a DigestMsg only vv. The
+// ops are copies, so the receiver keeps no reference to the payload. An
+// OpsMsg without ops is corrupt: no replica sends one.
+func decodeOpPayload(payload []byte) (kind MsgKind, ops []EncodedOp, vv clock.VersionVector, err error) {
+	r := codec.NewReader(payload)
+	kind = MsgKind(r.Byte())
+	switch {
+	case r.Err() != nil:
+	case kind == OpsMsg:
+		n := r.Count(minOpSize)
+		if r.Err() == nil && n == 0 {
+			r.Fail("OpsMsg without ops")
+		}
+		ops = make([]EncodedOp, 0, n)
+		for range n {
+			if op := causal.DecodeOp(r); r.Err() == nil {
+				ops = append(ops, op)
+			}
+		}
+	case kind == DigestMsg:
+		vv = r.VersionVector()
+	default:
+		r.Fail("message kind %s, want %s or %s", kind, OpsMsg, DigestMsg)
+	}
+	if err := r.Finish(); err != nil {
+		return 0, nil, nil, fmt.Errorf("repl: decode %s message: %w", kind, err)
+	}
+	return kind, ops, vv, nil
 }

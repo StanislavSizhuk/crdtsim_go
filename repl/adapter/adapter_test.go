@@ -68,6 +68,51 @@ func TestGCounterStateRejects(t *testing.T) {
 	}
 }
 
+// OpInc on the op variant returns the body of an increment by N without
+// applying it, and ticks the clock once (tech.md §5.3, §5.4).
+func TestGCounterOpInc(t *testing.T) {
+	c := ctx(2)
+	s := gcounter.NewOpCounter()
+	body, err := adapter.GCounterOp(c, s, workload.Op{Kind: workload.OpInc, N: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Value() != 0 {
+		t.Fatalf("the adapter applied the op: value %d", s.Value())
+	}
+	if err := s.ApplyOp(body); err != nil || s.Value() != 3 {
+		t.Fatalf("ApplyOp(body) = %v, value %d; want 3", err, s.Value())
+	}
+	if ts := c.Clock.Tick(); ts.Time != 2 {
+		t.Fatalf("clock after one op ticks to %d, want 2", ts.Time)
+	}
+}
+
+func TestGCounterOpRejects(t *testing.T) {
+	tests := []struct {
+		name  string
+		state crdt.OpCRDT
+		op    workload.Op
+		wrong bool
+	}{
+		{"decrement", gcounter.NewOpCounter(), workload.Op{Kind: workload.OpDec, N: 1}, true},
+		{"negative increment", gcounter.NewOpCounter(), workload.Op{Kind: workload.OpInc, N: -1}, false},
+		{"state of another type", nil, workload.Op{Kind: workload.OpInc, N: 1}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := ctx(1)
+			body, err := adapter.GCounterOp(c, tt.state, tt.op)
+			if err == nil || body != nil || errors.Is(err, adapter.ErrWrongKind) != tt.wrong {
+				t.Fatalf("body %x, error = %v; want no body and ErrWrongKind: %v", body, err, tt.wrong)
+			}
+			if ts := c.Clock.Tick(); ts.Time != 1 {
+				t.Fatalf("a rejected op ticked the clock to %d", ts.Time-1)
+			}
+		})
+	}
+}
+
 // OpInc and OpDec change the P and N entries of the issuing replica by N,
 // return the delta and tick the clock once per op (tech.md §5.4).
 func TestPNCounterState(t *testing.T) {
