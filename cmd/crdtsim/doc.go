@@ -18,6 +18,8 @@
 //	         crdtsim report -in results/final -html results/report.html -png results/fig
 //	trace    write the JSONL workload trace of a config for one seed and kind:
 //	         crdtsim trace -config experiments/e0-smoke.yaml -seed 1 -out trace.jsonl
+//	benchcsv convert go test -bench -benchmem output into bench.csv (E6):
+//	         crdtsim benchcsv -in results/e6/bench.txt -out results/e6/bench.csv
 //	version  print the commit and the Go version of this build
 //
 // Exit codes: 0 success, 1 runtime error, 2 config error, 3 no convergence.

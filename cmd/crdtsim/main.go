@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"flag"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"runtime"
 
 	"github.com/StanislavSizhuk/crdtsim/experiment"
+	"github.com/StanislavSizhuk/crdtsim/metrics"
 	"github.com/StanislavSizhuk/crdtsim/workload"
 )
 
@@ -32,6 +34,7 @@ commands:
   verify   run the E0 correctness config with many seeds
   report   write the HTML report and the PNG charts of a results directory
   trace    write the JSONL workload trace of a config for one seed and kind
+  benchcsv convert go test -bench -benchmem output into bench.csv
   version  print the commit and the Go version of this build
 `
 
@@ -60,6 +63,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runReport(args[1:], stdout, stderr)
 	case "trace":
 		return runTrace(args[1:], stdout, stderr)
+	case "benchcsv":
+		return runBenchCSV(args[1:], stdout, stderr)
 	case "version":
 		return runVersion(args[1:], stdout, stderr)
 	case "help", "-h", "-help", "--help":
@@ -265,6 +270,49 @@ func runTrace(args []string, stdout, stderr io.Writer) int {
 		return exitRuntime
 	}
 	fmt.Fprintf(stdout, "crdtsim trace: %s kind %s seed %d: %d ops in %s\n", cfg.Name, *kind, *seed, len(ops), *out)
+	return exitOK
+}
+
+// runBenchCSV converts the output of go test -bench -benchmem into
+// bench.csv (tech.md §10), so E6 is aggregated and reported like the other
+// experiments. A parse or flag error exits with 2, a file error with 1.
+func runBenchCSV(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("benchcsv", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	in := fs.String("in", "", "go test -bench output `file`")
+	out := fs.String("out", "", "output `file` (bench.csv)")
+	exp := fs.String("exp", "e6", "value of the exp column")
+	if err := fs.Parse(args); err != nil {
+		return exitConfig
+	}
+	if *in == "" || *out == "" || *exp == "" || fs.NArg() > 0 {
+		fmt.Fprintln(stderr, "usage: crdtsim benchcsv -in <file> -out <file> [-exp <name>]")
+		return exitConfig
+	}
+	data, err := os.ReadFile(*in)
+	if err != nil {
+		fmt.Fprintf(stderr, "crdtsim benchcsv: %v\n", err)
+		return exitRuntime
+	}
+	rows, err := metrics.ParseBench(bytes.NewReader(data), *exp)
+	if err != nil {
+		fmt.Fprintf(stderr, "crdtsim benchcsv: %s: %v\n", *in, err)
+		return exitConfig
+	}
+	if len(rows) == 0 {
+		fmt.Fprintf(stderr, "crdtsim benchcsv: %s has no benchmark results\n", *in)
+		return exitConfig
+	}
+	var buf bytes.Buffer
+	if err := metrics.WriteCSV(&buf, rows); err != nil {
+		fmt.Fprintf(stderr, "crdtsim benchcsv: %v\n", err)
+		return exitRuntime
+	}
+	if err := os.WriteFile(*out, buf.Bytes(), 0o644); err != nil {
+		fmt.Fprintf(stderr, "crdtsim benchcsv: %v\n", err)
+		return exitRuntime
+	}
+	fmt.Fprintf(stdout, "crdtsim benchcsv: %d rows in %s\n", len(rows), *out)
 	return exitOK
 }
 
