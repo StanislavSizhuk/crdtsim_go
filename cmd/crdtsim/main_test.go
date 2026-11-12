@@ -184,3 +184,140 @@ func TestTraceExitCodes(t *testing.T) {
 		})
 	}
 }
+
+// writeConfig writes the smoke config with the replacements and extra
+// lines into dir and returns its path.
+func writeConfig(t *testing.T, dir, name string, extra string, repl ...string) string {
+	t.Helper()
+	smoke, err := os.ReadFile(smokeConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := strings.NewReplacer(repl...).Replace(string(smoke)) + extra
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// tech.md §12: sweep runs every point with the seeds 1..seeds and writes
+// summary.csv, series.csv and aggregate.csv; the files do not depend on
+// -workers.
+func TestSweepCommand(t *testing.T) {
+	tmp := t.TempDir()
+	cfg := writeConfig(t, tmp, "sweep.yaml", "sweep:\n  replicas: [4, 8]\n", "seeds: 1", "seeds: 2")
+	files := map[string][]byte{}
+	for _, workers := range []string{"1", "3"} {
+		dir := filepath.Join(tmp, "w"+workers)
+		var stdout, stderr bytes.Buffer
+		if code := run([]string{"sweep", "-config", cfg, "-out", dir, "-workers", workers}, &stdout, &stderr); code != exitOK {
+			t.Fatalf("exit code = %d, want %d; stderr: %s", code, exitOK, stderr.String())
+		}
+		for _, name := range []string{"summary.csv", "series.csv", "aggregate.csv"} {
+			data, err := os.ReadFile(filepath.Join(dir, name))
+			if err != nil || len(data) == 0 {
+				t.Fatalf("%s missing or empty: %v", name, err)
+			}
+			if prev, ok := files[name]; ok && !bytes.Equal(prev, data) {
+				t.Errorf("%s differs between -workers 1 and 3", name)
+			}
+			files[name] = data
+		}
+	}
+	// Two points, one combination each, two seeds: four runs.
+	if got := strings.Count(string(files["summary.csv"]), ",converged,"); got != 4 {
+		t.Errorf("summary.csv has %d converged rows, want 4", got)
+	}
+	if !strings.Contains(string(files["aggregate.csv"]), ",converged,2,1,0\n") {
+		t.Errorf("aggregate.csv has no converged row with 2 seeds and mean 1:\n%s", files["aggregate.csv"])
+	}
+}
+
+// tech.md §12: verify runs a config with -seeds replacing its seeds and
+// writes summary.csv and aggregate.csv, whose converged rows are the
+// pass/fail table; no series.
+func TestVerifyCommand(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "e0")
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"verify", "-config", smokeConfig, "-seeds", "3", "-out", dir, "-workers", "2"}, &stdout, &stderr); code != exitOK {
+		t.Fatalf("exit code = %d, want %d; stderr: %s", code, exitOK, stderr.String())
+	}
+	agg, err := os.ReadFile(filepath.Join(dir, "aggregate.csv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(agg), "e0-smoke,gcounter,state,gossip,8,100,0,0,,,,,,,converged,3,1,0\n") {
+		t.Errorf("aggregate.csv has no passing converged row of 3 seeds:\n%s", agg)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "series.csv")); !os.IsNotExist(err) {
+		t.Errorf("verify wrote series.csv: %v", err)
+	}
+}
+
+// Exit codes of sweep and verify (§12): flag and config errors give 2, a
+// run without convergence 3 with its rows written.
+func TestSweepExitCodes(t *testing.T) {
+	tmp := t.TempDir()
+	stuck := writeConfig(t, tmp, "stuck.yaml", "", "interval: 10s", "interval: 1000d")
+	badPoint := writeConfig(t, tmp, "bad.yaml", "sweep:\n  loss: [0, 2]\n")
+	out := filepath.Join(tmp, "out")
+	tests := []struct {
+		name string
+		args []string
+		want int
+	}{
+		{"no output", []string{"sweep", "-config", smokeConfig}, exitConfig},
+		{"no config", []string{"sweep", "-out", out}, exitConfig},
+		{"zero workers", []string{"sweep", "-config", smokeConfig, "-out", out, "-workers", "0"}, exitConfig},
+		{"extra argument", []string{"sweep", "-config", smokeConfig, "-out", out, "x"}, exitConfig},
+		{"seeds is a verify flag", []string{"sweep", "-config", smokeConfig, "-out", out, "-seeds", "2"}, exitConfig},
+		{"bad sweep point", []string{"sweep", "-config", badPoint, "-out", out}, exitConfig},
+		{"negative seeds", []string{"verify", "-config", smokeConfig, "-out", out, "-seeds", "-1"}, exitConfig},
+		{"missing default config", []string{"verify", "-out", out}, exitConfig},
+		{"no convergence", []string{"sweep", "-config", stuck, "-out", filepath.Join(tmp, "stuck")}, exitNoConvergence},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			if got := run(tt.args, &stdout, &stderr); got != tt.want {
+				t.Errorf("exit code = %d, want %d; stderr: %s", got, tt.want, stderr.String())
+			}
+			if stderr.Len() == 0 {
+				t.Error("failure without a message on stderr")
+			}
+		})
+	}
+	for _, name := range []string{"summary.csv", "aggregate.csv"} {
+		if _, err := os.Stat(filepath.Join(tmp, "stuck", name)); err != nil {
+			t.Errorf("%s of a sweep without convergence was not written: %v", name, err)
+		}
+	}
+}
+
+// tech.md §12: trace -kind picks the kind whose trace to write; a kind
+// outside the config is a config error.
+func TestTraceKind(t *testing.T) {
+	tmp := t.TempDir()
+	cfg := writeConfig(t, tmp, "two.yaml", "", "kind: [gcounter]", "kind: [gcounter, pncounter]", "mix: {inc: 1}", "mix: {inc: 1, dec: 1}")
+	decs := map[string]int{}
+	for _, kind := range []string{"gcounter", "pncounter"} {
+		path := filepath.Join(tmp, kind+".jsonl")
+		var stdout, stderr bytes.Buffer
+		if code := run([]string{"trace", "-config", cfg, "-kind", kind, "-out", path}, &stdout, &stderr); code != exitOK {
+			t.Fatalf("%s: exit code = %d; stderr: %s", kind, code, stderr.String())
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		decs[kind] = strings.Count(string(data), `"kind":"dec"`)
+	}
+	if decs["gcounter"] != 0 || decs["pncounter"] == 0 {
+		t.Errorf("dec ops by kind %v, want none for gcounter", decs)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"trace", "-config", cfg, "-kind", "orset", "-out", filepath.Join(tmp, "x")}, &stdout, &stderr); code != exitConfig {
+		t.Errorf("kind outside the config: exit code = %d, want %d", code, exitConfig)
+	}
+}

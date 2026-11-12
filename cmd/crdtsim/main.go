@@ -27,10 +27,15 @@ const (
 const usageText = `usage: crdtsim <command> [flags]
 
 commands:
-  run      run every kind × mode × topology of a config with one seed
-  trace    write the JSONL workload trace of a config for one seed
+  run      run every sweep point × kind × mode × topology of a config with one seed
+  sweep    run every sweep point × kind × mode × topology of a config with every seed
+  verify   run the E0 correctness config with many seeds
+  trace    write the JSONL workload trace of a config for one seed and kind
   version  print the commit and the Go version of this build
 `
+
+// defaultE0 is the config verify runs (tech.md §12).
+const defaultE0 = "experiments/e0.yaml"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -46,6 +51,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "run":
 		return runRun(args[1:], stdout, stderr)
+	case "sweep":
+		return runSweep("sweep", args[1:], stdout, stderr)
+	case "verify":
+		return runSweep("verify", args[1:], stdout, stderr)
 	case "trace":
 		return runTrace(args[1:], stdout, stderr)
 	case "version":
@@ -71,7 +80,7 @@ func runVersion(args []string, stdout, stderr io.Writer) int {
 	return exitOK
 }
 
-// runRun executes one seed of a config and writes summary.csv, series.csv
+// runRun executes every sweep point of a config with one seed and writes summary.csv, series.csv
 // and traffic.png. Rows of runs that did not converge are written too, so the
 // failure can be inspected, and the exit code is 3.
 func runRun(args []string, stdout, stderr io.Writer) int {
@@ -95,6 +104,9 @@ func runRun(args []string, stdout, stderr io.Writer) int {
 	res, runErr := experiment.RunSeed(cfg, *seed)
 	if runErr != nil && !errors.Is(runErr, experiment.ErrNoConvergence) {
 		fmt.Fprintf(stderr, "crdtsim run: %v\n", runErr)
+		if errors.Is(runErr, experiment.ErrConfig) {
+			return exitConfig
+		}
 		return exitRuntime
 	}
 	if err := res.WriteFiles(*out); err != nil {
@@ -108,6 +120,84 @@ func runRun(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stdout, "crdtsim run: %s seed %d: %d summary rows, %d series rows in %s\n",
 		cfg.Name, *seed, len(res.Summary), len(res.Series), *out)
 	return exitOK
+}
+
+// runSweep executes sweep or verify (tech.md §12): every combination of
+// the config with the seeds 1..seeds, written as summary.csv, series.csv
+// and aggregate.csv. verify reads the E0 config by default, can replace its
+// seed count and writes no series. Rows of runs that did not converge are written too, and
+// the exit code is 3.
+func runSweep(cmd string, args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	defConfig, usage := "", "usage: crdtsim sweep -config <file> -out <directory> [-workers <n>]"
+	if cmd == "verify" {
+		defConfig, usage = defaultE0, "usage: crdtsim verify [-config <file>] [-seeds <n>] -out <directory> [-workers <n>]"
+	}
+	cfgPath := fs.String("config", defConfig, "experiment config `file` (YAML)")
+	seeds := 0
+	if cmd == "verify" {
+		fs.IntVar(&seeds, "seeds", 0, "number of seeds, replacing the config's seeds when positive")
+	}
+	out := fs.String("out", "", "output `directory`")
+	workers := fs.Int("workers", 1, "number of runs executed in parallel")
+	if err := fs.Parse(args); err != nil {
+		return exitConfig
+	}
+	if *cfgPath == "" || *out == "" || fs.NArg() > 0 || *workers < 1 || seeds < 0 {
+		fmt.Fprintln(stderr, usage)
+		return exitConfig
+	}
+	cfg, err := experiment.LoadFile(*cfgPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "crdtsim %s: %v\n", cmd, err)
+		return exitConfig
+	}
+	if seeds > 0 {
+		cfg.Seeds = seeds
+	}
+	res, runErr := experiment.Sweep(cfg, experiment.SweepOptions{
+		Workers:  *workers,
+		Progress: progressPrinter(stderr, "crdtsim "+cmd),
+	})
+	if runErr != nil && !errors.Is(runErr, experiment.ErrNoConvergence) {
+		fmt.Fprintf(stderr, "crdtsim %s: %v\n", cmd, runErr)
+		if errors.Is(runErr, experiment.ErrConfig) {
+			return exitConfig
+		}
+		return exitRuntime
+	}
+	write := res.WriteSweepFiles
+	if cmd == "verify" {
+		write = res.WriteVerifyFiles
+	}
+	if err := write(*out); err != nil {
+		fmt.Fprintf(stderr, "crdtsim %s: %v\n", cmd, err)
+		return exitRuntime
+	}
+	if runErr != nil {
+		fmt.Fprintf(stderr, "crdtsim %s: %v\n", cmd, runErr)
+		return exitNoConvergence
+	}
+	series := fmt.Sprintf(", %d series rows", len(res.Series))
+	if cmd == "verify" {
+		series = ""
+	}
+	fmt.Fprintf(stdout, "crdtsim %s: %s, %d seeds: %d summary rows%s in %s\n",
+		cmd, cfg.Name, cfg.Seeds, len(res.Summary), series, *out)
+	return exitOK
+}
+
+// progressPrinter reports every 5% of finished runs on w, so a sweep that
+// takes hours shows that it moves.
+func progressPrinter(w io.Writer, prefix string) func(done, total int) {
+	last := -1
+	return func(done, total int) {
+		if step := done * 20 / total; step != last {
+			last = step
+			fmt.Fprintf(w, "%s: %d/%d runs\n", prefix, done, total)
+		}
+	}
 }
 
 // runTrace writes the JSONL trace of a config for one seed and kind

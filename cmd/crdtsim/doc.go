@@ -7,9 +7,14 @@
 //
 // Commands:
 //
-//	run      run every kind × mode × topology of a config with one seed:
+//	run      run every sweep point × kind × mode × topology of a config with one seed:
 //	         crdtsim run -config experiments/e0-smoke.yaml -seed 1 -out results/smoke
-//	trace    write the JSONL workload trace of a config for one seed:
+//	sweep    run every sweep point × kind × mode × topology with the seeds 1..seeds
+//	         and aggregate them over seeds:
+//	         crdtsim sweep -config experiments/e2.yaml -out results/e2 -workers 4
+//	verify   run the E0 correctness config, experiments/e0.yaml by default:
+//	         crdtsim verify -seeds 200 -out results/e0 -workers 4
+//	trace    write the JSONL workload trace of a config for one seed and kind:
 //	         crdtsim trace -config experiments/e0-smoke.yaml -seed 1 -out trace.jsonl
 //	version  print the commit and the Go version of this build
 //
