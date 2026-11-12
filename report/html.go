@@ -222,7 +222,11 @@ func summary(stats []metrics.Stat, table []string) *summaryTable {
 	for _, r := range rows {
 		var cells []tableCell
 		for _, col := range shown {
-			cells = append(cells, tableCell{Text: name(col.get(r.labels))})
+			if v := col.get(r.labels); v != "" {
+				cells = append(cells, tableCell{Text: display(col.name, v)})
+			} else {
+				cells = append(cells, tableCell{})
+			}
 		}
 		for _, m := range table {
 			s, ok := r.cells[m]
