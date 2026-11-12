@@ -28,6 +28,7 @@ var ErrNoConvergence = errors.New("no convergence")
 type Output struct {
 	Summary []metrics.Row
 	Series  []metrics.Row
+	Seeds   []uint64 // the seeds every combination ran, ascending
 }
 
 // File names in an output directory.
@@ -35,6 +36,7 @@ const (
 	SummaryFile   = "summary.csv"
 	SeriesFile    = "series.csv"
 	AggregateFile = "aggregate.csv"
+	SeedsFile     = "seeds.txt"
 	TrafficPNG    = "traffic.png"
 )
 
@@ -99,7 +101,7 @@ func Sweep(c *Config, opt SweepOptions) (Output, error) {
 	}
 	results := runJobs(jobs, max(opt.Workers, 1), opt.Progress)
 
-	var out Output
+	out := Output{Seeds: slices.Sorted(slices.Values(seeds))}
 	var failed []string
 	for i, j := range jobs {
 		r := results[i]
@@ -110,7 +112,9 @@ func Sweep(c *Config, opt SweepOptions) (Output, error) {
 			out.Summary = append(out.Summary, metrics.Row{Labels: j.labels, Point: p})
 		}
 		for _, p := range r.res.Series {
-			out.Series = append(out.Series, metrics.Row{Labels: j.labels, Point: p, Series: true})
+			if j.p.keepsSeries(p.Metric) {
+				out.Series = append(out.Series, metrics.Row{Labels: j.labels, Point: p, Series: true})
+			}
 		}
 		if !r.res.Converged {
 			failed = append(failed, fmt.Sprintf("%s seed %d at %d ms", j.name(), j.labels.Seed, r.res.EndMs))
@@ -452,7 +456,7 @@ func (o Output) WriteFiles(dir string) error {
 }
 
 // WriteSweepFiles writes the files of crdtsim sweep, summary.csv,
-// series.csv and aggregate.csv, into dir, creating it if needed. The
+// series.csv, aggregate.csv and seeds.txt, into dir, creating it if needed. The
 // aggregates are computed from the summary rows exactly as from
 // summary.csv, whose values read back to the same floats.
 func (o Output) WriteSweepFiles(dir string) error {
@@ -460,16 +464,29 @@ func (o Output) WriteSweepFiles(dir string) error {
 		{SummaryFile, func(w io.Writer) error { return metrics.WriteCSV(w, o.Summary) }},
 		{SeriesFile, func(w io.Writer) error { return metrics.WriteCSV(w, o.Series) }},
 		{AggregateFile, func(w io.Writer) error { return metrics.WriteAggregateCSV(w, Aggregate(o.Summary)) }},
+		{SeedsFile, o.writeSeeds},
 	})
 }
 
-// WriteVerifyFiles writes the files of crdtsim verify, summary.csv and
-// aggregate.csv, into dir: E0 is a pass/fail table and needs no series
-// (tech.md §12).
+// writeSeeds writes the seeds of the runs, one per line: the seed list of
+// frozen results (tech.md §11).
+func (o Output) writeSeeds(w io.Writer) error {
+	for _, s := range o.Seeds {
+		if _, err := fmt.Fprintln(w, s); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// WriteVerifyFiles writes the files of crdtsim verify, summary.csv,
+// aggregate.csv and seeds.txt, into dir: E0 is a pass/fail table and needs
+// no series (tech.md §12).
 func (o Output) WriteVerifyFiles(dir string) error {
 	return writeFiles(dir, []outFile{
 		{SummaryFile, func(w io.Writer) error { return metrics.WriteCSV(w, o.Summary) }},
 		{AggregateFile, func(w io.Writer) error { return metrics.WriteAggregateCSV(w, Aggregate(o.Summary)) }},
+		{SeedsFile, o.writeSeeds},
 	})
 }
 

@@ -1,0 +1,72 @@
+name: e2
+description: >-
+  Traffic vs replica count (E2, M2): bytes sent until convergence by OR-Set,
+  RGA and ListDoc in every mode and both topologies for N = 4…64 replicas
+  with 30 ops each and 5% loss. Hypothesis: state ≈ N × state size per
+  round; delta ≈ the changes; op grows with N because of Deps.
+kind: [orset, rga, listdoc]
+mode: [state, delta, op]
+topology: [star, gossip]
+seeds: 10
+sweep:
+  replicas: [4, 8, 16, 32, 64]
+replicas: 16
+network:
+  latency: {base: 50ms, jitter: 100ms}
+  loss: 0.05
+  dup: 0
+  partitions: []
+sync:
+  interval: 10s
+  fanout: 2
+  delta_buffer_max_bytes: 0
+workload:
+  ops_per_replica: 30
+  duration: 30m
+  mix: {add: 3, remove: 1, insert: 3, delete_at: 1, move: 1, add_record: 3, delete_record: 1, edit_field: 3, move_record: 1}
+  key_space: 1000000
+  value_size: 16
+heal:
+  clean: false
+  max: 2h
+sample_interval: 1m
+series: []
+report:
+  table: [traffic_bytes, traffic_msgs, traffic_per_op]
+  charts:
+    - id: traffic-orset
+      metric: traffic_bytes
+      x: replicas
+      lines: [mode]
+      panels: topo
+      where: {kind: orset}
+      title: Трафік до збіжності, OR-Set
+      x_label: Кількість реплік N
+      y_label: Трафік, МіБ
+      y_scale: 1048576
+      log_x: true
+      log_y: true
+    - id: traffic-rga
+      metric: traffic_bytes
+      x: replicas
+      lines: [mode]
+      panels: topo
+      where: {kind: rga}
+      title: Трафік до збіжності, RGA
+      x_label: Кількість реплік N
+      y_label: Трафік, МіБ
+      y_scale: 1048576
+      log_x: true
+      log_y: true
+    - id: traffic-listdoc
+      metric: traffic_bytes
+      x: replicas
+      lines: [mode]
+      panels: topo
+      where: {kind: listdoc}
+      title: Трафік до збіжності, ListDoc
+      x_label: Кількість реплік N
+      y_label: Трафік, МіБ
+      y_scale: 1048576
+      log_x: true
+      log_y: true

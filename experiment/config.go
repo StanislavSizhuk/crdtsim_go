@@ -43,6 +43,9 @@ type Config struct {
 	Baseline       Baseline            `yaml:"baseline"`
 	Heal           Heal                `yaml:"heal"`
 	SampleInterval Duration            `yaml:"sample_interval"`
+	// Series lists the series metrics written to series.csv; nil means
+	// all of them (tech.md §12.1).
+	Series *[]string `yaml:"series"`
 	// Report is read only by crdtsim report (tech.md §12.2).
 	Report report.Spec `yaml:"report"`
 
@@ -109,11 +112,16 @@ type Sync struct {
 
 // Workload holds the trace parameters of section 7.
 type Workload struct {
-	OpsPerReplica int                `yaml:"ops_per_replica"`
-	Duration      Duration           `yaml:"duration"`
-	Mix           map[string]float64 `yaml:"mix"`
-	KeySpace      int                `yaml:"key_space"`
-	ValueSize     int                `yaml:"value_size"`
+	OpsPerReplica int `yaml:"ops_per_replica"`
+	// OpsPerHour, if positive, replaces OpsPerReplica by a constant rate
+	// over the window (tech.md §12.1).
+	OpsPerHour float64  `yaml:"ops_per_hour"`
+	Duration   Duration `yaml:"duration"`
+	// UntilBack ends the window when the long-offline devices return.
+	UntilBack bool               `yaml:"until_back"`
+	Mix       map[string]float64 `yaml:"mix"`
+	KeySpace  int                `yaml:"key_space"`
+	ValueSize int                `yaml:"value_size"`
 }
 
 // Baseline holds the parameters of the naive LWW baseline (section 9).
@@ -235,6 +243,18 @@ func (c *Config) validate() error {
 	if err := c.Report.Validate(); err != nil {
 		return err
 	}
+	if err := c.checkSeries(); err != nil {
+		return err
+	}
+	w := c.Workload
+	switch {
+	case !(w.OpsPerHour >= 0) || math.IsInf(w.OpsPerHour, 0):
+		return fmt.Errorf("workload.ops_per_hour %v is not a finite non-negative number", w.OpsPerHour)
+	case w.OpsPerHour > 0 && (w.OpsPerReplica != 0 || c.Sweep["ops_per_replica"] != nil):
+		return errors.New("workload.ops_per_hour replaces ops_per_replica, which must be 0 and not swept")
+	case w.UntilBack && w.Duration != 0:
+		return errors.New("workload.until_back sets the window, so workload.duration must be absent")
+	}
 	pts, err := c.points()
 	if err != nil {
 		return err
@@ -323,7 +343,50 @@ func (c *Config) points() ([]*Config, error) {
 		}
 		pts = next
 	}
+	for _, p := range pts {
+		p.resolveWorkload()
+	}
 	return pts, nil
+}
+
+// seriesMetrics are the series of tech.md §10 that the simulator samples.
+var seriesMetrics = []string{"overhead_per_elem", "tombstone_bytes", "tombstone_ratio", "tombstones", "traffic_bytes", "traffic_msgs"}
+
+// checkSeries requires known, distinct series metrics, and every chart over
+// model time to draw a metric that is written.
+func (c *Config) checkSeries() error {
+	if c.Series != nil {
+		for i, m := range *c.Series {
+			if !slices.Contains(seriesMetrics, m) {
+				return fmt.Errorf("series: %q is not a series metric", m)
+			}
+			if slices.Contains((*c.Series)[:i], m) {
+				return fmt.Errorf("series: %q is listed twice", m)
+			}
+		}
+	}
+	for _, ch := range c.Report.Charts {
+		if ch.X == report.TimeX && !c.keepsSeries(ch.Metric) {
+			return fmt.Errorf("report chart %s draws series %s, which series does not write", ch.ID, ch.Metric)
+		}
+	}
+	return nil
+}
+
+// keepsSeries reports whether series.csv gets the series metric m.
+func (c *Config) keepsSeries(m string) bool {
+	return c.Series == nil || slices.Contains(*c.Series, m)
+}
+
+// resolveWorkload sets the window and the op count of a sweep point from
+// until_back and ops_per_hour, after its sweep values are applied.
+func (c *Config) resolveWorkload() {
+	if c.Workload.UntilBack {
+		c.Workload.Duration = c.Offline.LongOfflineStart + c.Offline.LongOfflineDuration
+	}
+	if c.Workload.OpsPerHour > 0 {
+		c.Workload.OpsPerReplica = int(math.Round(c.Workload.OpsPerHour * float64(c.Workload.Duration) / 3_600_000))
+	}
 }
 
 // validatePoint checks one sweep point, or a config without sweep.
@@ -357,6 +420,8 @@ func (c *Config) validatePoint() error {
 		return errors.New("sync.delta_buffer_max_bytes must not be negative")
 	case c.Workload.OpsPerReplica < 0:
 		return errors.New("workload.ops_per_replica must not be negative")
+	case c.Workload.UntilBack && c.Offline.LongOfflineFraction == 0:
+		return errors.New("workload.until_back needs a positive offline.long_offline_fraction")
 	case c.Workload.Duration <= 0:
 		return errors.New("workload.duration must be positive")
 	case c.Workload.KeySpace < 0, c.Workload.ValueSize < 0:

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/StanislavSizhuk/crdtsim/metrics"
@@ -119,12 +120,12 @@ var columns = []column{
 	{"n", "n", true, func(l metrics.Labels) string { return l.N }},
 	{"loss", "втрати", true, func(l metrics.Labels) string { return l.Loss }},
 	{"dup", "дублювання", true, func(l metrics.Labels) string { return l.Dup }},
-	{"offline_ms", "офлайн, мс", true, func(l metrics.Labels) string { return l.OfflineMs }},
+	{"offline_ms", "офлайн", true, func(l metrics.Labels) string { return l.OfflineMs }},
 	{"delete_ratio", "частка видалень", true, func(l metrics.Labels) string { return l.DeleteRatio }},
 	{"move_ratio", "частка переміщень", true, func(l metrics.Labels) string { return l.MoveRatio }},
-	{"skew_ms", "зсув годинника, мс", true, func(l metrics.Labels) string { return l.SkewMs }},
+	{"skew_ms", "зсув годинника", true, func(l metrics.Labels) string { return l.SkewMs }},
 	{"granularity", "гранулярність", false, func(l metrics.Labels) string { return l.Granularity }},
-	{"buffer_max", "буфер, Б", true, func(l metrics.Labels) string { return l.BufferMax }},
+	{"buffer_max", "буфер", true, func(l metrics.Labels) string { return l.BufferMax }},
 }
 
 func columnIndex(name string) int {
@@ -165,12 +166,45 @@ func describe(l metrics.Labels, cols []string) string {
 		switch {
 		case v == "":
 		case columns[columnIndex(col)].numeric:
-			parts = append(parts, columns[columnIndex(col)].uk+": "+v)
-		case valueNames[v] != "":
-			parts = append(parts, valueNames[v])
+			parts = append(parts, columns[columnIndex(col)].uk+": "+display(col, v))
 		default:
-			parts = append(parts, v)
+			parts = append(parts, display(col, v))
 		}
 	}
 	return strings.Join(parts, ", ")
+}
+
+// display shows a column value as people read it (tech.md §12.2): the name
+// of a text value, durations of the ms columns in their largest whole unit,
+// the delta buffer in bytes with 0 as no limit.
+func display(col, v string) string {
+	if n, ok := valueNames[v]; ok && !columns[columnIndex(col)].numeric {
+		return n
+	}
+	x, err := strconv.ParseInt(v, 10, 64)
+	if err != nil {
+		return v
+	}
+	units := map[string][]struct {
+		size int64
+		name string
+	}{
+		"offline_ms": {{3_600_000, "год"}, {60_000, "хв"}, {1_000, "с"}, {1, "мс"}},
+		"skew_ms":    {{3_600_000, "год"}, {60_000, "хв"}, {1_000, "с"}, {1, "мс"}},
+		"buffer_max": {{1 << 20, "МіБ"}, {1 << 10, "КіБ"}, {1, "Б"}},
+	}[col]
+	switch {
+	case units == nil:
+		return v
+	case x == 0 && col == "buffer_max":
+		return "без обмеження"
+	case x == 0:
+		return "0"
+	}
+	for _, u := range units {
+		if x%u.size == 0 {
+			return strconv.FormatInt(x/u.size, 10) + " " + u.name
+		}
+	}
+	return v
 }

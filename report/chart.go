@@ -294,12 +294,16 @@ func (c Chart) draw(dc draw.Canvas, d chartData) error {
 	area.Max.Y -= titleHeight
 
 	if len(d.lines) > 1 {
-		legend := c.legend(d)
-		width := legendWidth(legend, d.lines)
-		lc := area
-		lc.Min.X = area.Max.X - width
-		legend.Draw(lc)
-		area.Max.X -= width
+		all := c.legend(d, nil)
+		width := legendWidth(all, d.lines)
+		if width <= maxSideLegend {
+			lc := area
+			lc.Min.X = area.Max.X - width
+			all.Draw(lc)
+			area.Max.X -= width
+		} else {
+			area.Min.Y += c.bottomLegend(area, d, width)
+		}
 	}
 
 	rows, cols := (len(d.panels)+panelsPerRow-1)/panelsPerRow, min(len(d.panels), panelsPerRow)
@@ -371,6 +375,36 @@ func (plainTicks) Ticks(lo, hi float64) []plot.Tick {
 	return ticks
 }
 
+// logTicks mark 1, 2 and 5 times the powers of ten, labelled in plain
+// numbers ("20", "0.5", "1e+06" only from a million on), with minor ticks
+// at the other multiples. Over more than three decades only the powers of
+// ten get labels, so the labels never collide.
+type logTicks struct{}
+
+func (logTicks) Ticks(lo, hi float64) []plot.Tick {
+	if lo <= 0 || hi < lo {
+		return nil
+	}
+	first, last := math.Floor(math.Log10(lo)), math.Ceil(math.Log10(hi))
+	dense := last-first <= 3
+	var ticks []plot.Tick
+	for e := first; e <= last; e++ {
+		p := math.Pow(10, e)
+		for m := 1; m <= 9; m++ {
+			v := float64(m) * p
+			if v < lo*(1-1e-9) || v > hi*(1+1e-9) {
+				continue
+			}
+			t := plot.Tick{Value: v}
+			if m == 1 || dense && (m == 2 || m == 5) {
+				t.Label = strconv.FormatFloat(v, 'g', -1, 64)
+			}
+			ticks = append(ticks, t)
+		}
+	}
+	return ticks
+}
+
 // panel builds the plot of one panel.
 func (c Chart) panel(d chartData, i int, name string) (*plot.Plot, error) {
 	p := plot.New()
@@ -386,10 +420,10 @@ func (c Chart) panel(d chartData, i int, name string) (*plot.Plot, error) {
 	}
 	p.X.Tick.Marker, p.Y.Tick.Marker = plainTicks{}, plainTicks{}
 	if c.LogX {
-		p.X.Scale, p.X.Tick.Marker = plot.LogScale{}, plot.LogTicks{}
+		p.X.Scale, p.X.Tick.Marker = plot.LogScale{}, logTicks{}
 	}
 	if c.LogY {
-		p.Y.Scale, p.Y.Tick.Marker = plot.LogScale{}, plot.LogTicks{}
+		p.Y.Scale, p.Y.Tick.Marker = plot.LogScale{}, logTicks{}
 	}
 	grid := plotter.NewGrid()
 	grid.Vertical.Color, grid.Horizontal.Color = gridColor, gridColor
@@ -499,15 +533,41 @@ func (c Chart) band(pts []point) plotter.XYs {
 	return poly
 }
 
-// legend lists every line of the chart with its color and its marker or
-// dash pattern, so it is the key of all panels.
-func (c Chart) legend(d chartData) plot.Legend {
+// maxSideLegend is the widest legend kept as a column on the right; a
+// wider one goes below the panels, so it does not squeeze them.
+const maxSideLegend = 4 * vg.Centimeter
+
+// bottomLegend draws the legend in a grid of equal cells at the bottom of
+// area and returns the height it takes.
+func (c Chart) bottomLegend(area draw.Canvas, d chartData, cell vg.Length) vg.Length {
+	cols := max(1, int((area.Max.X-area.Min.X)/cell))
+	rows := (len(d.lines) + cols - 1) / cols
+	probe := c.legend(d, nil)
+	rowH := probe.TextStyle.Height("Ag") + 2*vg.Millimeter
+	for l := range d.lines {
+		lc := area
+		lc.Min.X = area.Min.X + vg.Length(l%cols)*cell
+		lc.Max.X = lc.Min.X + cell
+		lc.Max.Y = area.Min.Y + vg.Length(rows-l/cols)*rowH
+		lc.Min.Y = lc.Max.Y - rowH
+		one := c.legend(d, []int{l})
+		one.Draw(lc)
+	}
+	return vg.Length(rows)*rowH + 2*vg.Millimeter
+}
+
+// legend lists the given lines of the chart, all for nil, with their color
+// and marker or dash pattern, so it is the key of all panels.
+func (c Chart) legend(d chartData, only []int) plot.Legend {
 	legend := plot.NewLegend()
 	legend.Top, legend.Left = true, true
 	legend.TextStyle.Color = inkColor
 	legend.TextStyle.Font.Size = vg.Points(9)
 	legend.Padding = vg.Millimeter
 	for l, name := range d.lines {
+		if only != nil && !slices.Contains(only, l) {
+			continue
+		}
 		thumb := draw.LineStyle{Color: palette[l], Width: vg.Points(1.5)}
 		if c.X == TimeX {
 			thumb.Dashes = plotutil.Dashes(l)

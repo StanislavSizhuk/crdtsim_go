@@ -13,6 +13,8 @@ VCS_REF := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 RESULTS ?= results
 # Run by exp-all. E0 is verify, E6 is bench.
 EXPERIMENTS := e1 e2 e3 e4 e5 e7 e8
+# Runs of every E6 benchmark; bench.csv numbers them like seeds (tech.md §10).
+BENCH_COUNT := 10
 # tech.md §15.6: the crdtsim image is at most 20 MiB.
 IMAGE_MAX_BYTES := 20971520
 
@@ -92,7 +94,7 @@ exp-final: host-env
 	@test -z "$$(git status --porcelain)" || { echo "exp-final refuses to run on a dirty git tree" >&2; exit 1; }
 	$(MAKE) --no-print-directory image
 	$(MAKE) --no-print-directory verify exp-all bench RESULTS=results/final
-	for e in $(EXPERIMENTS) e6; do cp experiments/$$e.yaml results/final/$$e/; done
+	for e in e0 $(EXPERIMENTS) e6; do cp experiments/$$e.yaml results/final/$$e/; done
 	$(MAKE) --no-print-directory -s meta > results/final/meta.json
 
 # Environment of a frozen run as JSON; Linux sources first, macOS fallbacks second.
@@ -129,6 +131,7 @@ in-test: in-env
 # experiments, benchstat's text summary for reading.
 in-bench: in-env
 	mkdir -p $(RESULTS)/e6
-	go test -run='^$$' -bench=. -benchmem -count=10 -cpu=1 ./crdt/... ./baseline/... | tee $(RESULTS)/e6/bench.txt
+	go test -run='^$$' -bench=. -benchmem -count=$(BENCH_COUNT) -cpu=1 ./crdt/... ./baseline/... | tee $(RESULTS)/e6/bench.txt
 	go run ./cmd/crdtsim benchcsv -in $(RESULTS)/e6/bench.txt -out $(RESULTS)/e6/bench.csv
 	benchstat $(RESULTS)/e6/bench.txt > $(RESULTS)/e6/benchstat.txt
+	seq 1 $(BENCH_COUNT) > $(RESULTS)/e6/seeds.txt
