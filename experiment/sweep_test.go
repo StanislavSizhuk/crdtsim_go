@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -264,9 +265,10 @@ func TestAggregateRecomputedFromCSV(t *testing.T) {
 	tq := map[int]float64{1: math.Tan(0.475 * math.Pi), 2: math.Sqrt(2 * 0.95 * 0.95 / (1 - 0.95*0.95))}
 	values := map[string][]float64{}
 	recs := readCSVFile(t, filepath.Join(dir, experiment.SummaryFile))
+	seed, metric, value := slices.Index(recs[0], "seed"), slices.Index(recs[0], "metric"), slices.Index(recs[0], "value")
 	for _, r := range recs[1:] {
-		key := strings.Join(append(r[:14:14], r[16]), ",") // labels without seed, metric
-		v, err := strconv.ParseFloat(r[17], 64)
+		key := strings.Join(append(r[:seed:seed], r[metric]), ",") // labels without seed, metric
+		v, err := strconv.ParseFloat(r[value], 64)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -280,8 +282,10 @@ func TestAggregateRecomputedFromCSV(t *testing.T) {
 		t.Fatalf("aggregate.csv has %d rows, summary.csv %d label sets", len(agg)-1, len(values))
 	}
 	eq := func(a, b float64) bool { return math.Abs(a-b) <= 1e-12*math.Max(1, math.Abs(b)) }
+	seedsCol := slices.Index(agg[0], "seeds")
 	for _, r := range agg[1:] {
-		key := strings.Join(r[:15], ",")
+		key := strings.Join(r[:seedsCol], ",")
+		r := r[seedsCol:] // seeds, mean, ci95
 		vals := values[key]
 		k := len(vals)
 		var sum float64
@@ -289,14 +293,14 @@ func TestAggregateRecomputedFromCSV(t *testing.T) {
 			sum += v
 		}
 		mean := sum / float64(k)
-		seeds, _ := strconv.Atoi(r[15])
-		gotMean, _ := strconv.ParseFloat(r[16], 64)
+		seeds, _ := strconv.Atoi(r[0])
+		gotMean, _ := strconv.ParseFloat(r[1], 64)
 		if seeds != k || !eq(gotMean, mean) {
 			t.Fatalf("%s: seeds %d, mean %v; recomputed %d, %v", key, seeds, gotMean, k, mean)
 		}
 		if k == 1 {
-			if r[17] != "" {
-				t.Fatalf("%s: ci95 %q for one seed", key, r[17])
+			if r[2] != "" {
+				t.Fatalf("%s: ci95 %q for one seed", key, r[2])
 			}
 			continue
 		}
@@ -305,9 +309,9 @@ func TestAggregateRecomputedFromCSV(t *testing.T) {
 			sq += (v - mean) * (v - mean)
 		}
 		ci := tq[k-1] * math.Sqrt(sq/float64(k-1)) / math.Sqrt(float64(k))
-		gotCI, err := strconv.ParseFloat(r[17], 64)
+		gotCI, err := strconv.ParseFloat(r[2], 64)
 		if err != nil || !eq(gotCI, ci) {
-			t.Fatalf("%s: ci95 %q, recomputed %v", key, r[17], ci)
+			t.Fatalf("%s: ci95 %q, recomputed %v", key, r[2], ci)
 		}
 	}
 

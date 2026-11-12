@@ -92,8 +92,8 @@ func TestWriteCSVFormat(t *testing.T) {
 		{Labels: l, Point: metrics.Point{Metric: "traffic_bytes", Value: 0.5, T: 60000}, Series: true},
 	})
 	want := metrics.Header + "\n" +
-		"e0,gcounter,state,gossip,8,100,0,0,,,,,,,1,,traffic_bytes,12345678\n" +
-		"e0,gcounter,state,gossip,8,100,0,0,,,,,,,1,60000,traffic_bytes,0.5\n"
+		"e0,gcounter,state,gossip,,8,100,0,0,,,,,,,1,,traffic_bytes,12345678\n" +
+		"e0,gcounter,state,gossip,,8,100,0,0,,,,,,,1,60000,traffic_bytes,0.5\n"
 	if string(out) != want {
 		t.Fatalf("csv =\n%s\nwant\n%s", out, want)
 	}
@@ -101,7 +101,7 @@ func TestWriteCSVFormat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(recs[0], ","); got != "exp,kind,mode,topo,replicas,n,loss,dup,offline_ms,delete_ratio,move_ratio,skew_ms,granularity,buffer_max,seed,t_ms,metric,value" {
+	if got := strings.Join(recs[0], ","); got != "exp,kind,mode,topo,bench,replicas,n,loss,dup,offline_ms,delete_ratio,move_ratio,skew_ms,granularity,buffer_max,seed,t_ms,metric,value" {
 		t.Fatalf("header = %q", got)
 	}
 }
@@ -162,6 +162,7 @@ func rowGen() *rapid.Generator[metrics.Row] {
 				Kind:        label("kind", "orset", "listdoc", "baseline").Draw(t, "kind"),
 				Mode:        label("mode", "state", "delta", "op").Draw(t, "mode"),
 				Topo:        label("topo", "star", "gossip").Draw(t, "topo"),
+				Bench:       label("bench", "join_full", "apply_op").Draw(t, "bench"),
 				Replicas:    label("replicas", "4", "16").Draw(t, "replicas"),
 				N:           label("n", "100", "1000").Draw(t, "n"),
 				Loss:        label("loss", "0", "0.05", "0.5").Draw(t, "loss"),
@@ -207,11 +208,11 @@ func TestReadCSVRoundTrip(t *testing.T) {
 // ReadCSV accepts only what WriteCSV writes, so the report never computes a
 // number from a damaged or foreign file.
 func TestReadCSVRejects(t *testing.T) {
-	const row = "e0,gcounter,state,gossip,8,100,0,0,,,,,,,1,,traffic_bytes,42"
+	const row = "e0,gcounter,state,gossip,,8,100,0,0,,,,,,,1,,traffic_bytes,42"
 	tests := []struct{ name, in string }{
 		{"empty input", ""},
 		{"old header", "exp,kind,mode,topo,replicas,loss,dup,offline_ms,delete_ratio,skew_ms,buffer_max,seed,t_ms,metric,value\n"},
-		{"missing column", metrics.Header + "\ne0,gcounter,state,gossip,8,100,0,0,,,,,,1,,traffic_bytes,42\n"},
+		{"missing column", metrics.Header + "\ne0,gcounter,state,gossip,8,100,0,0,,,,,,,1,,traffic_bytes,42\n"},
 		{"extra column", metrics.Header + "\n" + row + ",1\n"},
 		{"bad seed", metrics.Header + "\n" + strings.Replace(row, ",1,,", ",x,,", 1) + "\n"},
 		{"seed with a leading zero", metrics.Header + "\n" + strings.Replace(row, ",1,,", ",01,,", 1) + "\n"},
@@ -251,13 +252,13 @@ func TestWriteAggregateCSV(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := metrics.AggregateHeader + "\n" +
-		"e2,orset,delta,star,4,300,0.05,0,,,,,,0,traffic_bytes,2,10,0\n" +
-		"e2,orset,delta,star,16,300,0.05,0,,,,,,0,converged,1,1,\n" +
-		"e2,orset,delta,star,16,300,0.05,0,,,,,,0,traffic_bytes,10,1234.5,12.25\n"
+		"e2,orset,delta,star,,4,300,0.05,0,,,,,,0,traffic_bytes,2,10,0\n" +
+		"e2,orset,delta,star,,16,300,0.05,0,,,,,,0,converged,1,1,\n" +
+		"e2,orset,delta,star,,16,300,0.05,0,,,,,,0,traffic_bytes,10,1234.5,12.25\n"
 	if buf.String() != want {
 		t.Fatalf("aggregate csv =\n%s\nwant\n%s", buf.String(), want)
 	}
-	if metrics.AggregateHeader != "exp,kind,mode,topo,replicas,n,loss,dup,offline_ms,delete_ratio,move_ratio,skew_ms,granularity,buffer_max,metric,seeds,mean,ci95" {
+	if metrics.AggregateHeader != "exp,kind,mode,topo,bench,replicas,n,loss,dup,offline_ms,delete_ratio,move_ratio,skew_ms,granularity,buffer_max,metric,seeds,mean,ci95" {
 		t.Fatalf("aggregate header = %q", metrics.AggregateHeader)
 	}
 	if err := metrics.WriteAggregateCSV(&buf, []metrics.Stat{{Labels: l, Metric: "traffic_bytes", Series: true, T: 60_000, Seeds: 3}}); err == nil {

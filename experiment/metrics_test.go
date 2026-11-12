@@ -4,6 +4,7 @@ import (
 	"encoding/csv"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -45,9 +46,9 @@ func TestCSVColumns(t *testing.T) {
 	if err := out.WriteFiles(dir); err != nil {
 		t.Fatal(err)
 	}
-	const tms, metric = 15, 16 // indices of t_ms and metric in the header
 	header := strings.Split(metrics.Header, ",")
-	if header[tms] != "t_ms" || header[metric] != "metric" || len(header) != 18 {
+	tms, metric := slices.Index(header, "t_ms"), slices.Index(header, "metric")
+	if tms < 0 || metric != tms+1 || len(header) != metric+2 {
 		t.Fatalf("header %q", metrics.Header)
 	}
 	metricsOf := map[string]map[string]bool{}
