@@ -30,6 +30,7 @@ commands:
   run      run every sweep point × kind × mode × topology of a config with one seed
   sweep    run every sweep point × kind × mode × topology of a config with every seed
   verify   run the E0 correctness config with many seeds
+  report   write the HTML report and the PNG charts of a results directory
   trace    write the JSONL workload trace of a config for one seed and kind
   version  print the commit and the Go version of this build
 `
@@ -55,6 +56,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runSweep("sweep", args[1:], stdout, stderr)
 	case "verify":
 		return runSweep("verify", args[1:], stdout, stderr)
+	case "report":
+		return runReport(args[1:], stdout, stderr)
 	case "trace":
 		return runTrace(args[1:], stdout, stderr)
 	case "version":
@@ -185,6 +188,33 @@ func runSweep(cmd string, args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "crdtsim %s: %s, %d seeds: %d summary rows%s in %s\n",
 		cmd, cfg.Name, cfg.Seeds, len(res.Summary), series, *out)
+	return exitOK
+}
+
+// runReport writes the HTML report of a results directory and its charts
+// as PNG files (tech.md §12.2). An invalid config in the directory is a
+// config error, anything else a runtime error.
+func runReport(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("report", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	in := fs.String("in", "", "results `directory`, one subdirectory per experiment")
+	html := fs.String("html", "", "output HTML `file`")
+	png := fs.String("png", "", "output `directory` of the PNG charts (optional)")
+	if err := fs.Parse(args); err != nil {
+		return exitConfig
+	}
+	if *in == "" || *html == "" || fs.NArg() > 0 {
+		fmt.Fprintln(stderr, "usage: crdtsim report -in <directory> -html <file> [-png <directory>]")
+		return exitConfig
+	}
+	if err := experiment.Report(*in, *html, *png); err != nil {
+		fmt.Fprintf(stderr, "crdtsim report: %v\n", err)
+		if errors.Is(err, experiment.ErrConfig) {
+			return exitConfig
+		}
+		return exitRuntime
+	}
+	fmt.Fprintf(stdout, "crdtsim report: %s\n", *html)
 	return exitOK
 }
 

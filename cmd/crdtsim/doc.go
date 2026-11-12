@@ -14,6 +14,8 @@
 //	         crdtsim sweep -config experiments/e2.yaml -out results/e2 -workers 4
 //	verify   run the E0 correctness config, experiments/e0.yaml by default:
 //	         crdtsim verify -seeds 200 -out results/e0 -workers 4
+//	report   write the HTML report and the 300 dpi PNG charts of a results directory:
+//	         crdtsim report -in results/final -html results/report.html -png results/fig
 //	trace    write the JSONL workload trace of a config for one seed and kind:
 //	         crdtsim trace -config experiments/e0-smoke.yaml -seed 1 -out trace.jsonl
 //	version  print the commit and the Go version of this build
