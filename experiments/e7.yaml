@@ -1,0 +1,55 @@
+name: e7
+description: >-
+  Naive LWW vs CRDT (E7, M7): share of the ListDoc edits that survive in the
+  CRDT but are lost by the naive LWW baseline on skewed physical clocks
+  (whole document or per record), for a clock skew of up to 0–60 s and two
+  of 8 devices offline for 1 h or 24 h on the same trace. Hypothesis: losses
+  grow with offline time and skew; 0 for the CRDT by definition.
+kind: [baseline]
+mode: [state]
+topology: [star]
+seeds: 10
+sweep:
+  max_skew: [0s, 100ms, 1s, 10s, 60s]
+  long_offline_duration: [1h, 24h]
+  granularity: [document, record]
+replicas: 8
+network:
+  latency: {base: 50ms, jitter: 100ms}
+  loss: 0.05
+  dup: 0
+  partitions: []
+offline:
+  long_offline_fraction: 0.25
+  long_offline_start: 10m
+  long_offline_duration: 1h
+sync:
+  interval: 1m
+  fanout: 2
+  delta_buffer_max_bytes: 0
+workload:
+  ops_per_hour: 6
+  until_back: true
+  mix: {add_record: 3, delete_record: 1, edit_field: 4, move_record: 1}
+  key_space: 1
+  value_size: 16
+baseline:
+  granularity: record
+  max_skew: 0s
+heal:
+  clean: false
+  max: 6h
+sample_interval: 1m
+series: []
+report:
+  table: [lost_update_rate]
+  charts:
+    - id: lost-updates
+      metric: lost_update_rate
+      x: skew_ms
+      lines: [granularity]
+      panels: offline_ms
+      title: Втрачені зміни наївного LWW відносно CRDT
+      x_label: Максимальний зсув годинника, с
+      y_label: Частка втрачених змін
+      x_scale: 1000
