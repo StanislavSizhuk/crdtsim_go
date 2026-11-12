@@ -13,7 +13,7 @@ import (
 
 // AggregateHeader is the column list of aggregate.csv (tech.md §10): the
 // label columns without seed, then the metric and its statistics over seeds.
-const AggregateHeader = "exp,kind,mode,topo,replicas,n,loss,dup,offline_ms,delete_ratio,move_ratio,skew_ms,granularity,buffer_max,metric,seeds,mean,ci95"
+const AggregateHeader = "exp,kind,mode,topo,bench,replicas,n,loss,dup,offline_ms,delete_ratio,move_ratio,skew_ms,granularity,buffer_max,metric,seeds,mean,ci95"
 
 // Stat is one metric of one label set aggregated over the seeds that
 // recorded it.

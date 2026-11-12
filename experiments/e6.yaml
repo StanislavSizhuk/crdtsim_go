@@ -1,0 +1,60 @@
+name: e6
+description: >-
+  Performance (E6, M6): time, bytes and allocations per operation of
+  Join(full, full), Join(state, delta), ApplyOp, MarshalBinary and
+  UnmarshalBinary of every kind at n = 10², 10³, 10⁴, 10⁵. make bench runs
+  go test -bench with 10 runs on one pinned CPU of the crdtsim-dev container;
+  on Docker Desktop the times include the virtual machine (tech.md §15.6).
+report:
+  table: [ns_op, b_op, allocs_op]
+  charts:
+    - id: join-full
+      metric: ns_op
+      x: n
+      lines: [kind]
+      where: {bench: join_full, granularity: ""}
+      title: Join(повний, повний)
+      x_label: Розмір стану n, елементів
+      y_label: Час, нс/операцію
+      log_x: true
+      log_y: true
+    - id: join-delta
+      metric: ns_op
+      x: n
+      lines: [kind]
+      where: {bench: join_delta, granularity: ""}
+      title: Join(стан, дельта)
+      x_label: Розмір стану n, елементів
+      y_label: Час, нс/операцію
+      log_x: true
+      log_y: true
+    - id: apply-op
+      metric: ns_op
+      x: n
+      lines: [kind]
+      where: {bench: apply_op}
+      title: ApplyOp операційних варіантів
+      x_label: Розмір стану n, елементів
+      y_label: Час, нс/операцію
+      log_x: true
+      log_y: true
+    - id: marshal
+      metric: ns_op
+      x: n
+      lines: [kind]
+      where: {bench: marshal_binary, granularity: ""}
+      title: MarshalBinary
+      x_label: Розмір стану n, елементів
+      y_label: Час, нс/операцію
+      log_x: true
+      log_y: true
+    - id: unmarshal
+      metric: ns_op
+      x: n
+      lines: [kind]
+      where: {bench: unmarshal_binary, granularity: ""}
+      title: UnmarshalBinary
+      x_label: Розмір стану n, елементів
+      y_label: Час, нс/операцію
+      log_x: true
+      log_y: true

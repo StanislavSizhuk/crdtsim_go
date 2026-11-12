@@ -40,17 +40,21 @@ func Report(in, htmlPath, pngDir string) error {
 			continue
 		}
 		dir := filepath.Join(in, e.Name())
-		if _, err := os.Stat(filepath.Join(dir, SummaryFile)); errors.Is(err, fs.ErrNotExist) {
+		data, err := dataFile(dir)
+		if err != nil {
+			return err
+		}
+		if data == "" {
 			continue
 		}
-		s, err := readSection(dir)
+		s, err := readSection(dir, data)
 		if err != nil {
 			return err
 		}
 		sections = append(sections, s)
 	}
 	if len(sections) == 0 {
-		return fmt.Errorf("experiment: report: no directory with %s in %s", SummaryFile, in)
+		return fmt.Errorf("experiment: report: no directory with %s or %s in %s", SummaryFile, BenchFile, in)
 	}
 	if pngDir != "" {
 		if err := os.MkdirAll(pngDir, 0o755); err != nil {
@@ -95,9 +99,31 @@ func readMeta(path string) (*report.Meta, error) {
 	return &m, nil
 }
 
+// dataFile returns the rows file of an experiment directory: summary.csv
+// of a run, or bench.csv of the benchmarks; "" if it has neither.
+func dataFile(dir string) (string, error) {
+	var found []string
+	for _, name := range []string{SummaryFile, BenchFile} {
+		_, err := os.Stat(filepath.Join(dir, name))
+		switch {
+		case err == nil:
+			found = append(found, name)
+		case !errors.Is(err, fs.ErrNotExist):
+			return "", fmt.Errorf("experiment: report: %w", err)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return "", nil
+	case 1:
+		return found[0], nil
+	}
+	return "", fmt.Errorf("experiment: report: %s has both %s and %s", dir, SummaryFile, BenchFile)
+}
+
 // readSection reads one experiment directory: its config, if any, and the
-// aggregates of its CSV files.
-func readSection(dir string) (report.Section, error) {
+// aggregates of its rows file.
+func readSection(dir, data string) (report.Section, error) {
 	s := report.Section{Dir: filepath.Base(dir), Name: filepath.Base(dir)}
 	configs, err := filepath.Glob(filepath.Join(dir, "*.yaml"))
 	if err != nil {
@@ -107,20 +133,31 @@ func readSection(dir string) (report.Section, error) {
 	switch len(configs) {
 	case 0:
 	case 1:
-		c, err := LoadFile(configs[0])
-		if err != nil {
-			return s, err
-		}
 		text, err := os.ReadFile(configs[0])
 		if err != nil {
 			return s, fmt.Errorf("experiment: report: %w", err)
 		}
-		s.Name, s.Description, s.Config, s.Spec = c.Name, strings.TrimSpace(c.Description), string(text), c.Report
+		var name, description string
+		var spec report.Spec
+		if data == BenchFile {
+			b, err := LoadBench(bytes.NewReader(text))
+			if err != nil {
+				return s, fmt.Errorf("%s: %w", configs[0], err)
+			}
+			name, description, spec = b.Name, b.Description, b.Report
+		} else {
+			c, err := Load(bytes.NewReader(text))
+			if err != nil {
+				return s, fmt.Errorf("%s: %w", configs[0], err)
+			}
+			name, description, spec = c.Name, c.Description, c.Report
+		}
+		s.Name, s.Description, s.Config, s.Spec = name, strings.TrimSpace(description), string(text), spec
 	default:
 		return s, fmt.Errorf("experiment: report: %s has %d configs, want one", dir, len(configs))
 	}
 
-	summary, err := readRows(filepath.Join(dir, SummaryFile))
+	summary, err := readRows(filepath.Join(dir, data))
 	if err != nil {
 		return s, err
 	}

@@ -169,16 +169,17 @@ func sortedKeys(of map[string]metrics.Labels, cols []string) []string {
 	return keys
 }
 
-// Display orders of kinds, modes and topologies: the order of the name
-// lists of tech.md §12.1.
+// Display orders of kinds, modes, topologies and benchmarks: the order of
+// the name lists of tech.md §12.1 and of the dictionary of §12.2.
 var displayOrder = map[string][]string{
-	"kind": {"gcounter", "pncounter", "lwwreg", "orset", "ormap", "rga", "listdoc", "baseline"},
-	"mode": {"state", "delta", "op"},
-	"topo": {"star", "gossip"},
+	"kind":  {"gcounter", "pncounter", "lwwreg", "orset", "ormap", "rga", "listdoc", "baseline"},
+	"mode":  {"state", "delta", "op"},
+	"topo":  {"star", "gossip"},
+	"bench": {"join_full", "join_delta", "apply_op", "marshal_binary", "unmarshal_binary"},
 }
 
-// compareColumn orders two values of a column: kinds, modes and topologies
-// in display order, other values like CSV labels, numbers as numbers.
+// compareColumn orders two values of a column: kinds, modes, topologies and
+// benchmarks in display order, other values like CSV labels, numbers as numbers.
 func compareColumn(col, a, b string) int {
 	order := displayOrder[col]
 	ia, ib := slices.Index(order, a), slices.Index(order, b)

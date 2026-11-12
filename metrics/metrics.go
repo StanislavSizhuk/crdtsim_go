@@ -12,10 +12,10 @@ import (
 )
 
 // Header is the fixed column list of every CSV file (tech.md §10).
-const Header = "exp,kind,mode,topo,replicas,n,loss,dup,offline_ms,delete_ratio,move_ratio,skew_ms,granularity,buffer_max,seed,t_ms,metric,value"
+const Header = "exp,kind,mode,topo,bench,replicas,n,loss,dup,offline_ms,delete_ratio,move_ratio,skew_ms,granularity,buffer_max,seed,t_ms,metric,value"
 
 // labelColumns is the number of label columns before seed in Header.
-const labelColumns = 14
+const labelColumns = 15
 
 // Sizes are the per-replica sizes metrics M1 and M4 are computed from.
 type Sizes struct {
@@ -103,6 +103,7 @@ type Point struct {
 // to the run stays empty.
 type Labels struct {
 	Exp, Kind, Mode, Topo string
+	Bench                 string // the benchmark of a bench.csv row
 	Replicas              string
 	N                     string
 	Loss, Dup             string
@@ -118,7 +119,7 @@ type Labels struct {
 // columns returns the label columns before seed, in Header order.
 func (l Labels) columns() []string {
 	return []string{
-		l.Exp, l.Kind, l.Mode, l.Topo, l.Replicas, l.N, l.Loss, l.Dup, l.OfflineMs,
+		l.Exp, l.Kind, l.Mode, l.Topo, l.Bench, l.Replicas, l.N, l.Loss, l.Dup, l.OfflineMs,
 		l.DeleteRatio, l.MoveRatio, l.SkewMs, l.Granularity, l.BufferMax,
 	}
 }
@@ -126,8 +127,8 @@ func (l Labels) columns() []string {
 // labelsOf is the inverse of columns; the seed stays zero.
 func labelsOf(c []string) Labels {
 	return Labels{
-		Exp: c[0], Kind: c[1], Mode: c[2], Topo: c[3], Replicas: c[4], N: c[5], Loss: c[6], Dup: c[7],
-		OfflineMs: c[8], DeleteRatio: c[9], MoveRatio: c[10], SkewMs: c[11], Granularity: c[12], BufferMax: c[13],
+		Exp: c[0], Kind: c[1], Mode: c[2], Topo: c[3], Bench: c[4], Replicas: c[5], N: c[6], Loss: c[7], Dup: c[8],
+		OfflineMs: c[9], DeleteRatio: c[10], MoveRatio: c[11], SkewMs: c[12], Granularity: c[13], BufferMax: c[14],
 	}
 }
 

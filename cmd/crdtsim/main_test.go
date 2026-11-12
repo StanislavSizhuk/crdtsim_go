@@ -247,7 +247,7 @@ func TestVerifyCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(agg), "e0-smoke,gcounter,state,gossip,8,100,0,0,,,,,,,converged,3,1,0\n") {
+	if !strings.Contains(string(agg), "e0-smoke,gcounter,state,gossip,,8,100,0,0,,,,,,,converged,3,1,0\n") {
 		t.Errorf("aggregate.csv has no passing converged row of 3 seeds:\n%s", agg)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "series.csv")); !os.IsNotExist(err) {
@@ -387,4 +387,56 @@ func mustReadFile(t *testing.T, path string) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+// tech.md §12: benchcsv turns go test -bench output into bench.csv; a parse
+// or flag error exits with 2, a file error with 1.
+func TestBenchCSVCommand(t *testing.T) {
+	tmp := t.TempDir()
+	in := filepath.Join(tmp, "bench.txt")
+	out := `goos: linux
+pkg: github.com/StanislavSizhuk/crdtsim/crdt/rga
+BenchmarkJoinFull/n=100 	 100	 5000 ns/op	 64 B/op	 2 allocs/op
+PASS
+`
+	if err := os.WriteFile(in, []byte(out), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	csvPath := filepath.Join(tmp, "bench.csv")
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"benchcsv", "-in", in, "-out", csvPath}, &stdout, &stderr); code != exitOK {
+		t.Fatalf("exit code %d; stderr: %s", code, stderr.String())
+	}
+	got := string(mustReadFile(t, csvPath))
+	if !strings.Contains(got, "e6,rga,,,join_full,,100,,,,,,,,,1,,ns_op,5000\n") {
+		t.Errorf("bench.csv:\n%s", got)
+	}
+	bad := filepath.Join(tmp, "bad.txt")
+	if err := os.WriteFile(bad, []byte("BenchmarkJoinFull/n=100 	 100	 5000 ns/op	 64 B/op	 2 allocs/op\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	empty := filepath.Join(tmp, "empty.txt")
+	if err := os.WriteFile(empty, []byte("PASS\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name string
+		args []string
+		want int
+	}{
+		{"no flags", []string{"benchcsv"}, exitConfig},
+		{"empty exp", []string{"benchcsv", "-in", in, "-out", csvPath, "-exp", ""}, exitConfig},
+		{"missing input", []string{"benchcsv", "-in", filepath.Join(tmp, "none"), "-out", csvPath}, exitRuntime},
+		{"benchmark before pkg", []string{"benchcsv", "-in", bad, "-out", csvPath}, exitConfig},
+		{"no results", []string{"benchcsv", "-in", empty, "-out", csvPath}, exitConfig},
+		{"output is a directory", []string{"benchcsv", "-in", in, "-out", tmp}, exitRuntime},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			if got := run(tt.args, &stdout, &stderr); got != tt.want {
+				t.Errorf("exit code = %d, want %d; stderr: %s", got, tt.want, stderr.String())
+			}
+		})
+	}
 }

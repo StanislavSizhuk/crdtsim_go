@@ -92,7 +92,7 @@ exp-final: host-env
 	@test -z "$$(git status --porcelain)" || { echo "exp-final refuses to run on a dirty git tree" >&2; exit 1; }
 	$(MAKE) --no-print-directory image
 	$(MAKE) --no-print-directory verify exp-all bench RESULTS=results/final
-	for e in $(EXPERIMENTS); do cp experiments/$$e.yaml results/final/$$e/; done
+	for e in $(EXPERIMENTS) e6; do cp experiments/$$e.yaml results/final/$$e/; done
 	$(MAKE) --no-print-directory -s meta > results/final/meta.json
 
 # Environment of a frozen run as JSON; Linux sources first, macOS fallbacks second.
@@ -125,7 +125,10 @@ in-check: in-env
 in-test: in-env
 	go test -short ./...
 
+# E6 (tech.md §10, §15.4): bench.csv in the CSV format of the other
+# experiments, benchstat's text summary for reading.
 in-bench: in-env
-	mkdir -p $(RESULTS)
-	go test -run='^$$' -bench=. -benchmem -count=10 -cpu=1 ./crdt/... | tee $(RESULTS)/bench.txt
-	benchstat -format csv $(RESULTS)/bench.txt > $(RESULTS)/bench.csv
+	mkdir -p $(RESULTS)/e6
+	go test -run='^$$' -bench=. -benchmem -count=10 -cpu=1 ./crdt/... ./baseline/... | tee $(RESULTS)/e6/bench.txt
+	go run ./cmd/crdtsim benchcsv -in $(RESULTS)/e6/bench.txt -out $(RESULTS)/e6/bench.csv
+	benchstat $(RESULTS)/e6/bench.txt > $(RESULTS)/e6/benchstat.txt
