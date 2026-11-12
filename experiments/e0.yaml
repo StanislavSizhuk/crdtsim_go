@@ -1,0 +1,54 @@
+name: e0
+description: >-
+  Correctness (E0): every kind in every mode and both topologies converges
+  to the oracle on a network that loses 30% and duplicates 10% of messages,
+  also in the heal phase, with flaps, a long-offline device, a partition
+  and a skewed baseline clock. crdtsim verify runs it.
+kind: [gcounter, pncounter, lwwreg, orset, ormap, rga, listdoc, baseline]
+mode: [state, delta, op]
+topology: [star, gossip]
+seeds: 200
+replicas: 8
+network:
+  latency: {base: 50ms, jitter: 100ms}
+  loss: 0.3
+  dup: 0.1
+  partitions: [{from: 1m, to: 4m, groups: [[1, 2, 3]]}]
+offline:
+  flap_online_mean: 2m
+  flap_offline_mean: 30s
+  long_offline_fraction: 0.125
+  long_offline_start: 1m
+  long_offline_duration: 1h
+sync:
+  interval: 10s
+  fanout: 2
+  delta_buffer_max_bytes: 0
+workload:
+  ops_per_replica: 100
+  duration: 10m
+  # Each kind runs the ops it accepts (tech.md §12.1).
+  mix:
+    inc: 1
+    dec: 1
+    set: 1
+    add: 2
+    remove: 1
+    put: 2
+    delete: 1
+    insert: 2
+    delete_at: 1
+    move: 1
+    add_record: 2
+    delete_record: 1
+    edit_field: 2
+    move_record: 1
+  key_space: 20
+  value_size: 8
+baseline:
+  granularity: record
+  max_skew: 30s
+heal:
+  clean: false
+  max: 1h
+sample_interval: 1m

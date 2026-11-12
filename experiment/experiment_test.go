@@ -14,6 +14,7 @@ import (
 
 	"github.com/StanislavSizhuk/crdtsim/experiment"
 	"github.com/StanislavSizhuk/crdtsim/metrics"
+	"github.com/StanislavSizhuk/crdtsim/workload"
 )
 
 const smokePath = "../experiments/e0-smoke.yaml"
@@ -65,7 +66,7 @@ func TestLoadRejects(t *testing.T) {
 		{"duplicate mode", "mode: [state]", "mode: [state, state]"},
 		{"empty kind", "kind: [gcounter]", "kind: []"},
 		{"no seeds", "seeds: 1", "seeds: 0"},
-		{"sweep", "seeds: 1", "seeds: 1\nsweep:\n  replicas: [4, 8]"},
+		{"unknown sweep key", "seeds: 1", "seeds: 1\nsweep:\n  replica: [4, 8]"},
 		{"flap online mean only", "sample_interval: 10s", "sample_interval: 10s\noffline:\n  flap_online_mean: 30m"},
 		{"flap offline mean only", "sample_interval: 10s", "sample_interval: 10s\noffline:\n  flap_offline_mean: 5m"},
 		{"long offline without duration", "sample_interval: 10s", "sample_interval: 10s\noffline:\n  long_offline_fraction: 0.5"},
@@ -186,12 +187,21 @@ func TestT16Determinism(t *testing.T) {
 	}
 }
 
+func trace(t *testing.T, c *experiment.Config, kind string, seed uint64) []workload.Op {
+	t.Helper()
+	ops, err := experiment.Trace(c, kind, seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ops
+}
+
 // The trace comes from its own stream (tech.md §8.1): changing the network,
 // sync, offline or heal settings keeps it, while the seed and the workload
 // change it.
 func TestTraceIgnoresNetwork(t *testing.T) {
 	c := loadSmoke(t)
-	base := experiment.Trace(c, 1)
+	base := trace(t, c, "gcounter", 1)
 	if len(base) == 0 {
 		t.Fatal("smoke trace is empty")
 	}
@@ -210,22 +220,27 @@ func TestTraceIgnoresNetwork(t *testing.T) {
 			c.Offline = experiment.Offline{FlapOnlineMean: 60_000, FlapOfflineMean: 5_000}
 		}},
 		{"heal", func(c *experiment.Config) { c.Heal = experiment.Heal{Clean: false, Max: 1} }},
-		// Section 7: all kinds of a config share one trace.
+		// Section 7: kinds that run the same ops of the mix share one trace.
 		{"kind", func(c *experiment.Config) { c.Kind = []string{"pncounter", "gcounter"} }},
 	}
 	for _, tt := range same {
 		t.Run(tt.name, func(t *testing.T) {
 			changed := *c
 			tt.change(&changed)
-			if got := experiment.Trace(&changed, 1); !reflect.DeepEqual(got, base) {
+			if got := trace(t, &changed, "gcounter", 1); !reflect.DeepEqual(got, base) {
 				t.Errorf("changing %s changed the trace", tt.name)
 			}
 		})
 	}
-	other := experiment.Trace(c, 2)
+	both := *c
+	both.Kind = []string{"pncounter", "gcounter"}
+	if got := trace(t, &both, "pncounter", 1); !reflect.DeepEqual(got, base) {
+		t.Error("pncounter runs inc only, like gcounter, but got another trace")
+	}
+	other := trace(t, c, "gcounter", 2)
 	longer := *c
 	longer.Workload.OpsPerReplica++
-	more := experiment.Trace(&longer, 1)
+	more := trace(t, &longer, "gcounter", 1)
 	if reflect.DeepEqual(other, base) || reflect.DeepEqual(more, base) {
 		t.Error("the trace ignores the seed or the workload")
 	}
@@ -440,8 +455,22 @@ func TestRunSeedKinds(t *testing.T) {
 			}
 		})
 	}
-	if _, err := experiment.Load(strings.NewReader(kindConfig(t, "pncounter, gcounter", "inc: 1, dec: 1"))); !errors.Is(err, experiment.ErrConfig) {
-		t.Errorf("dec with a gcounter: Load = %v, want ErrConfig", err)
+	// Each kind runs only the mix ops it accepts (§12.1): dec is fine next
+	// to a gcounter, which never sees it.
+	c, err := experiment.Load(strings.NewReader(kindConfig(t, "pncounter, gcounter", "inc: 1, dec: 1")))
+	if err != nil {
+		t.Fatalf("dec with a gcounter: Load = %v", err)
+	}
+	decs := map[string]int{}
+	for _, kind := range c.Kind {
+		for _, op := range trace(t, c, kind, 1) {
+			if op.Kind == workload.OpDec {
+				decs[kind]++
+			}
+		}
+	}
+	if decs["gcounter"] != 0 || decs["pncounter"] == 0 {
+		t.Errorf("dec ops by kind %v, want none for gcounter and some for pncounter", decs)
 	}
 }
 
@@ -468,7 +497,7 @@ func TestEditFieldRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	edits := 0
-	for _, op := range experiment.Trace(c, 1) {
+	for _, op := range trace(t, c, "listdoc", 1) {
 		if op.Field != "" {
 			edits++
 		}

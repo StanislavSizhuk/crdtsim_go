@@ -110,20 +110,21 @@ func runRun(args []string, stdout, stderr io.Writer) int {
 	return exitOK
 }
 
-// runTrace writes the JSONL trace of a config for one seed (tech.md §7, §12):
-// the ops every run of that seed executes, in a form other CRDT libraries
-// can replay.
+// runTrace writes the JSONL trace of a config for one seed and kind
+// (tech.md §7, §12): the ops every run of that kind and seed executes, in a
+// form other CRDT libraries can replay.
 func runTrace(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("trace", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	cfgPath := fs.String("config", "", "experiment config `file` (YAML)")
 	seed := fs.Uint64("seed", 1, "seed of the trace")
+	kind := fs.String("kind", "", "kind whose trace to write (default: the first kind of the config)")
 	out := fs.String("out", "", "output `file` (JSON Lines)")
 	if err := fs.Parse(args); err != nil {
 		return exitConfig
 	}
 	if *cfgPath == "" || *out == "" || fs.NArg() > 0 {
-		fmt.Fprintln(stderr, "usage: crdtsim trace -config <file> [-seed <n>] -out <file>")
+		fmt.Fprintln(stderr, "usage: crdtsim trace -config <file> [-seed <n>] [-kind <name>] -out <file>")
 		return exitConfig
 	}
 	cfg, err := experiment.LoadFile(*cfgPath)
@@ -131,12 +132,19 @@ func runTrace(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "crdtsim trace: %v\n", err)
 		return exitConfig
 	}
-	ops := experiment.Trace(cfg, *seed)
+	if *kind == "" {
+		*kind = cfg.Kind[0]
+	}
+	ops, err := experiment.Trace(cfg, *kind, *seed)
+	if err != nil {
+		fmt.Fprintf(stderr, "crdtsim trace: %v\n", err)
+		return exitConfig
+	}
 	if err := writeTrace(*out, ops); err != nil {
 		fmt.Fprintf(stderr, "crdtsim trace: %v\n", err)
 		return exitRuntime
 	}
-	fmt.Fprintf(stdout, "crdtsim trace: %s seed %d: %d ops in %s\n", cfg.Name, *seed, len(ops), *out)
+	fmt.Fprintf(stdout, "crdtsim trace: %s kind %s seed %d: %d ops in %s\n", cfg.Name, *kind, *seed, len(ops), *out)
 	return exitOK
 }
 

@@ -45,9 +45,9 @@ func TestCSVColumns(t *testing.T) {
 	if err := out.WriteFiles(dir); err != nil {
 		t.Fatal(err)
 	}
-	const tms = 12 // index of t_ms in the header
+	const tms, metric = 15, 16 // indices of t_ms and metric in the header
 	header := strings.Split(metrics.Header, ",")
-	if header[tms] != "t_ms" || len(header) != 15 {
+	if header[tms] != "t_ms" || header[metric] != "metric" || len(header) != 18 {
 		t.Fatalf("header %q", metrics.Header)
 	}
 	metricsOf := map[string]map[string]bool{}
@@ -67,7 +67,7 @@ func TestCSVColumns(t *testing.T) {
 			if (r[tms] != "") != (file == experiment.SeriesFile) {
 				t.Fatalf("%s row %d: t_ms %q", file, i+1, r[tms])
 			}
-			metricsOf[file][r[13]] = true
+			metricsOf[file][r[metric]] = true
 		}
 	}
 	for file, want := range map[string][]string{
