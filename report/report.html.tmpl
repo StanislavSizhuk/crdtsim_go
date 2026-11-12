@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crdtsim: результати експериментів</title>
+<style>
+:root {
+  color-scheme: light;
+  --surface: #fcfcfb;
+  --card: #ffffff;
+  --ink: #0b0b0b;
+  --ink-2: #52514e;
+  --rule: #e1e0d9;
+  --ok: #008300;
+  --bad: #c2311f;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --surface: #1a1a19;
+    --card: #232322;
+    --ink: #f0efec;
+    --ink-2: #c3c2b7;
+    --rule: #3a3a37;
+    --ok: #5cc45c;
+    --bad: #ff7a66;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface: #1a1a19;
+  --card: #232322;
+  --ink: #f0efec;
+  --ink-2: #c3c2b7;
+  --rule: #3a3a37;
+  --ok: #5cc45c;
+  --bad: #ff7a66;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--surface);
+  color: var(--ink);
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 64px; }
+h1 { font-size: 26px; margin: 0 0 8px; }
+h2 { font-size: 21px; margin: 40px 0 4px; padding-top: 16px; border-top: 1px solid var(--rule); }
+h3 { font-size: 16px; margin: 24px 0 8px; }
+p, dd { color: var(--ink-2); }
+code, pre { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 13px; }
+pre { background: var(--card); border: 1px solid var(--rule); border-radius: 6px; padding: 12px; overflow-x: auto; }
+nav ul { padding-left: 20px; columns: 2; }
+.meta { display: grid; grid-template-columns: max-content 1fr; gap: 2px 16px; margin: 12px 0; }
+.meta dt { color: var(--ink-2); }
+.meta dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 14px; }
+th, td { padding: 4px 10px; border-bottom: 1px solid var(--rule); text-align: right; white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+th { font-weight: 600; color: var(--ink-2); }
+td.ok { color: var(--ok); }
+td.bad { color: var(--bad); font-weight: 600; }
+figure { margin: 16px 0; background: #ffffff; border: 1px solid var(--rule); border-radius: 6px; padding: 8px; }
+figure svg { display: block; width: 100%; height: auto; }
+figcaption { color: #52514e; font-size: 13px; padding: 4px 4px 0; }
+.foot { font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Результати експериментів crdtsim</h1>
+{{if .Meta}}
+<dl class="meta">
+  <dt>Коміт</dt><dd><code>{{.Meta.Commit}}</code></dd>
+  <dt>Образ</dt><dd><code>{{.Meta.ImageID}}</code></dd>
+  <dt>Go</dt><dd>{{.Meta.GoVersion}}</dd>
+  <dt>Процесор</dt><dd>{{.Meta.CPUModel}}, ядер: {{.Meta.CPUCores}}</dd>
+  <dt>Пам’ять</dt><dd>{{.RAMGiB}} ГіБ</dd>
+  <dt>ОС хоста</dt><dd>{{.Meta.HostOS}}</dd>
+  <dt>Docker</dt><dd>{{.Meta.DockerVersion}}</dd>
+  <dt>Дата</dt><dd>{{.Meta.Date}}</dd>
+</dl>
+{{else}}
+<p>Дані не заморожено: у каталозі результатів немає <code>meta.json</code> (tech.md §15.6).</p>
+{{end}}
+<nav><ul>{{range .Sections}}<li><a href="#{{.Dir}}">{{.Name}}</a></li>{{end}}</ul></nav>
+{{range .Sections}}
+<section id="{{.Dir}}">
+<h2>{{.Name}}</h2>
+{{if .Description}}<p>{{.Description}}</p>{{end}}
+{{if .Config}}<details><summary>Конфігурація</summary><pre>{{.Config}}</pre></details>{{end}}
+{{with .Convergence}}
+<h3>Збіжність з оракулом (прогонів, що зійшлися / усього)</h3>
+<div class="scroll"><table>
+<thead><tr><th>Тип</th>{{range .Columns}}<th>{{.}}</th>{{end}}</tr></thead>
+<tbody>{{range .Rows}}<tr><td>{{.Kind}}</td>{{range .Cells}}<td class="{{if .OK}}ok{{else}}bad{{end}}">{{.Text}}</td>{{end}}</tr>{{end}}</tbody>
+</table></div>
+{{end}}
+{{with .Table}}
+<h3>Підсумкова таблиця (середнє ± 95% ДІ за сідами)</h3>
+<div class="scroll"><table>
+<thead><tr>{{range .Headers}}<th>{{.}}</th>{{end}}</tr></thead>
+<tbody>{{range .Rows}}<tr>{{range .}}<td{{if .Title}} title="{{.Title}}"{{end}}>{{.Text}}</td>{{end}}</tr>{{end}}</tbody>
+</table></div>
+{{end}}
+{{range .Charts}}
+<figure>{{.SVG}}<figcaption>{{.Title}}</figcaption></figure>
+{{end}}
+<p class="foot">{{with $.Meta}}Коміт <code>{{.Commit}}</code>, Go {{.GoVersion}}, дата {{.Date}}.{{else}}Дані не заморожено.{{end}}</p>
+</section>
+{{end}}
+</main>
+</body>
+</html>
