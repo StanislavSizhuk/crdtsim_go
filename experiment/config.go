@@ -17,6 +17,7 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt"
 	"github.com/StanislavSizhuk/crdtsim/metrics"
 	"github.com/StanislavSizhuk/crdtsim/repl"
+	"github.com/StanislavSizhuk/crdtsim/report"
 	"github.com/StanislavSizhuk/crdtsim/sim"
 	"github.com/StanislavSizhuk/crdtsim/workload"
 )
@@ -42,6 +43,8 @@ type Config struct {
 	Baseline       Baseline            `yaml:"baseline"`
 	Heal           Heal                `yaml:"heal"`
 	SampleInterval Duration            `yaml:"sample_interval"`
+	// Report is read only by crdtsim report (tech.md §12.2).
+	Report report.Spec `yaml:"report"`
 
 	// Set by the sweep keys of the same names, which have no config field
 	// (tech.md §12.1).
@@ -229,6 +232,9 @@ var (
 // validate checks every sweep point of c against every config rule, so a
 // sweep never starts a run that a config error would stop halfway.
 func (c *Config) validate() error {
+	if err := c.Report.Validate(); err != nil {
+		return err
+	}
 	pts, err := c.points()
 	if err != nil {
 		return err
