@@ -1,10 +1,15 @@
 package report
 
 import (
+	"bytes"
 	"cmp"
+	"encoding/binary"
+	"errors"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"maps"
+	"math"
 	"slices"
 
 	"gonum.org/v1/plot"
@@ -72,8 +77,35 @@ func (l Line) PNG(w io.Writer, rows []metrics.Row) error {
 
 	c := vgimg.NewWith(vgimg.UseWH(16*vg.Centimeter, 10*vg.Centimeter), vgimg.UseDPI(DPI))
 	p.Draw(draw.New(c))
-	if _, err := (vgimg.PngCanvas{Canvas: c}).WriteTo(w); err != nil {
+	return writePNG(w, vgimg.PngCanvas{Canvas: c})
+}
+
+// writePNG encodes the canvas and adds a pHYs chunk of DPI right after the
+// header, so word processors place the figure at its size in centimetres
+// instead of assuming 72 or 96 dpi.
+func writePNG(w io.Writer, c vgimg.PngCanvas) error {
+	var buf bytes.Buffer
+	if _, err := c.WriteTo(&buf); err != nil {
 		return fmt.Errorf("report: write png: %w", err)
+	}
+	b := buf.Bytes()
+	// The signature (8 bytes) and the IHDR chunk (4 length, 4 type, 13
+	// data, 4 CRC) always come first.
+	const afterIHDR = 8 + 4 + 4 + 13 + 4
+	if len(b) < afterIHDR || string(b[12:16]) != "IHDR" {
+		return errors.New("report: png without an IHDR header")
+	}
+	ppm := uint32(math.Round(DPI / 0.0254)) // pixels per metre
+	chunk := binary.BigEndian.AppendUint32(nil, 9)
+	chunk = append(chunk, "pHYs"...)
+	chunk = binary.BigEndian.AppendUint32(chunk, ppm)
+	chunk = binary.BigEndian.AppendUint32(chunk, ppm)
+	chunk = append(chunk, 1) // unit: metre
+	chunk = binary.BigEndian.AppendUint32(chunk, crc32.ChecksumIEEE(chunk[4:]))
+	for _, part := range [][]byte{b[:afterIHDR], chunk, b[afterIHDR:]} {
+		if _, err := w.Write(part); err != nil {
+			return fmt.Errorf("report: write png: %w", err)
+		}
 	}
 	return nil
 }

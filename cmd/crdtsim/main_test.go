@@ -321,3 +321,70 @@ func TestTraceKind(t *testing.T) {
 		t.Errorf("kind outside the config: exit code = %d, want %d", code, exitConfig)
 	}
 }
+
+// tech.md §12: report writes the HTML and the PNG charts of a results
+// directory; 2 for flag and config errors, 1 for other errors.
+func TestReportCommand(t *testing.T) {
+	tmp := t.TempDir()
+	cfg := writeConfig(t, tmp, "e.yaml", `report:
+  charts:
+    - {id: traffic, metric: traffic_bytes, x: replicas, title: Трафік, x_label: Реплік, y_label: "Трафік, Б"}
+`, "seeds: 1", "seeds: 2", "replicas: 8", "replicas: 4")
+	results := filepath.Join(tmp, "results")
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"sweep", "-config", cfg, "-out", filepath.Join(results, "e1")}, &stdout, &stderr); code != exitOK {
+		t.Fatalf("sweep: exit code %d; stderr: %s", code, stderr.String())
+	}
+	if err := os.Rename(cfg, filepath.Join(results, "e1", "e1.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	html, fig := filepath.Join(tmp, "report.html"), filepath.Join(tmp, "fig")
+	if code := run([]string{"report", "-in", results, "-html", html, "-png", fig}, &stdout, &stderr); code != exitOK {
+		t.Fatalf("report: exit code %d; stderr: %s", code, stderr.String())
+	}
+	for _, path := range []string{html, filepath.Join(fig, "e1-traffic.png")} {
+		if fi, err := os.Stat(path); err != nil || fi.Size() == 0 {
+			t.Errorf("%s missing or empty: %v", path, err)
+		}
+	}
+	badDir := filepath.Join(tmp, "bad")
+	if err := os.MkdirAll(filepath.Join(badDir, "e1"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"summary.csv"} {
+		if err := os.WriteFile(filepath.Join(badDir, "e1", name), mustReadFile(t, filepath.Join(results, "e1", name)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(badDir, "e1", "e1.yaml"), []byte("name: x\nsurprise: 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name string
+		args []string
+		want int
+	}{
+		{"no flags", []string{"report"}, exitConfig},
+		{"no html", []string{"report", "-in", results}, exitConfig},
+		{"extra argument", []string{"report", "-in", results, "-html", html, "x"}, exitConfig},
+		{"missing input", []string{"report", "-in", filepath.Join(tmp, "none"), "-html", html}, exitRuntime},
+		{"bad config in input", []string{"report", "-in", badDir, "-html", html}, exitConfig},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			if got := run(tt.args, &stdout, &stderr); got != tt.want {
+				t.Errorf("exit code = %d, want %d; stderr: %s", got, tt.want, stderr.String())
+			}
+		})
+	}
+}
+
+func mustReadFile(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
