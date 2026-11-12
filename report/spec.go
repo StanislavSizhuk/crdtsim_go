@@ -114,8 +114,9 @@ var columns = []column{
 	{"kind", "тип", false, func(l metrics.Labels) string { return l.Kind }},
 	{"mode", "режим", false, func(l metrics.Labels) string { return l.Mode }},
 	{"topo", "топологія", false, func(l metrics.Labels) string { return l.Topo }},
+	{"bench", "операція", false, func(l metrics.Labels) string { return l.Bench }},
 	{"replicas", "реплік", true, func(l metrics.Labels) string { return l.Replicas }},
-	{"n", "операцій на репліку", true, func(l metrics.Labels) string { return l.N }},
+	{"n", "n", true, func(l metrics.Labels) string { return l.N }},
 	{"loss", "втрати", true, func(l metrics.Labels) string { return l.Loss }},
 	{"dup", "дублювання", true, func(l metrics.Labels) string { return l.Dup }},
 	{"offline_ms", "офлайн, мс", true, func(l metrics.Labels) string { return l.OfflineMs }},
@@ -150,6 +151,8 @@ var valueNames = map[string]string{
 	"state":    "стан", "delta": "дельта", "op": "операції",
 	"star": "зірка", "gossip": "gossip (P2P)",
 	"document": "документ", "record": "запис",
+	"join_full": "Join(повний, повний)", "join_delta": "Join(стан, дельта)", "apply_op": "ApplyOp",
+	"marshal_binary": "MarshalBinary", "unmarshal_binary": "UnmarshalBinary",
 }
 
 // describe names the values of some columns of a label set as a legend or
