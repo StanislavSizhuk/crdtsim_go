@@ -3,6 +3,7 @@ package metrics
 import (
 	"cmp"
 	"encoding/csv"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -11,7 +12,10 @@ import (
 )
 
 // Header is the fixed column list of every CSV file (tech.md §10).
-const Header = "exp,kind,mode,topo,replicas,loss,dup,offline_ms,delete_ratio,skew_ms,buffer_max,seed,t_ms,metric,value"
+const Header = "exp,kind,mode,topo,replicas,n,loss,dup,offline_ms,delete_ratio,move_ratio,skew_ms,granularity,buffer_max,seed,t_ms,metric,value"
+
+// labelColumns is the number of label columns before seed in Header.
+const labelColumns = 14
 
 // Sizes are the per-replica sizes metrics M1 and M4 are computed from.
 type Sizes struct {
@@ -100,12 +104,31 @@ type Point struct {
 type Labels struct {
 	Exp, Kind, Mode, Topo string
 	Replicas              string
+	N                     string
 	Loss, Dup             string
 	OfflineMs             string
 	DeleteRatio           string
+	MoveRatio             string
 	SkewMs                string
+	Granularity           string
 	BufferMax             string
 	Seed                  uint64
+}
+
+// columns returns the label columns before seed, in Header order.
+func (l Labels) columns() []string {
+	return []string{
+		l.Exp, l.Kind, l.Mode, l.Topo, l.Replicas, l.N, l.Loss, l.Dup, l.OfflineMs,
+		l.DeleteRatio, l.MoveRatio, l.SkewMs, l.Granularity, l.BufferMax,
+	}
+}
+
+// labelsOf is the inverse of columns; the seed stays zero.
+func labelsOf(c []string) Labels {
+	return Labels{
+		Exp: c[0], Kind: c[1], Mode: c[2], Topo: c[3], Replicas: c[4], N: c[5], Loss: c[6], Dup: c[7],
+		OfflineMs: c[8], DeleteRatio: c[9], MoveRatio: c[10], SkewMs: c[11], Granularity: c[12], BufferMax: c[13],
+	}
 }
 
 // Row is one CSV line. t_ms is written only for series rows.
@@ -126,7 +149,7 @@ func FormatValue(v float64) string {
 // (D10).
 func WriteCSV(w io.Writer, rows []Row) error {
 	sorted := slices.Clone(rows)
-	slices.SortStableFunc(sorted, compareRows)
+	SortRows(sorted)
 	cw := csv.NewWriter(w)
 	if err := cw.Write(strings.Split(Header, ",")); err != nil {
 		return fmt.Errorf("metrics: write csv: %w", err)
@@ -136,11 +159,7 @@ func WriteCSV(w io.Writer, rows []Row) error {
 		if r.Series {
 			t = strconv.FormatInt(r.T, 10)
 		}
-		rec := []string{
-			r.Exp, r.Kind, r.Mode, r.Topo, r.Replicas, r.Loss, r.Dup, r.OfflineMs,
-			r.DeleteRatio, r.SkewMs, r.BufferMax, strconv.FormatUint(r.Seed, 10),
-			t, r.Metric, FormatValue(r.Value),
-		}
+		rec := append(r.columns(), strconv.FormatUint(r.Seed, 10), t, r.Metric, FormatValue(r.Value))
 		if err := cw.Write(rec); err != nil {
 			return fmt.Errorf("metrics: write csv: %w", err)
 		}
@@ -152,24 +171,92 @@ func WriteCSV(w io.Writer, rows []Row) error {
 	return nil
 }
 
-// compareRows orders rows by the label columns, then summary before series,
-// time, metric and value. Numeric labels compare as numbers, so replicas
-// 4 < 16.
+// SortRows sorts rows in the order of the CSV files: by the label columns,
+// then seed, summary before series, time, metric and value. Numeric labels
+// compare as numbers, so replicas 4 < 16.
+func SortRows(rows []Row) {
+	slices.SortStableFunc(rows, compareRows)
+}
+
 func compareRows(a, b Row) int {
-	la := []string{a.Exp, a.Kind, a.Mode, a.Topo, a.Replicas, a.Loss, a.Dup, a.OfflineMs, a.DeleteRatio, a.SkewMs, a.BufferMax}
-	lb := []string{b.Exp, b.Kind, b.Mode, b.Topo, b.Replicas, b.Loss, b.Dup, b.OfflineMs, b.DeleteRatio, b.SkewMs, b.BufferMax}
-	for i := range la {
-		if c := compareLabel(la[i], lb[i]); c != 0 {
-			return c
-		}
-	}
 	return cmp.Or(
+		compareLabels(a.Labels, b.Labels),
 		cmp.Compare(a.Seed, b.Seed),
 		compareBool(a.Series, b.Series),
 		cmp.Compare(a.T, b.T),
 		strings.Compare(a.Metric, b.Metric),
 		cmp.Compare(a.Value, b.Value),
 	)
+}
+
+// compareLabels compares the label columns before seed.
+func compareLabels(a, b Labels) int {
+	la, lb := a.columns(), b.columns()
+	for i := range la {
+		if c := compareLabel(la[i], lb[i]); c != 0 {
+			return c
+		}
+	}
+	return 0
+}
+
+// ReadCSV reads a file written by WriteCSV: summary.csv or series.csv. It is
+// strict, so the report computes its numbers only from well-formed data:
+// the header must be Header, every row must have every column, and seed,
+// t_ms and value must be in the form WriteCSV writes. A row with t_ms is a
+// series row.
+func ReadCSV(r io.Reader) ([]Row, error) {
+	cr := csv.NewReader(r)
+	cr.FieldsPerRecord = labelColumns + 4
+	head, err := cr.Read()
+	if err == io.EOF {
+		return nil, errors.New("metrics: read csv: no header")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("metrics: read csv: %w", err)
+	}
+	if strings.Join(head, ",") != Header {
+		return nil, fmt.Errorf("metrics: read csv: header %q, want %q", strings.Join(head, ","), Header)
+	}
+	var rows []Row
+	for {
+		rec, err := cr.Read()
+		if err == io.EOF {
+			return rows, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("metrics: read csv: %w", err)
+		}
+		row, err := parseRow(rec)
+		if err != nil {
+			line, _ := cr.FieldPos(0)
+			return nil, fmt.Errorf("metrics: read csv: line %d: %w", line, err)
+		}
+		rows = append(rows, row)
+	}
+}
+
+func parseRow(rec []string) (Row, error) {
+	row := Row{Labels: labelsOf(rec)}
+	seed, t, metric, value := rec[labelColumns], rec[labelColumns+1], rec[labelColumns+2], rec[labelColumns+3]
+	var err error
+	if row.Seed, err = strconv.ParseUint(seed, 10, 64); err != nil || strconv.FormatUint(row.Seed, 10) != seed {
+		return Row{}, fmt.Errorf("bad seed %q", seed)
+	}
+	if t != "" {
+		row.Series = true
+		if row.T, err = strconv.ParseInt(t, 10, 64); err != nil || strconv.FormatInt(row.T, 10) != t {
+			return Row{}, fmt.Errorf("bad t_ms %q", t)
+		}
+	}
+	if metric == "" {
+		return Row{}, errors.New("empty metric")
+	}
+	row.Metric = metric
+	if row.Value, err = strconv.ParseFloat(value, 64); err != nil || FormatValue(row.Value) != value {
+		return Row{}, fmt.Errorf("bad value %q", value)
+	}
+	return row, nil
 }
 
 func compareLabel(a, b string) int {
