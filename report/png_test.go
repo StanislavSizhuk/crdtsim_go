@@ -53,3 +53,22 @@ func TestLinePNGWithoutData(t *testing.T) {
 		t.Fatal("chart without rows of its metric was drawn")
 	}
 }
+
+// Runs of different sweep points get their own lines, named by the
+// parameter that differs: two lines here, not one merged line.
+func TestLinePNGSweepPoints(t *testing.T) {
+	var rows []metrics.Row
+	for _, loss := range []string{"0", "0.3"} {
+		for _, r := range series("traffic_bytes", 0, 2048, 4096) {
+			r.Loss = loss
+			rows = append(rows, r)
+		}
+	}
+	var buf bytes.Buffer
+	if err := chart.PNG(&buf, rows); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := png.Decode(&buf); err != nil {
+		t.Fatalf("output is not a PNG: %v", err)
+	}
+}

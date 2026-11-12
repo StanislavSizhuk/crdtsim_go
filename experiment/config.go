@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"os"
 	"slices"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/StanislavSizhuk/crdtsim/crdt"
+	"github.com/StanislavSizhuk/crdtsim/metrics"
 	"github.com/StanislavSizhuk/crdtsim/repl"
 	"github.com/StanislavSizhuk/crdtsim/sim"
 	"github.com/StanislavSizhuk/crdtsim/workload"
@@ -31,7 +33,7 @@ type Config struct {
 	Mode           []string            `yaml:"mode"`
 	Topology       []string            `yaml:"topology"`
 	Seeds          int                 `yaml:"seeds"`
-	Sweep          map[string][]string `yaml:"sweep"` // exactly one parameter
+	Sweep          map[string][]string `yaml:"sweep"` // key → values; points are the cartesian product
 	Replicas       int                 `yaml:"replicas"`
 	Network        Network             `yaml:"network"`
 	Offline        Offline             `yaml:"offline"`
@@ -40,6 +42,28 @@ type Config struct {
 	Baseline       Baseline            `yaml:"baseline"`
 	Heal           Heal                `yaml:"heal"`
 	SampleInterval Duration            `yaml:"sample_interval"`
+
+	// Set by the sweep keys of the same names, which have no config field
+	// (tech.md §12.1).
+	deleteRatio, moveRatio ratio
+	// point names the values of a sweep point, "replicas=4 loss=0.1"; empty
+	// for a config without sweep.
+	point string
+}
+
+// ratio is the share of a group of ops in each kind's mix, set by a sweep
+// point.
+type ratio struct {
+	set bool
+	v   float64
+}
+
+// label is the CSV column of the ratio: empty unless a sweep point set it.
+func (r ratio) label() string {
+	if !r.set {
+		return ""
+	}
+	return metrics.FormatValue(r.v)
 }
 
 // Network is the network model of section 8.2.
@@ -202,7 +226,102 @@ var (
 	supportedTopos = []string{"star", "gossip"}
 )
 
+// validate checks every sweep point of c against every config rule, so a
+// sweep never starts a run that a config error would stop halfway.
 func (c *Config) validate() error {
+	pts, err := c.points()
+	if err != nil {
+		return err
+	}
+	for _, p := range pts {
+		if err := p.validatePoint(); err != nil {
+			if p.point != "" {
+				return fmt.Errorf("sweep point %s: %w", p.point, err)
+			}
+			return err
+		}
+	}
+	return nil
+}
+
+// sweepKey is one key of the sweep table of tech.md §12.1: how a value is
+// parsed and which part of the config it sets.
+type sweepKey struct {
+	name  string
+	parse func(string) (any, error)
+	apply func(*Config, any)
+}
+
+// sweepKeys is in the order of the table, which is the order points are
+// enumerated in.
+var sweepKeys = []sweepKey{
+	{"replicas", parseInt, func(c *Config, v any) { c.Replicas = v.(int) }},
+	{"ops_per_replica", parseInt, func(c *Config, v any) { c.Workload.OpsPerReplica = v.(int) }},
+	{"loss", parseFloat, func(c *Config, v any) { c.Network.Loss = v.(float64) }},
+	{"dup", parseFloat, func(c *Config, v any) { c.Network.Dup = v.(float64) }},
+	{"long_offline_duration", parseDuration, func(c *Config, v any) { c.Offline.LongOfflineDuration = v.(Duration) }},
+	{"delete_ratio", parseFloat, func(c *Config, v any) { c.deleteRatio = ratio{set: true, v: v.(float64)} }},
+	{"move_ratio", parseFloat, func(c *Config, v any) { c.moveRatio = ratio{set: true, v: v.(float64)} }},
+	{"max_skew", parseDuration, func(c *Config, v any) { c.Baseline.MaxSkew = v.(Duration) }},
+	{"granularity", func(s string) (any, error) { return s, nil }, func(c *Config, v any) { c.Baseline.Granularity = v.(string) }},
+	{"delta_buffer_max_bytes", parseInt, func(c *Config, v any) { c.Sync.DeltaBufferMaxBytes = v.(int) }},
+}
+
+func parseInt(s string) (any, error)   { return strconv.Atoi(s) }
+func parseFloat(s string) (any, error) { return strconv.ParseFloat(s, 64) }
+func parseDuration(s string) (any, error) {
+	ms, err := ParseDuration(s)
+	return Duration(ms), err
+}
+
+// points returns the sweep points of c: the cartesian product of the sweep
+// lists, keys in table order, values in the listed order. Each point is a
+// copy of c with its values applied and no sweep. It is computed from the
+// current fields, so a config changed after Load sweeps its new values.
+func (c *Config) points() ([]*Config, error) {
+	for _, name := range slices.Sorted(maps.Keys(c.Sweep)) {
+		if !slices.ContainsFunc(sweepKeys, func(k sweepKey) bool { return k.name == name }) {
+			return nil, fmt.Errorf("sweep: unknown key %q", name)
+		}
+	}
+	base := *c
+	base.Sweep = nil
+	pts := []*Config{&base}
+	for _, k := range sweepKeys {
+		vals, ok := c.Sweep[k.name]
+		if !ok {
+			continue
+		}
+		if len(vals) == 0 {
+			return nil, fmt.Errorf("sweep.%s is empty", k.name)
+		}
+		parsed := make([]any, len(vals))
+		for i, v := range vals {
+			x, err := k.parse(v)
+			if err != nil {
+				return nil, fmt.Errorf("sweep.%s: bad value %q", k.name, v)
+			}
+			if slices.Contains(parsed[:i], x) {
+				return nil, fmt.Errorf("sweep.%s: value %q is listed twice", k.name, v)
+			}
+			parsed[i] = x
+		}
+		next := make([]*Config, 0, len(pts)*len(vals))
+		for _, p := range pts {
+			for i, x := range parsed {
+				q := *p
+				k.apply(&q, x)
+				q.point = strings.TrimSpace(p.point + " " + k.name + "=" + vals[i])
+				next = append(next, &q)
+			}
+		}
+		pts = next
+	}
+	return pts, nil
+}
+
+// validatePoint checks one sweep point, or a config without sweep.
+func (c *Config) validatePoint() error {
 	if c.Name == "" {
 		return errors.New("name is empty")
 	}
@@ -218,8 +337,6 @@ func (c *Config) validate() error {
 	switch {
 	case c.Seeds < 1:
 		return errors.New("seeds must be at least 1")
-	case len(c.Sweep) > 0:
-		return errors.New("sweep is not supported yet")
 	case c.Replicas < 1:
 		return errors.New("replicas must be at least 1")
 	case !(c.Network.Loss >= 0 && c.Network.Loss <= 1):
@@ -244,6 +361,12 @@ func (c *Config) validate() error {
 		return errors.New("heal.max must be positive")
 	case c.SampleInterval <= 0:
 		return errors.New("sample_interval must be positive")
+	case c.deleteRatio.set && !(c.deleteRatio.v >= 0 && c.deleteRatio.v <= 1):
+		return fmt.Errorf("delete_ratio %v is not in [0, 1]", c.deleteRatio.v)
+	case c.moveRatio.set && !(c.moveRatio.v >= 0 && c.moveRatio.v <= 1):
+		return fmt.Errorf("move_ratio %v is not in [0, 1]", c.moveRatio.v)
+	case c.deleteRatio.v+c.moveRatio.v > 1:
+		return fmt.Errorf("delete_ratio %v and move_ratio %v add up to more than 1", c.deleteRatio.v, c.moveRatio.v)
 	}
 	if err := c.checkBaseline(); err != nil {
 		return err
@@ -257,13 +380,14 @@ func (c *Config) validate() error {
 	return c.checkMix()
 }
 
-// checkBaseline requires the baseline (tech.md §9) to run in state mode
-// with a granularity, and its settings to have a baseline to apply to.
+// checkBaseline requires the baseline (tech.md §9) to have state mode in
+// the mode list, its only mode, and a granularity, and its settings to have
+// a baseline to apply to. Its combinations with other modes are skipped.
 func (c *Config) checkBaseline() error {
 	has := slices.Contains(c.Kind, "baseline")
 	switch {
-	case has && slices.ContainsFunc(c.Mode, func(m string) bool { return m != "state" }):
-		return errors.New("kind baseline runs only with mode state")
+	case has && !slices.Contains(c.Mode, "state"):
+		return errors.New("kind baseline runs only in mode state, which the mode list lacks")
 	case has && c.Baseline.Granularity == "":
 		return errors.New("kind baseline needs baseline.granularity")
 	case !has && c.Baseline.Granularity != "":
@@ -321,9 +445,10 @@ func (c *Config) checkPartitions() error {
 	return nil
 }
 
-// checkMix requires known op names, non-negative weights with a positive
-// total, only op kinds that every configured CRDT kind accepts, and a key
-// space for the ops that draw an element or key from it (tech.md §7).
+// checkMix requires known op names, finite non-negative weights with a
+// positive total, a configured kind for every op with a positive weight, an
+// op for every kind, the groups the ratios of the point rescale, and a key
+// space for the ops that draw an element or key from it (tech.md §7, §12.1).
 func (c *Config) checkMix() error {
 	var total float64
 	for _, name := range slices.Sorted(maps.Keys(c.Workload.Mix)) {
@@ -332,23 +457,99 @@ func (c *Config) checkMix() error {
 		if err != nil {
 			return fmt.Errorf("workload.mix: unknown op %q", name)
 		}
-		if w < 0 {
-			return fmt.Errorf("workload.mix: negative weight of %q", name)
+		if !(w >= 0) || math.IsInf(w, 0) {
+			return fmt.Errorf("workload.mix: weight %v of %q is not a finite non-negative number", w, name)
 		}
 		if w > 0 && (op == workload.OpAdd || op == workload.OpPut) && c.Workload.KeySpace < 1 {
 			return fmt.Errorf("workload.mix: op %q needs a key_space of at least 1", name)
 		}
 		total += w
-		for _, k := range c.Kind {
-			if w > 0 && !slices.Contains(kindOps[kindNames[k]], op) {
-				return fmt.Errorf("workload.mix: op %q does not apply to kind %s", name, k)
-			}
+		if w > 0 && !slices.ContainsFunc(c.Kind, func(k string) bool { return slices.Contains(kindOps[kindNames[k]], op) }) {
+			return fmt.Errorf("workload.mix: op %q applies to no configured kind", name)
 		}
 	}
 	if total <= 0 {
 		return errors.New("workload.mix needs a positive weight")
 	}
+	for _, k := range c.Kind {
+		mix, err := c.kindMix(k)
+		if err != nil {
+			return err
+		}
+		if len(mix) == 0 {
+			return fmt.Errorf("workload.mix: kind %s accepts no op with a positive weight", k)
+		}
+	}
 	return nil
+}
+
+// Op groups whose share in a kind's mix a sweep point can set (§12.1).
+const (
+	restOps = iota
+	removingOps
+	moveOps
+)
+
+func opGroup(op workload.OpKind) int {
+	switch op {
+	case workload.OpRemove, workload.OpDelete, workload.OpDeleteAt, workload.OpDeleteRecord:
+		return removingOps
+	case workload.OpMove, workload.OpMoveRecord:
+		return moveOps
+	}
+	return restOps
+}
+
+// kindMix returns the mix a kind runs: the ops of workload.mix with a
+// positive weight that the kind accepts. If the point sets delete_ratio or
+// move_ratio, the removing or move ops get that total weight and the ops of
+// no set group the rest, each group keeping its relative weights (§12.1).
+// Without a ratio the weights stay as written, so a kind that accepts every
+// op of the mix runs the trace of the whole mix.
+func (c *Config) kindMix(kind string) (map[workload.OpKind]float64, error) {
+	accepts := kindOps[kindNames[kind]]
+	mix := map[workload.OpKind]float64{}
+	for name, w := range c.Workload.Mix {
+		op, err := workload.ParseOpKind(name)
+		if err == nil && w > 0 && slices.Contains(accepts, op) {
+			mix[op] = w
+		}
+	}
+	if !c.deleteRatio.set && !c.moveRatio.set {
+		return mix, nil
+	}
+	group := func(op workload.OpKind) int {
+		switch g := opGroup(op); {
+		case g == removingOps && c.deleteRatio.set, g == moveOps && c.moveRatio.set:
+			return g
+		}
+		return restOps
+	}
+	// An unset ratio is 0, and the rest is computed like the sum that
+	// validatePoint bounds by 1, so it is never negative.
+	share := [3]float64{
+		restOps:     1 - (c.deleteRatio.v + c.moveRatio.v),
+		removingOps: c.deleteRatio.v,
+		moveOps:     c.moveRatio.v,
+	}
+	// Summed in op order: a float sum must not depend on map iteration.
+	var weight [3]float64
+	for _, op := range slices.Sorted(maps.Keys(mix)) {
+		weight[group(op)] += mix[op]
+	}
+	names := [3]string{restOps: "other", removingOps: "removing", moveOps: "move"}
+	for g := range share {
+		if share[g] > 0 && weight[g] == 0 {
+			return nil, fmt.Errorf("workload.mix: kind %s has no %s op with a positive weight to take the share %v", kind, names[g], share[g])
+		}
+	}
+	scaled := make(map[workload.OpKind]float64, len(mix))
+	for op, w := range mix {
+		if g := group(op); share[g] > 0 {
+			scaled[op] = w / weight[g] * share[g]
+		}
+	}
+	return scaled, nil
 }
 
 func checkNames[V any](field string, names []string, known map[string]V, supported func(string) bool) error {

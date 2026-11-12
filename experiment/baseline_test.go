@@ -147,17 +147,22 @@ func TestE0Baseline(t *testing.T) {
 	}
 }
 
-// Config rules of the baseline (tech.md §12.1): only state mode, a
-// granularity, and no baseline settings without the baseline.
+// Config rules of the baseline (tech.md §12.1): state mode in the mode
+// list, a granularity, and no baseline settings without the baseline.
 func TestLoadBaseline(t *testing.T) {
 	smoke := string(mustRead(t, smokePath))
 	src := withKind(t, smoke, "listdoc, baseline", recordMix)
-	if _, err := experiment.Load(strings.NewReader(withBaseline(src, "record", "1s"))); err != nil {
-		t.Fatalf("valid baseline config: %v", err)
+	for name, good := range map[string]string{
+		"state mode":       withBaseline(src, "record", "1s"),
+		"every mode":       strings.Replace(withBaseline(src, "record", "0s"), "mode: [state]", "mode: [state, delta, op]", 1),
+		"document records": withBaseline(src, "document", "0s"),
+	} {
+		if _, err := experiment.Load(strings.NewReader(good)); err != nil {
+			t.Errorf("%s: valid baseline config: %v", name, err)
+		}
 	}
 	for name, bad := range map[string]string{
-		"delta mode":     strings.Replace(withBaseline(src, "record", "0s"), "mode: [state]", "mode: [state, delta]", 1),
-		"op mode":        strings.Replace(withBaseline(src, "document", "0s"), "mode: [state]", "mode: [op]", 1),
+		"no state mode":  strings.Replace(withBaseline(src, "document", "0s"), "mode: [state]", "mode: [delta, op]", 1),
 		"no granularity": src,
 		"counter ops":    withBaseline(withKind(t, smoke, "baseline", "inc: 1"), "record", "0s"),
 	} {
