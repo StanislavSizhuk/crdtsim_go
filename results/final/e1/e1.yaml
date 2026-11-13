@@ -1,0 +1,107 @@
+name: e1
+description: >-
+  Metadata vs size (E1, M1): overhead per element of every kind in every
+  mode as the trace grows to about 10², 10³ and 10⁴ ops (8 replicas × 13,
+  125, 1250 ops), on a fault-free gossip network. Hypothesis: counters grow
+  with the replicas only, OR-Set and RGA grow with removals, op mode adds
+  its log.
+kind: [gcounter, pncounter, lwwreg, orset, ormap, rga, listdoc]
+mode: [state, delta, op]
+topology: [gossip]
+seeds: 10
+sweep:
+  ops_per_replica: [13, 125, 1250]
+replicas: 8
+network:
+  latency: {base: 50ms, jitter: 100ms}
+  loss: 0
+  dup: 0
+  partitions: []
+sync:
+  interval: 10s
+  fanout: 2
+  delta_buffer_max_bytes: 0
+workload:
+  duration: 1h
+  # Each kind runs the ops it accepts (tech.md §12.1); a quarter removals.
+  mix: {inc: 1, dec: 1, set: 1, add: 3, remove: 1, put: 3, delete: 1, insert: 3, delete_at: 1, add_record: 3, delete_record: 1, edit_field: 2}
+  key_space: 1000000
+  value_size: 16
+heal:
+  clean: true
+  max: 2h
+sample_interval: 1m
+series: []
+report:
+  table: [overhead_per_elem, state_overhead_per_elem, tombstones]
+  charts:
+    - id: overhead-gcounter
+      metric: overhead_per_elem
+      x: n
+      lines: [mode]
+      where: {kind: gcounter}
+      title: Накладні метадані на елемент, G-Counter
+      x_label: Операцій у трасі (8 реплік)
+      y_label: Накладні дані, Б/елемент
+      x_scale: 0.125
+      log_x: true
+    - id: overhead-pncounter
+      metric: overhead_per_elem
+      x: n
+      lines: [mode]
+      where: {kind: pncounter}
+      title: Накладні метадані на елемент, PN-Counter
+      x_label: Операцій у трасі (8 реплік)
+      y_label: Накладні дані, Б/елемент
+      x_scale: 0.125
+      log_x: true
+    - id: overhead-lwwreg
+      metric: overhead_per_elem
+      x: n
+      lines: [mode]
+      where: {kind: lwwreg}
+      title: Накладні метадані на елемент, LWW-Register
+      x_label: Операцій у трасі (8 реплік)
+      y_label: Накладні дані, Б/елемент
+      x_scale: 0.125
+      log_x: true
+    - id: overhead-orset
+      metric: overhead_per_elem
+      x: n
+      lines: [mode]
+      where: {kind: orset}
+      title: Накладні метадані на елемент, OR-Set
+      x_label: Операцій у трасі (8 реплік)
+      y_label: Накладні дані, Б/елемент
+      x_scale: 0.125
+      log_x: true
+    - id: overhead-ormap
+      metric: overhead_per_elem
+      x: n
+      lines: [mode]
+      where: {kind: ormap}
+      title: Накладні метадані на елемент, OR-Map
+      x_label: Операцій у трасі (8 реплік)
+      y_label: Накладні дані, Б/елемент
+      x_scale: 0.125
+      log_x: true
+    - id: overhead-rga
+      metric: overhead_per_elem
+      x: n
+      lines: [mode]
+      where: {kind: rga}
+      title: Накладні метадані на елемент, RGA
+      x_label: Операцій у трасі (8 реплік)
+      y_label: Накладні дані, Б/елемент
+      x_scale: 0.125
+      log_x: true
+    - id: overhead-listdoc
+      metric: overhead_per_elem
+      x: n
+      lines: [mode]
+      where: {kind: listdoc}
+      title: Накладні метадані на елемент, ListDoc
+      x_label: Операцій у трасі (8 реплік)
+      y_label: Накладні дані, Б/елемент
+      x_scale: 0.125
+      log_x: true

@@ -1,0 +1,11 @@
+{
+  "commit": "0e1e2570f23eebc26499bcdbc30b857630309c88",
+  "image_id": "sha256:1dcfbe5ca4089bd372b7bc99a6b2afe4e89308e46fc2c64bb6cbebbcd7e7eb69",
+  "go_version": "1.26.10",
+  "cpu_model": "11th Gen Intel(R) Core(TM) i5-11400H @ 2.70GHz",
+  "cpu_cores": 12,
+  "ram_bytes": 16654741504,
+  "host_os": "Linux 6.6.87.2-microsoft-standard-WSL2 x86_64",
+  "docker_version": "29.2.1",
+  "date": "2026-11-13T02:09:03Z"
+}
