@@ -76,7 +76,7 @@ exp: host-env results-dir
 	$(COMPOSE) run --rm sim sweep -config experiments/$(E).yaml -out $(RESULTS)/$(E) -workers $(SIM_CPUS)
 
 exp-all:
-	@for e in $(EXPERIMENTS); do $(MAKE) --no-print-directory exp E=$$e; done
+	@for e in $(EXPERIMENTS); do $(MAKE) -C "$(CURDIR)" --no-print-directory exp E=$$e; done
 
 # Other containers would compete for the CPU and skew E6 (tech.md §15.6).
 bench: host-env results-dir
@@ -90,17 +90,24 @@ view: host-env
 	$(COMPOSE) --profile view up report-view
 
 # Final data must be traceable to one commit and one image (tech.md §11, §15.6).
+# Every step runs from the absolute project directory: on a WSL drvfs mount the
+# shell of an hours-long run can lose its working directory, and git, which
+# needs it, then left the commit and image ID of meta.json empty. The run
+# fails if they are empty anyway.
 exp-final: host-env
 	@test -z "$$(git status --porcelain)" || { echo "exp-final refuses to run on a dirty git tree" >&2; exit 1; }
-	$(MAKE) --no-print-directory image
-	$(MAKE) --no-print-directory verify exp-all bench RESULTS=results/final
-	for e in e0 $(EXPERIMENTS) e6; do cp experiments/$$e.yaml results/final/$$e/; done
-	$(MAKE) --no-print-directory -s meta > results/final/meta.json
+	$(MAKE) -C "$(CURDIR)" --no-print-directory image
+	$(MAKE) -C "$(CURDIR)" --no-print-directory verify exp-all bench RESULTS=results/final
+	cd "$(CURDIR)" && for e in e0 $(EXPERIMENTS) e6; do cp experiments/$$e.yaml results/final/$$e/; done
+	$(MAKE) -C "$(CURDIR)" --no-print-directory -s meta VCS_REF=$(VCS_REF) > "$(CURDIR)/results/final/meta.json"
+	@grep -Eq '"commit": "[0-9a-f]{40}"' "$(CURDIR)/results/final/meta.json" && \
+	  grep -Eq '"image_id": "sha256:[0-9a-f]{64}"' "$(CURDIR)/results/final/meta.json" || \
+	  { echo "results/final/meta.json lacks the commit or the image ID" >&2; exit 1; }
 
 # Environment of a frozen run as JSON; Linux sources first, macOS fallbacks second.
 meta:
 	@printf '{\n'
-	@printf '  "commit": "%s",\n' "$$(git rev-parse HEAD)"
+	@printf '  "commit": "%s",\n' "$$(git -C "$(CURDIR)" rev-parse HEAD)"
 	@printf '  "image_id": "%s",\n' "$$(docker image inspect -f '{{.Id}}' crdtsim:$(VCS_REF))"
 	@printf '  "go_version": "%s",\n' "$(GO_VERSION)"
 	@printf '  "cpu_model": "%s",\n' "$$({ grep -m1 'model name' /proc/cpuinfo 2>/dev/null || sysctl -n machdep.cpu.brand_string; } | sed 's/^model name[[:space:]]*:[[:space:]]*//')"
