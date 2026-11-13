@@ -65,7 +65,7 @@ func TestDescribe(t *testing.T) {
 }
 
 // Log axes label 1, 2 and 5 times the powers of ten in plain numbers, and
-// only the powers over more than three decades.
+// only the powers on an axis wider than 2.5 decades.
 func TestLogTicks(t *testing.T) {
 	labels := func(lo, hi float64) []string {
 		var l []string
@@ -84,5 +84,13 @@ func TestLogTicks(t *testing.T) {
 	}
 	if got, want := labels(10, 1e8), []string{"10", "100", "1000", "10000", "100000", "1e+06", "1e+07", "1e+08"}; !slices.Equal(got, want) {
 		t.Errorf("10..1e8: %q, want %q", got, want)
+	}
+	// E6 sizes, three decades: dense labels collided there.
+	if got, want := labels(100, 100_000), []string{"100", "1000", "10000", "100000"}; !slices.Equal(got, want) {
+		t.Errorf("100..1e5: %q, want %q", got, want)
+	}
+	// E1 op counts, two decades: still dense.
+	if got, want := labels(104, 10_000), []string{"200", "500", "1000", "2000", "5000", "10000"}; !slices.Equal(got, want) {
+		t.Errorf("104..1e4: %q, want %q", got, want)
 	}
 }

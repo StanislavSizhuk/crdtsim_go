@@ -377,8 +377,9 @@ func (plainTicks) Ticks(lo, hi float64) []plot.Tick {
 
 // logTicks mark 1, 2 and 5 times the powers of ten, labelled in plain
 // numbers ("20", "0.5", "1e+06" only from a million on), with minor ticks
-// at the other multiples. Over more than three decades only the powers of
-// ten get labels, so the labels never collide.
+// at the other multiples. On an axis wider than 2.5 decades only the powers
+// of ten get labels: over the three decades of E6, "50000" and "100000"
+// collide.
 type logTicks struct{}
 
 func (logTicks) Ticks(lo, hi float64) []plot.Tick {
@@ -386,7 +387,7 @@ func (logTicks) Ticks(lo, hi float64) []plot.Tick {
 		return nil
 	}
 	first, last := math.Floor(math.Log10(lo)), math.Ceil(math.Log10(hi))
-	dense := last-first <= 3
+	dense := math.Log10(hi/lo) <= 2.5
 	var ticks []plot.Tick
 	for e := first; e <= last; e++ {
 		p := math.Pow(10, e)
