@@ -1,0 +1,54 @@
+name: e5
+description: >-
+  Convergence time vs loss (E5, M5): time from the end of the workload until
+  every ListDoc replica matches the oracle, for 16 replicas in every mode
+  and both topologies with 0–50% loss that lasts into the heal phase.
+  Hypothesis: op is more sensitive to loss because of delivery order;
+  gossip is slower than star.
+kind: [listdoc]
+mode: [state, delta, op]
+topology: [star, gossip]
+seeds: 10
+sweep:
+  loss: [0, 0.1, 0.3, 0.5]
+replicas: 16
+network:
+  latency: {base: 50ms, jitter: 100ms}
+  loss: 0
+  dup: 0.02
+  partitions: []
+sync:
+  interval: 10s
+  fanout: 2
+  delta_buffer_max_bytes: 0
+workload:
+  ops_per_replica: 30
+  duration: 30m
+  mix: {add_record: 3, delete_record: 1, edit_field: 4, move_record: 1}
+  key_space: 1
+  value_size: 16
+heal:
+  clean: false
+  max: 6h
+sample_interval: 10s
+series: []
+report:
+  table: [convergence_ms, convergence_rounds, heal_msgs]
+  charts:
+    - id: convergence
+      metric: convergence_ms
+      x: loss
+      lines: [mode]
+      panels: topo
+      title: Час збіжності після навантаження, ListDoc
+      x_label: Частка втрачених повідомлень
+      y_label: Час до збіжності, с
+      y_scale: 1000
+    - id: rounds
+      metric: convergence_rounds
+      x: loss
+      lines: [mode]
+      panels: topo
+      title: Раундів синхронізації до збіжності, ListDoc
+      x_label: Частка втрачених повідомлень
+      y_label: Раундів на пристрій

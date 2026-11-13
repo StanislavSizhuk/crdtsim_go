@@ -1,0 +1,49 @@
+name: e8
+description: >-
+  Concurrent moves (E8, M8): extra copies of ListDoc records per MoveRecord
+  for a share of moves from 0.05 to 0.4 and N = 4, 8, 16 replicas with 200
+  ops each in one hour on a gossip network with flaps. Move is delete + insert (D6), so concurrent
+  moves of one record duplicate it. Semantics are the same in every mode
+  (D3), so delta mode stands for all. Hypothesis: duplicates grow with
+  concurrency.
+kind: [listdoc]
+mode: [delta]
+topology: [gossip]
+seeds: 10
+sweep:
+  move_ratio: [0.05, 0.1, 0.2, 0.4]
+  replicas: [4, 8, 16]
+replicas: 8
+network:
+  latency: {base: 50ms, jitter: 100ms}
+  loss: 0.05
+  dup: 0
+  partitions: []
+offline:
+  flap_online_mean: 30m
+  flap_offline_mean: 5m
+sync:
+  interval: 10s
+  fanout: 2
+  delta_buffer_max_bytes: 0
+workload:
+  ops_per_replica: 200
+  duration: 1h
+  mix: {add_record: 3, delete_record: 1, edit_field: 3, move_record: 1}
+  key_space: 1
+  value_size: 16
+heal:
+  clean: false
+  max: 2h
+sample_interval: 1m
+series: []
+report:
+  table: [move_duplicates]
+  charts:
+    - id: duplicates
+      metric: move_duplicates
+      x: move_ratio
+      lines: [replicas]
+      title: Дублікати записів після конкурентних переміщень
+      x_label: Частка операцій MoveRecord
+      y_label: Зайвих копій на MoveRecord

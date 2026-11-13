@@ -1,0 +1,590 @@
+goos: linux
+goarch: amd64
+pkg: github.com/StanislavSizhuk/crdtsim/baseline
+cpu: 11th Gen Intel(R) Core(TM) i5-11400H @ 2.70GHz
+                                │ results/final/e6/bench.txt │
+                                │           sec/op           │
+JoinFull/document/n=100                         4.508µ ±  7%
+JoinFull/document/n=1000                        47.74µ ± 14%
+JoinFull/record/n=100                           7.499µ ±  7%
+JoinFull/record/n=1000                          90.58µ ± 13%
+JoinDelta/document/n=100                        58.86n ± 25%
+JoinDelta/document/n=1000                       57.55n ±  7%
+JoinDelta/record/n=100                          126.4n ± 13%
+JoinDelta/record/n=1000                         118.7n ±  6%
+MarshalBinary/document/n=100                    23.10µ ±  7%
+MarshalBinary/document/n=1000                   229.0µ ±  9%
+MarshalBinary/record/n=100                      38.46µ ±  8%
+MarshalBinary/record/n=1000                     467.0µ ± 17%
+UnmarshalBinary/document/n=100                  27.29µ ±  3%
+UnmarshalBinary/document/n=1000                 273.3µ ± 11%
+UnmarshalBinary/record/n=100                    29.53µ ±  4%
+UnmarshalBinary/record/n=1000                   306.3µ ± 29%
+geomean                                         11.02µ
+
+                                │ results/final/e6/bench.txt │
+                                │            B/op            │
+JoinFull/document/n=100                        0.000 ±  0%
+JoinFull/document/n=1000                       15.00 ± 13%
+JoinFull/record/n=100                          0.000 ±  0%
+JoinFull/record/n=1000                         51.00 ± 29%
+JoinDelta/document/n=100                       0.000 ±  0%
+JoinDelta/document/n=1000                      0.000 ±  0%
+JoinDelta/record/n=100                         0.000 ±  0%
+JoinDelta/record/n=1000                        0.000 ±  0%
+MarshalBinary/document/n=100                 15.27Ki ±  0%
+MarshalBinary/document/n=1000                181.1Ki ±  0%
+MarshalBinary/record/n=100                   23.70Ki ±  0%
+MarshalBinary/record/n=1000                  255.5Ki ±  0%
+UnmarshalBinary/document/n=100               48.66Ki ±  0%
+UnmarshalBinary/document/n=1000              490.9Ki ±  0%
+UnmarshalBinary/record/n=100                 47.24Ki ±  0%
+UnmarshalBinary/record/n=1000                524.5Ki ±  0%
+geomean                                                    ¹
+¹ summaries must be >0 to compute geomean
+
+                                │ results/final/e6/bench.txt │
+                                │         allocs/op          │
+JoinFull/document/n=100                         0.000 ± 0%
+JoinFull/document/n=1000                        0.000 ± 0%
+JoinFull/record/n=100                           0.000 ± 0%
+JoinFull/record/n=1000                          0.000 ± 0%
+JoinDelta/document/n=100                        0.000 ± 0%
+JoinDelta/document/n=1000                       0.000 ± 0%
+JoinDelta/record/n=100                          0.000 ± 0%
+JoinDelta/record/n=1000                         0.000 ± 0%
+MarshalBinary/document/n=100                    371.0 ± 0%
+MarshalBinary/document/n=1000                  3.619k ± 0%
+MarshalBinary/record/n=100                      383.0 ± 0%
+MarshalBinary/record/n=1000                    3.634k ± 0%
+UnmarshalBinary/document/n=100                  461.0 ± 0%
+UnmarshalBinary/document/n=1000                4.516k ± 0%
+UnmarshalBinary/record/n=100                    464.0 ± 0%
+UnmarshalBinary/record/n=1000                  4.606k ± 0%
+geomean                                                    ¹
+¹ summaries must be >0 to compute geomean
+
+pkg: github.com/StanislavSizhuk/crdtsim/crdt/gcounter
+                         │ results/final/e6/bench.txt │
+                         │           sec/op           │
+JoinFull/n=100                           1.216µ ±  8%
+JoinFull/n=1000                          15.01µ ± 15%
+JoinFull/n=10000                         177.6µ ± 18%
+JoinFull/n=100000                        2.123m ± 17%
+JoinDelta/n=100                          44.04n ± 13%
+JoinDelta/n=1000                         42.48n ±  7%
+JoinDelta/n=10000                        44.02n ± 13%
+JoinDelta/n=100000                       47.33n ± 11%
+ApplyOp/n=100                            9.260n ± 20%
+ApplyOp/n=1000                           9.089n ±  4%
+ApplyOp/n=10000                          9.214n ± 11%
+ApplyOp/n=100000                         9.210n ±  6%
+MarshalBinary/n=100                      7.636µ ± 14%
+MarshalBinary/n=1000                     93.12µ ±  9%
+MarshalBinary/n=10000                    1.045m ±  5%
+MarshalBinary/n=100000                   11.73m ± 13%
+UnmarshalBinary/n=100                    2.250µ ±  6%
+UnmarshalBinary/n=1000                   25.04µ ± 15%
+UnmarshalBinary/n=10000                  228.9µ ±  9%
+UnmarshalBinary/n=100000                 3.220m ± 11%
+geomean                                  3.484µ
+
+                         │ results/final/e6/bench.txt │
+                         │            B/op            │
+JoinFull/n=100                           0.000 ± 0%
+JoinFull/n=1000                          0.000 ± 0%
+JoinFull/n=10000                         0.000 ± 0%
+JoinFull/n=100000                        0.000 ± 0%
+JoinDelta/n=100                          0.000 ± 0%
+JoinDelta/n=1000                         0.000 ± 0%
+JoinDelta/n=10000                        0.000 ± 0%
+JoinDelta/n=100000                       0.000 ± 0%
+ApplyOp/n=100                            0.000 ± 0%
+ApplyOp/n=1000                           0.000 ± 0%
+ApplyOp/n=10000                          0.000 ± 0%
+ApplyOp/n=100000                         0.000 ± 0%
+MarshalBinary/n=100                    1.547Ki ± 0%
+MarshalBinary/n=1000                   20.92Ki ± 0%
+MarshalBinary/n=10000                  288.7Ki ± 0%
+MarshalBinary/n=100000                 3.766Mi ± 0%
+UnmarshalBinary/n=100                  2.336Ki ± 0%
+UnmarshalBinary/n=1000                 36.12Ki ± 0%
+UnmarshalBinary/n=10000                288.7Ki ± 0%
+UnmarshalBinary/n=100000               2.255Mi ± 0%
+geomean                                             ¹
+¹ summaries must be >0 to compute geomean
+
+                         │ results/final/e6/bench.txt │
+                         │         allocs/op          │
+JoinFull/n=100                           0.000 ± 0%
+JoinFull/n=1000                          0.000 ± 0%
+JoinFull/n=10000                         0.000 ± 0%
+JoinFull/n=100000                        0.000 ± 0%
+JoinDelta/n=100                          0.000 ± 0%
+JoinDelta/n=1000                         0.000 ± 0%
+JoinDelta/n=10000                        0.000 ± 0%
+JoinDelta/n=100000                       0.000 ± 0%
+ApplyOp/n=100                            0.000 ± 0%
+ApplyOp/n=1000                           0.000 ± 0%
+ApplyOp/n=10000                          0.000 ± 0%
+ApplyOp/n=100000                         0.000 ± 0%
+MarshalBinary/n=100                      16.00 ± 0%
+MarshalBinary/n=1000                     25.00 ± 0%
+MarshalBinary/n=10000                    40.00 ± 0%
+MarshalBinary/n=100000                   58.00 ± 0%
+UnmarshalBinary/n=100                    4.000 ± 0%
+UnmarshalBinary/n=1000                   6.000 ± 0%
+UnmarshalBinary/n=10000                  34.00 ± 0%
+UnmarshalBinary/n=100000                 258.0 ± 0%
+geomean                                             ¹
+¹ summaries must be >0 to compute geomean
+
+pkg: github.com/StanislavSizhuk/crdtsim/crdt/listdoc
+                         │ results/final/e6/bench.txt │
+                         │           sec/op           │
+JoinFull/n=100                           11.52µ ± 14%
+JoinFull/n=1000                          131.7µ ±  8%
+JoinFull/n=10000                         3.864m ± 30%
+JoinFull/n=100000                        77.16m ± 11%
+JoinDelta/n=100                          176.2n ±  9%
+JoinDelta/n=1000                         174.1n ±  8%
+JoinDelta/n=10000                        174.0n ± 10%
+JoinDelta/n=100000                       183.3n ± 17%
+ApplyOp/n=100                            6.474µ ± 26%
+ApplyOp/n=1000                           6.624µ ± 19%
+ApplyOp/n=10000                          13.97µ ±  5%
+ApplyOp/n=100000                         93.19µ ±  4%
+MarshalBinary/n=100                      57.00µ ± 10%
+MarshalBinary/n=1000                     747.4µ ± 16%
+MarshalBinary/n=10000                    9.942m ± 22%
+MarshalBinary/n=100000                   152.3m ± 19%
+UnmarshalBinary/n=100                    48.00µ ±  3%
+UnmarshalBinary/n=1000                   560.1µ ± 13%
+UnmarshalBinary/n=10000                  6.325m ± 11%
+UnmarshalBinary/n=100000                 85.00m ± 22%
+geomean                                  104.3µ
+
+                         │ results/final/e6/bench.txt │
+                         │            B/op            │
+JoinFull/n=100                          0.000 ±  0%
+JoinFull/n=1000                         100.0 ±  8%
+JoinFull/n=10000                      28.79Ki ± 35%
+JoinFull/n=100000                     5.499Mi ± 12%
+JoinDelta/n=100                         0.000 ±  0%
+JoinDelta/n=1000                        0.000 ±  0%
+JoinDelta/n=10000                       0.000 ±  0%
+JoinDelta/n=100000                      0.000 ±  0%
+ApplyOp/n=100                         3.143Ki ±  2%
+ApplyOp/n=1000                        3.120Ki ±  1%
+ApplyOp/n=10000                       3.105Ki ±  1%
+ApplyOp/n=100000                      3.351Ki ±  4%
+MarshalBinary/n=100                   38.62Ki ±  0%
+MarshalBinary/n=1000                  443.4Ki ±  0%
+MarshalBinary/n=10000                 5.325Mi ±  0%
+MarshalBinary/n=100000                61.16Mi ±  0%
+UnmarshalBinary/n=100                 78.66Ki ±  0%
+UnmarshalBinary/n=1000                901.8Ki ±  0%
+UnmarshalBinary/n=10000               8.271Mi ±  0%
+UnmarshalBinary/n=100000              78.44Mi ±  0%
+geomean                                             ¹
+¹ summaries must be >0 to compute geomean
+
+                         │ results/final/e6/bench.txt │
+                         │         allocs/op          │
+JoinFull/n=100                          0.000 ±  0%
+JoinFull/n=1000                         0.000 ±  0%
+JoinFull/n=10000                        135.5 ± 35%
+JoinFull/n=100000                      28.65k ± 13%
+JoinDelta/n=100                         0.000 ±  0%
+JoinDelta/n=1000                        0.000 ±  0%
+JoinDelta/n=10000                       0.000 ±  0%
+JoinDelta/n=100000                      0.000 ±  0%
+ApplyOp/n=100                           81.00 ±  0%
+ApplyOp/n=1000                          82.00 ±  0%
+ApplyOp/n=10000                         82.00 ±  0%
+ApplyOp/n=100000                        82.00 ±  0%
+MarshalBinary/n=100                     462.0 ±  0%
+MarshalBinary/n=1000                   4.091k ±  0%
+MarshalBinary/n=10000                  40.13k ±  0%
+MarshalBinary/n=100000                 400.2k ±  0%
+UnmarshalBinary/n=100                   527.0 ±  0%
+UnmarshalBinary/n=1000                 5.042k ±  0%
+UnmarshalBinary/n=10000                50.16k ±  0%
+UnmarshalBinary/n=100000               501.1k ±  0%
+geomean                                             ¹
+¹ summaries must be >0 to compute geomean
+
+pkg: github.com/StanislavSizhuk/crdtsim/crdt/lwwreg
+                         │ results/final/e6/bench.txt │
+                         │           sec/op           │
+JoinFull/n=100                           6.244n ± 12%
+JoinFull/n=1000                          15.08n ±  5%
+JoinFull/n=10000                         111.7n ±  6%
+JoinFull/n=100000                        1.599µ ± 22%
+JoinDelta/n=100                          73.30n ± 22%
+JoinDelta/n=1000                         285.7n ±  3%
+JoinDelta/n=10000                        1.949µ ±  3%
+JoinDelta/n=100000                       22.61µ ± 10%
+ApplyOp/n=100                            77.78n ± 14%
+ApplyOp/n=1000                           211.4n ±  6%
+ApplyOp/n=10000                          1.363µ ± 18%
+ApplyOp/n=100000                         15.74µ ± 14%
+MarshalBinary/n=100                      60.67n ± 13%
+MarshalBinary/n=1000                     185.4n ± 12%
+MarshalBinary/n=10000                    941.6n ± 15%
+MarshalBinary/n=100000                   10.73µ ±  6%
+UnmarshalBinary/n=100                    60.54n ±  8%
+UnmarshalBinary/n=1000                   179.6n ± 11%
+UnmarshalBinary/n=10000                  1.161µ ± 27%
+UnmarshalBinary/n=100000                 11.23µ ± 19%
+geomean                                  443.9n
+
+                         │ results/final/e6/bench.txt │
+                         │            B/op            │
+JoinFull/n=100                           0.000 ± 0%
+JoinFull/n=1000                          0.000 ± 0%
+JoinFull/n=10000                         0.000 ± 0%
+JoinFull/n=100000                        0.000 ± 0%
+JoinDelta/n=100                          224.0 ± 0%
+JoinDelta/n=1000                       2.000Ki ± 0%
+JoinDelta/n=10000                      20.00Ki ± 0%
+JoinDelta/n=100000                     208.0Ki ± 0%
+ApplyOp/n=100                            112.0 ± 0%
+ApplyOp/n=1000                         1.000Ki ± 0%
+ApplyOp/n=10000                        10.00Ki ± 0%
+ApplyOp/n=100000                       104.0Ki ± 0%
+MarshalBinary/n=100                      120.0 ± 0%
+MarshalBinary/n=1000                   1.008Ki ± 0%
+MarshalBinary/n=10000                  10.01Ki ± 0%
+MarshalBinary/n=100000                 104.0Ki ± 0%
+UnmarshalBinary/n=100                    112.0 ± 0%
+UnmarshalBinary/n=1000                 1.000Ki ± 0%
+UnmarshalBinary/n=10000                10.00Ki ± 0%
+UnmarshalBinary/n=100000               104.0Ki ± 0%
+geomean                                             ¹
+¹ summaries must be >0 to compute geomean
+
+                         │ results/final/e6/bench.txt │
+                         │         allocs/op          │
+JoinFull/n=100                           0.000 ± 0%
+JoinFull/n=1000                          0.000 ± 0%
+JoinFull/n=10000                         0.000 ± 0%
+JoinFull/n=100000                        0.000 ± 0%
+JoinDelta/n=100                          2.000 ± 0%
+JoinDelta/n=1000                         2.000 ± 0%
+JoinDelta/n=10000                        2.000 ± 0%
+JoinDelta/n=100000                       2.000 ± 0%
+ApplyOp/n=100                            1.000 ± 0%
+ApplyOp/n=1000                           1.000 ± 0%
+ApplyOp/n=10000                          1.000 ± 0%
+ApplyOp/n=100000                         1.000 ± 0%
+MarshalBinary/n=100                      2.000 ± 0%
+MarshalBinary/n=1000                     2.000 ± 0%
+MarshalBinary/n=10000                    2.000 ± 0%
+MarshalBinary/n=100000                   2.000 ± 0%
+UnmarshalBinary/n=100                    1.000 ± 0%
+UnmarshalBinary/n=1000                   1.000 ± 0%
+UnmarshalBinary/n=10000                  1.000 ± 0%
+UnmarshalBinary/n=100000                 1.000 ± 0%
+geomean                                             ¹
+¹ summaries must be >0 to compute geomean
+
+pkg: github.com/StanislavSizhuk/crdtsim/crdt/ormap
+                         │ results/final/e6/bench.txt │
+                         │           sec/op           │
+JoinFull/n=100                           8.597µ ± 14%
+JoinFull/n=1000                          99.50µ ± 20%
+JoinFull/n=10000                         2.534m ± 11%
+JoinFull/n=100000                        55.22m ± 26%
+JoinDelta/n=100                          121.5n ± 15%
+JoinDelta/n=1000                         113.0n ±  6%
+JoinDelta/n=10000                        113.9n ±  3%
+JoinDelta/n=100000                       114.3n ±  7%
+ApplyOp/n=100                            1.057µ ±  9%
+ApplyOp/n=1000                           1.081µ ±  6%
+ApplyOp/n=10000                          1.253µ ±  7%
+ApplyOp/n=100000                         1.543µ ± 11%
+MarshalBinary/n=100                      47.81µ ± 18%
+MarshalBinary/n=1000                     552.2µ ± 18%
+MarshalBinary/n=10000                    6.317m ±  4%
+MarshalBinary/n=100000                   85.42m ±  8%
+UnmarshalBinary/n=100                    41.52µ ± 13%
+UnmarshalBinary/n=1000                   463.7µ ± 11%
+UnmarshalBinary/n=10000                  5.815m ± 17%
+UnmarshalBinary/n=100000                 73.90m ±  6%
+geomean                                  48.67µ
+
+                         │ results/final/e6/bench.txt │
+                         │            B/op            │
+JoinFull/n=100                          0.000 ±  0%
+JoinFull/n=1000                         2.000 ± 50%
+JoinFull/n=10000                        804.5 ± 12%
+JoinFull/n=100000                     180.3Ki ± 27%
+JoinDelta/n=100                         0.000 ±  0%
+JoinDelta/n=1000                        0.000 ±  0%
+JoinDelta/n=10000                       0.000 ±  0%
+JoinDelta/n=100000                      0.000 ±  0%
+ApplyOp/n=100                          1008.0 ±  0%
+ApplyOp/n=1000                         1008.0 ±  0%
+ApplyOp/n=10000                        1008.0 ±  0%
+ApplyOp/n=100000                       1008.0 ±  0%
+MarshalBinary/n=100                   25.84Ki ±  0%
+MarshalBinary/n=1000                  274.5Ki ±  0%
+MarshalBinary/n=10000                 3.011Mi ±  0%
+MarshalBinary/n=100000                38.09Mi ±  0%
+UnmarshalBinary/n=100                 64.77Ki ±  0%
+UnmarshalBinary/n=1000                706.4Ki ±  0%
+UnmarshalBinary/n=10000               6.633Mi ±  0%
+UnmarshalBinary/n=100000              64.31Mi ±  0%
+geomean                                             ¹
+¹ summaries must be >0 to compute geomean
+
+                         │ results/final/e6/bench.txt │
+                         │         allocs/op          │
+JoinFull/n=100                          0.000 ±  0%
+JoinFull/n=1000                         0.000 ±  0%
+JoinFull/n=10000                        22.00 ± 14%
+JoinFull/n=100000                      5.796k ± 27%
+JoinDelta/n=100                         0.000 ±  0%
+JoinDelta/n=1000                        0.000 ±  0%
+JoinDelta/n=10000                       0.000 ±  0%
+JoinDelta/n=100000                      0.000 ±  0%
+ApplyOp/n=100                           15.00 ±  0%
+ApplyOp/n=1000                          15.00 ±  0%
+ApplyOp/n=10000                         15.00 ±  0%
+ApplyOp/n=100000                        15.00 ±  0%
+MarshalBinary/n=100                     442.0 ±  0%
+MarshalBinary/n=1000                   4.146k ±  0%
+MarshalBinary/n=10000                  41.07k ±  0%
+MarshalBinary/n=100000                 410.1k ±  0%
+UnmarshalBinary/n=100                   427.0 ±  0%
+UnmarshalBinary/n=1000                 4.130k ±  0%
+UnmarshalBinary/n=10000                41.12k ±  0%
+UnmarshalBinary/n=100000               410.9k ±  0%
+geomean                                             ¹
+¹ summaries must be >0 to compute geomean
+
+pkg: github.com/StanislavSizhuk/crdtsim/crdt/orset
+                         │ results/final/e6/bench.txt │
+                         │           sec/op           │
+JoinFull/n=100                           7.635µ ±  6%
+JoinFull/n=1000                          78.33µ ±  6%
+JoinFull/n=10000                         1.403m ± 15%
+JoinFull/n=100000                        44.58m ± 25%
+JoinDelta/n=100                          115.5n ± 13%
+JoinDelta/n=1000                         112.0n ± 28%
+JoinDelta/n=10000                        114.1n ± 12%
+JoinDelta/n=100000                       110.5n ±  6%
+ApplyOp/n=100                            646.9n ±  4%
+ApplyOp/n=1000                           647.8n ±  7%
+ApplyOp/n=10000                          699.4n ± 30%
+ApplyOp/n=100000                         840.7n ±  8%
+MarshalBinary/n=100                      34.31µ ± 27%
+MarshalBinary/n=1000                     403.9µ ± 24%
+MarshalBinary/n=10000                    4.778m ± 11%
+MarshalBinary/n=100000                   59.98m ±  5%
+UnmarshalBinary/n=100                    34.74µ ±  9%
+UnmarshalBinary/n=1000                   400.4µ ±  9%
+UnmarshalBinary/n=10000                  4.302m ±  8%
+UnmarshalBinary/n=100000                 51.85m ±  5%
+geomean                                  36.59µ
+
+                         │ results/final/e6/bench.txt │
+                         │            B/op            │
+JoinFull/n=100                          0.000 ±  0%
+JoinFull/n=1000                         0.000 ±  0%
+JoinFull/n=10000                        118.5 ± 11%
+JoinFull/n=100000                     32.82Ki ± 30%
+JoinDelta/n=100                         0.000 ±  0%
+JoinDelta/n=1000                        0.000 ±  0%
+JoinDelta/n=10000                       0.000 ±  0%
+JoinDelta/n=100000                      0.000 ±  0%
+ApplyOp/n=100                           600.0 ±  0%
+ApplyOp/n=1000                          600.0 ±  0%
+ApplyOp/n=10000                         600.0 ±  0%
+ApplyOp/n=100000                        600.0 ±  0%
+MarshalBinary/n=100                   16.02Ki ±  0%
+MarshalBinary/n=1000                  162.1Ki ±  0%
+MarshalBinary/n=10000                 1.937Mi ±  0%
+MarshalBinary/n=100000                23.13Mi ±  0%
+UnmarshalBinary/n=100                 36.02Ki ±  0%
+UnmarshalBinary/n=1000                420.4Ki ±  0%
+UnmarshalBinary/n=10000               3.819Mi ±  0%
+UnmarshalBinary/n=100000              35.59Mi ±  0%
+geomean                                             ¹
+¹ summaries must be >0 to compute geomean
+
+                         │ results/final/e6/bench.txt │
+                         │         allocs/op          │
+JoinFull/n=100                          0.000 ±  0%
+JoinFull/n=1000                         0.000 ±  0%
+JoinFull/n=10000                        0.000 ±  0%
+JoinFull/n=100000                       2.000 ± 50%
+JoinDelta/n=100                         0.000 ±  0%
+JoinDelta/n=1000                        0.000 ±  0%
+JoinDelta/n=10000                       0.000 ±  0%
+JoinDelta/n=100000                      0.000 ±  0%
+ApplyOp/n=100                           10.00 ±  0%
+ApplyOp/n=1000                          10.00 ±  0%
+ApplyOp/n=10000                         10.00 ±  0%
+ApplyOp/n=100000                        10.00 ±  0%
+MarshalBinary/n=100                     428.0 ±  0%
+MarshalBinary/n=1000                   4.041k ±  0%
+MarshalBinary/n=10000                  40.06k ±  0%
+MarshalBinary/n=100000                 400.1k ±  0%
+UnmarshalBinary/n=100                   317.0 ±  0%
+UnmarshalBinary/n=1000                 3.030k ±  0%
+UnmarshalBinary/n=10000                30.12k ±  0%
+UnmarshalBinary/n=100000               300.8k ±  0%
+geomean                                             ¹
+¹ summaries must be >0 to compute geomean
+
+pkg: github.com/StanislavSizhuk/crdtsim/crdt/pncounter
+                         │ results/final/e6/bench.txt │
+                         │           sec/op           │
+JoinFull/n=100                           2.414µ ± 13%
+JoinFull/n=1000                          28.81µ ± 10%
+JoinFull/n=10000                         308.6µ ±  5%
+JoinFull/n=100000                        5.927m ± 28%
+JoinDelta/n=100                          48.21n ± 14%
+JoinDelta/n=1000                         46.69n ±  3%
+JoinDelta/n=10000                        47.70n ±  8%
+JoinDelta/n=100000                       47.53n ±  5%
+ApplyOp/n=100                            10.15n ±  4%
+ApplyOp/n=1000                           10.23n ±  7%
+ApplyOp/n=10000                          10.39n ± 14%
+ApplyOp/n=100000                         10.07n ±  6%
+MarshalBinary/n=100                      15.91µ ± 11%
+MarshalBinary/n=1000                     192.6µ ±  8%
+MarshalBinary/n=10000                    2.149m ± 26%
+MarshalBinary/n=100000                   22.22m ±  2%
+UnmarshalBinary/n=100                    4.413µ ± 10%
+UnmarshalBinary/n=1000                   45.41µ ± 18%
+UnmarshalBinary/n=10000                  455.4µ ± 14%
+UnmarshalBinary/n=100000                 7.839m ± 23%
+geomean                                  5.539µ
+
+                         │ results/final/e6/bench.txt │
+                         │            B/op            │
+JoinFull/n=100                           0.000 ± 0%
+JoinFull/n=1000                          0.000 ± 0%
+JoinFull/n=10000                         0.000 ± 0%
+JoinFull/n=100000                        0.000 ± 0%
+JoinDelta/n=100                          0.000 ± 0%
+JoinDelta/n=1000                         0.000 ± 0%
+JoinDelta/n=10000                        0.000 ± 0%
+JoinDelta/n=100000                       0.000 ± 0%
+ApplyOp/n=100                            0.000 ± 0%
+ApplyOp/n=1000                           0.000 ± 0%
+ApplyOp/n=10000                          0.000 ± 0%
+ApplyOp/n=100000                         0.000 ± 0%
+MarshalBinary/n=100                    3.102Ki ± 0%
+MarshalBinary/n=1000                   49.60Ki ± 0%
+MarshalBinary/n=10000                  554.6Ki ± 0%
+MarshalBinary/n=100000                 7.690Mi ± 0%
+UnmarshalBinary/n=100                  4.672Ki ± 0%
+UnmarshalBinary/n=1000                 72.25Ki ± 0%
+UnmarshalBinary/n=10000                577.3Ki ± 0%
+UnmarshalBinary/n=100000               4.510Mi ± 0%
+geomean                                             ¹
+¹ summaries must be >0 to compute geomean
+
+                         │ results/final/e6/bench.txt │
+                         │         allocs/op          │
+JoinFull/n=100                           0.000 ± 0%
+JoinFull/n=1000                          0.000 ± 0%
+JoinFull/n=10000                         0.000 ± 0%
+JoinFull/n=100000                        0.000 ± 0%
+JoinDelta/n=100                          0.000 ± 0%
+JoinDelta/n=1000                         0.000 ± 0%
+JoinDelta/n=10000                        0.000 ± 0%
+JoinDelta/n=100000                       0.000 ± 0%
+ApplyOp/n=100                            0.000 ± 0%
+ApplyOp/n=1000                           0.000 ± 0%
+ApplyOp/n=10000                          0.000 ± 0%
+ApplyOp/n=100000                         0.000 ± 0%
+MarshalBinary/n=100                      27.00 ± 0%
+MarshalBinary/n=1000                     42.00 ± 0%
+MarshalBinary/n=10000                    62.00 ± 0%
+MarshalBinary/n=100000                   90.00 ± 0%
+UnmarshalBinary/n=100                    8.000 ± 0%
+UnmarshalBinary/n=1000                   12.00 ± 0%
+UnmarshalBinary/n=10000                  68.00 ± 0%
+UnmarshalBinary/n=100000                 516.0 ± 0%
+geomean                                             ¹
+¹ summaries must be >0 to compute geomean
+
+pkg: github.com/StanislavSizhuk/crdtsim/crdt/rga
+                         │ results/final/e6/bench.txt │
+                         │           sec/op           │
+JoinFull/n=100                           3.606µ ±  9%
+JoinFull/n=1000                          38.75µ ±  3%
+JoinFull/n=10000                         508.4µ ±  2%
+JoinFull/n=100000                        17.69m ± 35%
+JoinDelta/n=100                          59.48n ±  5%
+JoinDelta/n=1000                         60.29n ± 10%
+JoinDelta/n=10000                        60.54n ±  9%
+JoinDelta/n=100000                       59.73n ± 15%
+ApplyOp/n=100                            892.4n ± 14%
+ApplyOp/n=1000                           1.552µ ±  2%
+ApplyOp/n=10000                          8.960µ ± 16%
+ApplyOp/n=100000                         81.99µ ±  6%
+MarshalBinary/n=100                      14.14µ ± 10%
+MarshalBinary/n=1000                     167.9µ ±  8%
+MarshalBinary/n=10000                    2.165m ±  7%
+MarshalBinary/n=100000                   33.25m ±  7%
+UnmarshalBinary/n=100                    8.965µ ±  7%
+UnmarshalBinary/n=1000                   94.43µ ± 19%
+UnmarshalBinary/n=10000                  1.040m ± 26%
+UnmarshalBinary/n=100000                 14.54m ± 10%
+geomean                                  26.79µ
+
+                         │ results/final/e6/bench.txt │
+                         │            B/op            │
+JoinFull/n=100                          0.000 ±  0%
+JoinFull/n=1000                         9.000 ±  0%
+JoinFull/n=10000                       1014.0 ± 11%
+JoinFull/n=100000                     272.6Ki ± 41%
+JoinDelta/n=100                         0.000 ±  0%
+JoinDelta/n=1000                        0.000 ±  0%
+JoinDelta/n=10000                       0.000 ±  0%
+JoinDelta/n=100000                      0.000 ±  0%
+ApplyOp/n=100                           349.5 ± 24%
+ApplyOp/n=1000                          458.0 ±  0%
+ApplyOp/n=10000                         405.5 ±  9%
+ApplyOp/n=100000                        693.5 ± 11%
+MarshalBinary/n=100                   11.52Ki ±  0%
+MarshalBinary/n=1000                  164.1Ki ±  0%
+MarshalBinary/n=10000                 1.833Mi ±  0%
+MarshalBinary/n=100000                21.91Mi ±  0%
+UnmarshalBinary/n=100                 10.14Ki ±  0%
+UnmarshalBinary/n=1000                147.0Ki ±  0%
+UnmarshalBinary/n=10000               1.205Mi ±  0%
+UnmarshalBinary/n=100000              9.948Mi ±  0%
+geomean                                             ¹
+¹ summaries must be >0 to compute geomean
+
+                         │ results/final/e6/bench.txt │
+                         │         allocs/op          │
+JoinFull/n=100                          0.000 ±  0%
+JoinFull/n=1000                         0.000 ±  0%
+JoinFull/n=10000                        4.000 ±  0%
+JoinFull/n=100000                      1.457k ± 41%
+JoinDelta/n=100                         0.000 ±  0%
+JoinDelta/n=1000                        0.000 ±  0%
+JoinDelta/n=10000                       0.000 ±  0%
+JoinDelta/n=100000                      0.000 ±  0%
+ApplyOp/n=100                           4.000 ±  0%
+ApplyOp/n=1000                          5.000 ±  0%
+ApplyOp/n=10000                         4.000 ±  0%
+ApplyOp/n=100000                        5.000 ±  0%
+MarshalBinary/n=100                     29.00 ±  0%
+MarshalBinary/n=1000                    45.00 ±  0%
+MarshalBinary/n=10000                   64.00 ±  0%
+MarshalBinary/n=100000                  91.00 ±  0%
+UnmarshalBinary/n=100                   108.0 ±  0%
+UnmarshalBinary/n=1000                 1.010k ±  0%
+UnmarshalBinary/n=10000                10.04k ±  0%
+UnmarshalBinary/n=100000               100.3k ±  0%
+geomean                                             ¹
+¹ summaries must be >0 to compute geomean

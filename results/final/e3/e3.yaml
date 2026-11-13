@@ -1,0 +1,66 @@
+name: e3
+description: >-
+  Catch-up after a long offline period (E3, M3): one of 16 ListDoc replicas
+  is offline for T = 1, 6, 24, 72 h while the others keep a constant rate of
+  edits; the workload ends when it returns. Bytes to and from it and time
+  until convergence, with an unlimited delta buffer and one of 64 KiB.
+  Hypothesis: delta wins while the buffer holds; full state after
+  truncation; op linear in T.
+kind: [listdoc]
+mode: [state, delta, op]
+topology: [star, gossip]
+seeds: 10
+sweep:
+  long_offline_duration: [1h, 6h, 24h, 72h]
+  delta_buffer_max_bytes: [0, 65536]
+replicas: 16
+network:
+  latency: {base: 50ms, jitter: 100ms}
+  loss: 0.05
+  dup: 0
+  partitions: []
+offline:
+  long_offline_fraction: 0.0625
+  long_offline_start: 10m
+  long_offline_duration: 1h
+sync:
+  interval: 1m
+  fanout: 2
+  delta_buffer_max_bytes: 0
+workload:
+  ops_per_hour: 2
+  until_back: true
+  mix: {add_record: 3, delete_record: 1, edit_field: 4, move_record: 1}
+  key_space: 1
+  value_size: 16
+heal:
+  clean: false
+  max: 6h
+sample_interval: 1m
+series: []
+report:
+  table: [catchup_bytes, catchup_ms, traffic_bytes]
+  charts:
+    - id: catchup-bytes
+      metric: catchup_bytes
+      x: offline_ms
+      lines: [mode, buffer_max]
+      panels: topo
+      title: Трафік наздоганяння після офлайну, ListDoc
+      x_label: Тривалість офлайну T, год
+      y_label: Трафік, КіБ
+      x_scale: 3600000
+      y_scale: 1024
+      log_x: true
+      log_y: true
+    - id: catchup-time
+      metric: catchup_ms
+      x: offline_ms
+      lines: [mode, buffer_max]
+      panels: topo
+      title: Час наздоганяння після офлайну, ListDoc
+      x_label: Тривалість офлайну T, год
+      y_label: Час до збіжності, с
+      x_scale: 3600000
+      y_scale: 1000
+      log_x: true
