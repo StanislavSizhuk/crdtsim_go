@@ -9,6 +9,8 @@ import (
 	"net"
 	"net/http"
 	"time"
+
+	"github.com/StanislavSizhuk/crdtsim/server/store"
 )
 
 // ShutdownTimeout bounds the graceful shutdown after SIGTERM (tech.md §22.5):
@@ -18,6 +20,10 @@ const ShutdownTimeout = 10 * time.Second
 // pingTimeout bounds the database ping of /healthz, so a hung database fails
 // the Docker healthcheck instead of hanging it.
 const pingTimeout = 2 * time.Second
+
+// cleanupInterval is the period of the job that deletes expired sessions and
+// stale rate-limit keys (tech.md §22.7).
+const cleanupInterval = time.Hour
 
 // Config holds the serve settings of tech.md §22.4 other than the database
 // ones, which belong to store.Config.
@@ -38,28 +44,56 @@ type Config struct {
 }
 
 // DB is the part of the store the server uses; *store.Store implements it.
-// An interface keeps the HTTP layer testable without PostgreSQL.
+// An interface keeps the HTTP layer testable without PostgreSQL. The
+// methods are those of tech.md §22.6.
 type DB interface {
 	Ping(ctx context.Context) error
+
+	CreateUser(ctx context.Context, login, hash string, admin bool) (int64, error)
+	UserByLogin(ctx context.Context, login string) (store.User, error)
+	Users(ctx context.Context) ([]store.User, error)
+	UpdateUser(ctx context.Context, id int64, p store.UserPatch, keep []byte) error
+	DeleteUser(ctx context.Context, id int64) error
+
+	CreateSession(ctx context.Context, tokenHash []byte, userID int64, created, expires time.Time) error
+	SessionUser(ctx context.Context, tokenHash []byte, now time.Time) (store.User, error)
+	DeleteSession(ctx context.Context, tokenHash []byte) error
+	DeleteExpiredSessions(ctx context.Context, now time.Time) (int64, error)
+
+	CreatePage(ctx context.Context, title string, epoch uint64, state []byte) (int64, error)
+	RenamePage(ctx context.Context, id int64, title string) error
+	DeletePage(ctx context.Context, id int64) error
+	Pages(ctx context.Context, userID int64, admin bool) ([]store.PageInfo, error)
+	Grants(ctx context.Context, pageID int64) ([]store.Grant, error)
+	SetGrant(ctx context.Context, pageID, userID int64, access string) error
+	DeleteGrant(ctx context.Context, pageID, userID int64) error
 }
 
 // Server routes the HTTP requests of the shared lists server.
 type Server struct {
-	cfg Config
-	db  DB
-	log *slog.Logger
-	mux *http.ServeMux
+	cfg     Config
+	db      DB
+	log     *slog.Logger
+	mux     *http.ServeMux
+	limiter *limiter
+	// now is the clock of sessions and rate limits; tests replace it.
+	now func() time.Time
 }
 
 // New returns a server for c that keeps its data in db and logs to log.
 func New(c Config, db DB, log *slog.Logger) *Server {
-	s := &Server{cfg: c, db: db, log: log, mux: http.NewServeMux()}
+	s := &Server{cfg: c, db: db, log: log, mux: http.NewServeMux(), limiter: newLimiter(), now: time.Now}
 	s.mux.HandleFunc("GET /healthz", s.healthz)
+	s.routeAPI()
 	return s
 }
 
-// ServeHTTP implements http.Handler.
+// ServeHTTP implements http.Handler. The checks of tech.md §22.8 that do not
+// depend on the route come first: Origin, then Content-Type.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !s.guard(w, r) {
+		return
+	}
 	s.mux.ServeHTTP(w, r)
 }
 
@@ -90,6 +124,17 @@ func (s *Server) Run(ctx context.Context, ln net.Listener) error {
 		IdleTimeout:       2 * time.Minute,
 		ErrorLog:          slog.NewLogLogger(s.log.Handler(), slog.LevelWarn),
 	}
+	jobCtx, stopJob := context.WithCancel(ctx)
+	jobDone := make(chan struct{})
+	go func() {
+		defer close(jobDone)
+		s.cleanupLoop(jobCtx)
+	}()
+	defer func() {
+		stopJob()
+		<-jobDone
+	}()
+
 	served := make(chan error, 1)
 	go func() { served <- hs.Serve(ln) }()
 	select {
@@ -108,4 +153,34 @@ func (s *Server) Run(ctx context.Context, ln net.Listener) error {
 		return fmt.Errorf("server: %w", err)
 	}
 	return nil
+}
+
+// cleanupLoop runs cleanup every cleanupInterval until ctx is done.
+func (s *Server) cleanupLoop(ctx context.Context) {
+	t := time.NewTicker(cleanupInterval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s.cleanup(ctx)
+		}
+	}
+}
+
+// cleanup deletes the expired sessions and the stale rate-limit keys
+// (tech.md §22.7). A failure is only logged: the next run retries, and an
+// expired session is refused by SessionUser anyway.
+func (s *Server) cleanup(ctx context.Context) {
+	now := s.now()
+	s.limiter.prune(now)
+	n, err := s.db.DeleteExpiredSessions(ctx, now)
+	if err != nil {
+		s.log.Warn("deleting expired sessions failed", "err", err)
+		return
+	}
+	if n > 0 {
+		s.log.Info("expired sessions deleted", "count", n)
+	}
 }
