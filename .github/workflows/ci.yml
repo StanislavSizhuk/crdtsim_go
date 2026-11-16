@@ -50,6 +50,24 @@ jobs:
           grep -q "commit=${VCS_REF} " <<<"${out}"
           grep -q "go=go${go_version} " <<<"${out}"
 
+      # tech.md §22.3, §22.11: the server image builds from the same Dockerfile.
+      - name: Build server image
+        run: docker build --target server-runtime --build-arg VCS_REF="${VCS_REF}" -t crdtserver:ci .
+
+      - name: Server image is at most 30 MiB
+        run: |
+          cid=$(docker create crdtserver:ci)
+          size=$(docker export "${cid}" | wc -c)
+          docker rm "${cid}" > /dev/null
+          echo "crdtserver:ci unpacked size is ${size} bytes"
+          test "${size}" -le 31457280
+
+      - name: Server version prints the commit
+        run: |
+          out=$(docker run --rm --network none crdtserver:ci version)
+          echo "${out}"
+          grep -q "^crdtserver commit=${VCS_REF} " <<<"${out}"
+
       # tech.md §15.5 step 3: the smoke run needs no network and exits with 0.
       - name: Smoke
         run: |
