@@ -10,3 +10,8 @@
 coverage*
 .idea/
 .vscode/
+
+# Server host files (tech.md §22.2): deploy settings, the database secret, dumps.
+/deploy/.env
+/deploy/secrets/
+/deploy/backups/

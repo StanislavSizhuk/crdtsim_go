@@ -6,3 +6,6 @@ results/
 coverage*
 .idea/
 .vscode/
+deploy/.env
+deploy/secrets/
+deploy/backups/
