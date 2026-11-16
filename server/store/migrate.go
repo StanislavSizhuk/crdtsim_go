@@ -125,7 +125,8 @@ func migrate(ctx context.Context, pool *pgxpool.Pool, ms []migration) ([]int, er
 		have[v] = true
 	}
 
-	var applied []int
+	// Empty rather than nil, so the startup log shows [] and not null.
+	applied := []int{}
 	for _, m := range ms {
 		if have[m.version] {
 			continue
