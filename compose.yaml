@@ -55,5 +55,36 @@ services:
       - "127.0.0.1:8080:80"
     profiles: [view]
 
+  # Integration tests of the shared lists server (tech.md §22.11). make
+  # test-integration sets POSTGRES_VERSION from deploy/.env.example, so the
+  # tests run on the PostgreSQL of the deploy stack.
+  testdb:
+    image: postgres:${POSTGRES_VERSION:-unset-run-make-test-integration}
+    environment:
+      POSTGRES_DB: crdt
+      POSTGRES_USER: crdt
+      # A throwaway database on the compose network, never published.
+      POSTGRES_PASSWORD: test
+    # The data is thrown away, so durability only costs time.
+    command: postgres -c fsync=off -c full_page_writes=off -c synchronous_commit=off
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "crdt", "-h", "127.0.0.1"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    profiles: [integration]
+
+  test-integration:
+    <<: *dev
+    command: make in-test-integration
+    environment:
+      TEST_DATABASE_URL: postgres://crdt:test@testdb:5432/crdt?sslmode=disable
+    depends_on:
+      testdb:
+        condition: service_healthy
+    profiles: [integration]
+
 volumes:
   gocache:

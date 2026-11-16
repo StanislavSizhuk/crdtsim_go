@@ -1,4 +1,5 @@
 # Stages (tech.md §15.2): base → tools → dev → deps → test | build → runtime.
+# The shared lists server (§22.3): deps → server-build → server-runtime.
 # ARG defaults must match .env.example (tech.md §15.6); CI checks this.
 ARG GO_VERSION=1.26.10
 ARG STATICCHECK_VERSION=v0.8.2
@@ -45,6 +46,18 @@ ARG VCS_REF
 COPY . .
 RUN go build -trimpath -buildvcs=false -ldflags "-s -w -X main.commit=${VCS_REF}" -o /out/crdtsim ./cmd/crdtsim \
  && GOOS=js GOARCH=wasm go build ./crdt/...
+
+FROM deps AS server-build
+ARG VCS_REF
+COPY . .
+RUN go build -trimpath -buildvcs=false -ldflags "-s -w -X main.commit=${VCS_REF}" -o /out/crdtserver ./cmd/crdtserver
+
+# Placed before runtime, so a plain `docker build .` still builds the crdtsim image.
+FROM gcr.io/distroless/static-debian13:nonroot AS server-runtime
+ARG VCS_REF
+LABEL org.opencontainers.image.revision=${VCS_REF}
+COPY --from=server-build /out/crdtserver /crdtserver
+ENTRYPOINT ["/crdtserver"]
 
 FROM gcr.io/distroless/static-debian13:nonroot AS runtime
 ARG VCS_REF
