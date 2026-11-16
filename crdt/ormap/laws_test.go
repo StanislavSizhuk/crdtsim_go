@@ -334,3 +334,72 @@ func TestDiff(t *testing.T) {
 		}
 	})
 }
+
+// Restrict (tech.md §22.9): s.Restrict(r) ⊑ s; restricting twice changes
+// nothing; for a reachable s the join of the parts of every replica is s.
+// The part of r holds no write of another replica, so restricting it to
+// another replica leaves only the tombstones, and it holds every tombstone.
+// Restrict changes nothing in s and shares nothing with it.
+func TestRestrict(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		snaps := genSnapshots(t)
+		s := pick(t, snaps, "s")
+		before := enc(t, s)
+		tombstones := s.Restrict(0) // the relay writes nothing
+		all := ormap.New()
+		for r := clock.ReplicaID(0); r <= maxReplicas+1; r++ {
+			p := s.Restrict(r)
+			switch {
+			case !p.Leq(s):
+				t.Fatalf("s.Restrict(%d) ⋢ s", r)
+			case !equalStates(t, p.Restrict(r), p):
+				t.Fatalf("s.Restrict(%d).Restrict(%d) != s.Restrict(%d)", r, r, r)
+			case p.Stats().Tombstones != s.Stats().Tombstones:
+				t.Fatalf("s.Restrict(%d) has %d tombstones, s has %d", r, p.Stats().Tombstones, s.Stats().Tombstones)
+			case !equalStates(t, p.Restrict(r+1), tombstones):
+				t.Fatalf("s.Restrict(%d) holds writes of replica %d", r, r+1)
+			}
+			all.Join(p)
+		}
+		if !equalStates(t, all, s) {
+			t.Fatal("the join of s.Restrict(r) over every replica != s")
+		}
+		p := s.Restrict(replicaID(rapid.IntRange(0, maxReplicas-1).Draw(t, "r")))
+		p.Join(pick(t, snaps, "other"))
+		genMutator(t).apply(t, p)
+		if !bytes.Equal(enc(t, s), before) {
+			t.Fatal("Restrict or a change of its result changed s")
+		}
+	})
+}
+
+// MaxCounter is the largest counter of a dot of r in the state: bottom has
+// none, a put raises it to the put's dot for that replica only, a delete
+// adds only dots the state already holds, and a join takes the larger of
+// both sides.
+func TestMaxCounter(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		snaps := genSnapshots(t)
+		a, b := pick(t, snaps, "a"), pick(t, snaps, "b")
+		m := genMutator(t)
+		after := a.Clone()
+		delta := m.apply(t, after)
+		ab := join(a, b)
+		for r := clock.ReplicaID(0); r <= maxReplicas+1; r++ {
+			want := a.MaxCounter(r)
+			if !m.delete && r == m.dot.Replica {
+				want = max(want, m.dot.Counter)
+			}
+			switch {
+			case ormap.New().MaxCounter(r) != 0:
+				t.Fatalf("bottom MaxCounter(%d) != 0", r)
+			case after.MaxCounter(r) != want:
+				t.Fatalf("MaxCounter(%d) after the op = %d, want %d", r, after.MaxCounter(r), want)
+			case delta != nil && delta.MaxCounter(r) > want:
+				t.Fatalf("the delta has MaxCounter(%d) = %d above the state's %d", r, delta.MaxCounter(r), want)
+			case ab.MaxCounter(r) != max(a.MaxCounter(r), b.MaxCounter(r)):
+				t.Fatalf("(a⊔b).MaxCounter(%d) = %d, want max(%d, %d)", r, ab.MaxCounter(r), a.MaxCounter(r), b.MaxCounter(r))
+			}
+		}
+	})
+}
