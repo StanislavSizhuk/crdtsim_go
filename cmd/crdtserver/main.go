@@ -41,13 +41,14 @@ const usageText = `usage: crdtserver <command>
 commands:
   serve        apply pending migrations, then serve HTTP until SIGTERM
   migrate      apply pending migrations and exit
+  admin        create a user or set a password: crdtserver admin help
   healthcheck  exit 0 if the local server answers /healthz with 200
   version      print the commit and the Go version of this build
 `
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
-	code := run(ctx, os.Args[1:], os.LookupEnv, os.Stdout, os.Stderr)
+	code := run(ctx, os.Args[1:], os.LookupEnv, os.Stdin, os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
 }
@@ -55,7 +56,7 @@ func main() {
 // run executes one command and returns the process exit code. It takes the
 // environment and the streams as arguments so tests can drive the command
 // without a subprocess.
-func run(ctx context.Context, args []string, lookup lookupFunc, stdout, stderr io.Writer) int {
+func run(ctx context.Context, args []string, lookup lookupFunc, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprint(stderr, usageText)
 		return exitConfig
@@ -65,6 +66,8 @@ func run(ctx context.Context, args []string, lookup lookupFunc, stdout, stderr i
 	case "help", "-h", "-help", "--help":
 		fmt.Fprint(stdout, usageText)
 		return exitOK
+	case "admin":
+		return runAdmin(ctx, rest, lookup, stdin, stdout, stderr, openAdminStore)
 	case "serve", "migrate", "healthcheck", "version":
 	default:
 		fmt.Fprintf(stderr, "crdtserver: unknown command %q\n\n%s", cmd, usageText)
