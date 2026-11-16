@@ -1,0 +1,97 @@
+# Production stack of the shared lists server (tech.md §22.3): PostgreSQL, the
+# server and Caddy for HTTPS on one host. Run it through the deploy-* targets of
+# the Makefile, which pass --env-file deploy/.env.
+name: crdtlist
+
+services:
+  db:
+    image: postgres:${POSTGRES_VERSION:?set POSTGRES_VERSION in deploy/.env}
+    # Small settings for a 1 GB host; 20 connections cover the server pool,
+    # backups and psql.
+    command: postgres -c shared_buffers=32MB -c max_connections=20 -c work_mem=2MB
+    environment:
+      POSTGRES_DB: crdt
+      POSTGRES_USER: crdt
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+    # The data directory of the image for PostgreSQL 18 and later.
+    volumes:
+      - pgdata:/var/lib/postgresql
+    networks: [backend]
+    # TCP, as the server connects: during the first init the image runs a
+    # temporary server on the socket only, which must not count as ready.
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "crdt", "-h", "127.0.0.1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+      start_interval: 2s
+    mem_limit: 256m
+    restart: unless-stopped
+
+  server:
+    image: crdtserver:${VCS_REF:-latest}
+    # crdtserver is built on this host by make deploy-image, never pulled.
+    pull_policy: never
+    command: serve
+    environment:
+      PUBLIC_ORIGIN: https://${DOMAIN:?set DOMAIN in deploy/.env}
+    secrets: [db_password]
+    depends_on:
+      db:
+        condition: service_healthy
+    read_only: true
+    networks: [backend, frontend]
+    healthcheck:
+      test: ["CMD", "/crdtserver", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+    mem_limit: 256m
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:${CADDY_VERSION:?set CADDY_VERSION in deploy/.env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in deploy/.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [frontend]
+    # The admin endpoint listens only inside the container.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+    mem_limit: 128m
+    restart: unless-stopped
+
+networks:
+  # Internal: the database is reachable only from the server.
+  backend:
+    internal: true
+  frontend:
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
+
+# Created by make deploy-secret. Compose bind-mounts the file with its host
+# owner and mode and ignores uid, gid and mode, so the file is world-readable
+# for the nonroot server and its directory has mode 700 (tech.md §22.3).
+secrets:
+  db_password:
+    file: ./secrets/db_password

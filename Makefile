@@ -1,6 +1,8 @@
 # Two layers (tech.md §15.4):
 #   host targets wrap Docker and need only docker, git and make;
 #   in-* targets run inside the crdtsim-dev container and call Go directly.
+# deploy-* targets (tech.md §22.11) run the shared lists server on its host;
+# they need deploy/.env, not .env.
 
 SHELL := bash
 .SHELLFLAGS := -e -o pipefail -c
@@ -17,21 +19,38 @@ EXPERIMENTS := e1 e2 e3 e4 e5 e7 e8
 BENCH_COUNT := 10
 # tech.md §15.6: the crdtsim image is at most 20 MiB.
 IMAGE_MAX_BYTES := 20971520
+# tech.md §22.3: the crdtserver image is at most 30 MiB.
+SERVER_IMAGE_MAX_BYTES := 31457280
 
 COMPOSE := docker compose
-BUILD_ARGS := --build-arg GO_VERSION=$(GO_VERSION) \
-              --build-arg STATICCHECK_VERSION=$(STATICCHECK_VERSION) \
-              --build-arg BENCHSTAT_VERSION=$(BENCHSTAT_VERSION)
+DEPLOY_COMPOSE := $(COMPOSE) -f deploy/compose.yaml --env-file deploy/.env
+# Only the versions .env sets: a server host has no .env, and the Dockerfile
+# ARG defaults, which CI keeps equal to .env.example, apply there.
+BUILD_ARGS := $(foreach v,GO_VERSION STATICCHECK_VERSION BENCHSTAT_VERSION,$(if $($(v)),--build-arg $(v)=$($(v))))
+
+# image-size fails if the unpacked root filesystem of image $(1) is larger than
+# $(2) bytes; $(3) names the limit. The exported filesystem is measured because
+# `docker image inspect .Size` reports the compressed size under the
+# containerd image store.
+define image-size
+	@cid=$$(docker create $(1)); trap 'docker rm "$$cid" >/dev/null' EXIT; \
+	size=$$(docker export "$$cid" | wc -c); \
+	echo "$(1) unpacked size is $$size bytes (limit $(2))"; \
+	test "$$size" -le $(2) || { echo "$(1) exceeds $(3)" >&2; exit 1; }
+endef
 
 # The bench service reads RESULTS so exp-final can redirect bench.csv.
 export RESULTS
 
 .PHONY: help host-env results-dir image check test shell smoke verify exp exp-all \
-        bench report view exp-final meta in-env in-check in-test in-bench
+        bench report view exp-final meta test-integration \
+        deploy-env deploy-secret deploy-image deploy-up deploy-down deploy-ps deploy-logs \
+        in-env in-check in-test in-bench in-test-integration
 
 help:
-	@echo "host:      image check test shell smoke verify exp E=eN exp-all bench report view exp-final"
-	@echo "container: in-check in-test in-bench (run by the compose services, never on the host)"
+	@echo "host:      image check test shell smoke verify exp E=eN exp-all bench report view exp-final test-integration"
+	@echo "deploy:    deploy-secret deploy-image deploy-up deploy-down deploy-ps deploy-logs [SERVICE=name]"
+	@echo "container: in-check in-test in-bench in-test-integration (run by the compose services, never on the host)"
 
 # ---- host layer --------------------------------------------------------------
 
@@ -45,16 +64,11 @@ host-env:
 results-dir:
 	@mkdir -p $(RESULTS)
 
-# The size check measures the exported root filesystem: `docker image inspect .Size`
-# reports the compressed size under the containerd image store.
 image: host-env
 	docker build --target dev $(BUILD_ARGS) -t crdtsim-dev:$(GO_VERSION) .
 	docker build --target runtime $(BUILD_ARGS) --build-arg VCS_REF=$(VCS_REF) \
 	  -t crdtsim:$(VCS_REF) -t crdtsim:latest .
-	@cid=$$(docker create crdtsim:$(VCS_REF)); trap 'docker rm "$$cid" >/dev/null' EXIT; \
-	size=$$(docker export "$$cid" | wc -c); \
-	echo "crdtsim:$(VCS_REF) unpacked size is $$size bytes (limit $(IMAGE_MAX_BYTES))"; \
-	test "$$size" -le $(IMAGE_MAX_BYTES) || { echo "crdtsim image exceeds 20 MiB (tech.md §15.6)" >&2; exit 1; }
+	$(call image-size,crdtsim:$(VCS_REF),$(IMAGE_MAX_BYTES),20 MiB (tech.md §15.6))
 
 check: host-env
 	$(COMPOSE) run --rm check
@@ -118,6 +132,53 @@ meta:
 	@printf '  "date": "%s"\n' "$$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 	@printf '}\n'
 
+# The server tests that need PostgreSQL (T28), against a throwaway one of the
+# deploy stack's version (tech.md §22.11); testdb goes away even on failure.
+test-integration: export POSTGRES_VERSION := $(shell sed -n 's/^POSTGRES_VERSION=//p' deploy/.env.example)
+test-integration: host-env
+	@trap '$(COMPOSE) --profile integration rm -sfv testdb >/dev/null 2>&1' EXIT; \
+	$(COMPOSE) --profile integration run --rm test-integration
+
+# ---- deploy layer (tech.md §22.11) -------------------------------------------
+
+deploy-env:
+	@test -f deploy/.env || { echo "missing deploy/.env: run cp deploy/.env.example deploy/.env and set DOMAIN and ACME_EMAIL" >&2; exit 2; }
+
+# The file is world-readable because the server runs as distroless nonroot and
+# compose mounts a secret with its host owner and mode; the 700 directory keeps
+# other host users out (tech.md §22.3). An existing secret is never replaced:
+# the database keeps the password of its first start.
+deploy-secret:
+	@mkdir -p deploy/secrets && chmod 700 deploy/secrets
+	@if [ -f deploy/secrets/db_password ]; then \
+	  echo "deploy/secrets/db_password exists, kept"; \
+	else \
+	  head -c 32 /dev/urandom | base64 > deploy/secrets/db_password.new && \
+	  chmod 644 deploy/secrets/db_password.new && \
+	  mv deploy/secrets/db_password.new deploy/secrets/db_password && \
+	  echo "created deploy/secrets/db_password"; \
+	fi
+
+deploy-image:
+	docker build --target server-runtime $(BUILD_ARGS) --build-arg VCS_REF=$(VCS_REF) \
+	  -t crdtserver:$(VCS_REF) -t crdtserver:latest .
+	$(call image-size,crdtserver:$(VCS_REF),$(SERVER_IMAGE_MAX_BYTES),30 MiB (tech.md §22.3))
+
+deploy-up: deploy-env
+	@test -f deploy/secrets/db_password || { echo "missing deploy/secrets/db_password: run make deploy-secret" >&2; exit 2; }
+	$(DEPLOY_COMPOSE) up -d
+
+# Keeps the volumes: the database and the certificates survive.
+deploy-down: deploy-env
+	$(DEPLOY_COMPOSE) down
+
+deploy-ps: deploy-env
+	$(DEPLOY_COMPOSE) ps
+
+# SERVICE=db|server|caddy limits the output to one service.
+deploy-logs: deploy-env
+	$(DEPLOY_COMPOSE) logs -f --tail=200 $(SERVICE)
+
 # ---- container layer ---------------------------------------------------------
 
 # The host Go may differ from GO_VERSION; only the image toolchain is the reference.
@@ -133,6 +194,11 @@ in-check: in-env
 
 in-test: in-env
 	go test -short ./...
+
+# -count=1: the cache cannot see the database, so a cached pass proves nothing.
+in-test-integration: in-env
+	@test -n "$${TEST_DATABASE_URL:-}" || { echo "TEST_DATABASE_URL is not set; use make test-integration" >&2; exit 2; }
+	go test -count=1 -tags integration ./server/...
 
 # E6 (tech.md §10, §15.4): bench.csv in the CSV format of the other
 # experiments, benchstat's text summary for reading.
