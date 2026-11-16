@@ -105,3 +105,33 @@ func TestLamportClockObserve(t *testing.T) {
 		}
 	})
 }
+
+// Time is the largest of the ticks and observed times so far, so a fresh
+// clock that observes it continues exactly where the saved one stopped
+// (tech.md §22.9, Client.Save).
+func TestLamportClockTime(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		c := clock.NewLamportClock(3)
+		var want uint64
+		if c.Time() != 0 {
+			t.Fatalf("Time() of a new clock = %d", c.Time())
+		}
+		for range rapid.IntRange(0, 20).Draw(t, "steps") {
+			if rapid.Bool().Draw(t, "tick") {
+				want = c.Tick().Time
+			} else {
+				obs := rapid.Uint64Range(0, 50).Draw(t, "observed")
+				c.Observe(obs)
+				want = max(want, obs)
+			}
+			if c.Time() != want {
+				t.Fatalf("Time() = %d, want %d", c.Time(), want)
+			}
+		}
+		restored := clock.NewLamportClock(3)
+		restored.Observe(c.Time())
+		if a, b := c.Tick(), restored.Tick(); a != b {
+			t.Fatalf("restored clock ticks %v, the original %v", b, a)
+		}
+	})
+}

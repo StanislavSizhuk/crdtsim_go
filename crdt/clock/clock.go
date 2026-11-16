@@ -56,3 +56,10 @@ func (c *LamportClock) Tick() Lamport {
 func (c *LamportClock) Observe(t uint64) {
 	c.time = max(c.time, t)
 }
+
+// Time returns the current time of the clock, the largest of its ticks and
+// observed times. A replica that persists itself stores it and restores it
+// with Observe on a fresh clock (tech.md §22.9).
+func (c *LamportClock) Time() uint64 {
+	return c.time
+}

@@ -429,3 +429,31 @@ func TestTombstoneBytes(t *testing.T) {
 		t.Fatalf("TombstoneBytes = %d, want %d", st.TombstoneBytes, want)
 	}
 }
+
+// MaxCounter reads the dots of the field writes (tech.md §5.4, v27): the
+// add of a record and every field edit draw one; a delete adds only
+// tombstones of dots the state holds; order nodes have no dots.
+func TestMaxCounter(t *testing.T) {
+	a, b := newReplica(1), newReplica(2)
+	want := func(name string, r *replica, counts map[clock.ReplicaID]uint64) {
+		t.Helper()
+		for id := clock.ReplicaID(0); id <= 3; id++ {
+			if got := r.s.MaxCounter(id); got != counts[id] {
+				t.Errorf("%s: MaxCounter(%d) = %d, want %d", name, id, got, counts[id])
+			}
+		}
+	}
+	want("empty", a, nil)
+	milk, _ := a.add(0, "milk")
+	a.edit(t, milk, "qty", "2")
+	want("after add and edit", a, map[clock.ReplicaID]uint64{1: 2})
+	b.merge(a)
+	b.edit(t, milk, "note", "fresh")
+	b.move(0, 0)
+	want("after a merge and an edit of 2", b, map[clock.ReplicaID]uint64{1: 2, 2: 1})
+	del := b.del(0)
+	if got := del.MaxCounter(1); got != 2 {
+		t.Errorf("delete delta: MaxCounter(1) = %d, want 2 from its tombstones", got)
+	}
+	want("after a delete", b, map[clock.ReplicaID]uint64{1: 2, 2: 1})
+}

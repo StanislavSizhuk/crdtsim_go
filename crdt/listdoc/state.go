@@ -280,3 +280,16 @@ func (s *State) Diff(x *State) *State {
 func prefixed(n int) int {
 	return len(binary.AppendUvarint(nil, uint64(n))) + n
 }
+
+// Restrict returns the part of s that replica r created, both parts
+// restricted (tech.md §22.9): the order nodes and field writes of r, and
+// every tombstone. The result shares nothing with s.
+func (s *State) Restrict(r clock.ReplicaID) *State {
+	return &State{order: *s.order.Restrict(r), fields: *s.fields.Restrict(r)}
+}
+
+// MaxCounter returns the largest counter of a dot of replica r in s, or 0.
+// Only field writes carry dots; an order node is named by its Lamport ID.
+func (s *State) MaxCounter(r clock.ReplicaID) uint64 {
+	return s.fields.MaxCounter(r)
+}

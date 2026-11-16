@@ -297,3 +297,47 @@ func (s *State) Diff(x *State) *State {
 	}
 	return d
 }
+
+// Restrict returns the part of s that replica r created: the writes whose
+// dot and timestamp are both from r, and every tombstone, since deleting or
+// overwriting another replica's write is an edit of r too (tech.md §22.9).
+// The relay keeps only this part of a push, so no replica can write in
+// another's name: the real author's write with that dot would look known
+// and be dropped. The result shares nothing with s.
+func (s *State) Restrict(r clock.ReplicaID) *State {
+	d := &State{entries: map[string]writes{}, removed: make(dots, len(s.removed))}
+	for k, ws := range s.entries {
+		for t, e := range ws {
+			if t.Replica != r || e.ts.Replica != r {
+				continue
+			}
+			if d.entries[k] == nil {
+				d.entries[k] = writes{}
+			}
+			d.entries[k][t] = e.clone()
+		}
+	}
+	maps.Copy(d.removed, s.removed)
+	return d
+}
+
+// MaxCounter returns the largest counter of a dot of replica r in s, of a
+// write or a tombstone, or 0 if there is none. A replica that restores its
+// dot counter from storage checks it against this, since a reused dot
+// would carry two different writes (tech.md §22.9).
+func (s *State) MaxCounter(r clock.ReplicaID) uint64 {
+	var c uint64
+	for _, ws := range s.entries {
+		for t := range ws {
+			if t.Replica == r {
+				c = max(c, t.Counter)
+			}
+		}
+	}
+	for t := range s.removed {
+		if t.Replica == r {
+			c = max(c, t.Counter)
+		}
+	}
+	return c
+}

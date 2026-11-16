@@ -387,3 +387,24 @@ func (s *State) Diff(x *State) *State {
 	}
 	return d
 }
+
+// Restrict returns the part of s that replica r created: the nodes whose ID
+// is from r, and every tombstone, since deleting another replica's node is
+// an edit of r too (tech.md §22.9). The relay keeps only this part of a
+// push, so no replica can create a node in another's name: the real
+// author's node with that ID would look known and be dropped. The result
+// shares nothing with s.
+func (s *State) Restrict(r clock.ReplicaID) *State {
+	d := &State{nodes: map[clock.Lamport]node{}, deleted: make(ids, len(s.deleted))}
+	for id, n := range s.nodes {
+		if id.Replica == r {
+			d.nodes[id] = node{origin: n.origin, value: bytes.Clone(n.value)}
+			d.maxTime = max(d.maxTime, id.Time)
+		}
+	}
+	for id := range s.deleted {
+		d.deleted[id] = struct{}{}
+		d.maxTime = max(d.maxTime, id.Time)
+	}
+	return d
+}
