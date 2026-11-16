@@ -374,3 +374,42 @@ func TestDiff(t *testing.T) {
 		}
 	})
 }
+
+// Restrict (tech.md §22.9): s.Restrict(r) ⊑ s; restricting twice changes
+// nothing; for a reachable s the join of the parts of every replica is s.
+// The part of r holds no record node or field write of another replica, so
+// restricting it to another replica leaves only the tombstones, and it holds
+// every tombstone of both parts. Restrict changes nothing in s and shares
+// nothing with it.
+func TestRestrict(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		snaps := genSnapshots(t)
+		s := pick(t, snaps, "s")
+		before := enc(t, s)
+		tombstones := s.Restrict(0) // the relay creates nothing
+		all := listdoc.New()
+		for r := clock.ReplicaID(0); r <= maxReplicas+1; r++ {
+			p := s.Restrict(r)
+			switch {
+			case !p.Leq(s):
+				t.Fatalf("s.Restrict(%d) ⋢ s", r)
+			case !equalStates(t, p.Restrict(r), p):
+				t.Fatalf("s.Restrict(%d).Restrict(%d) != s.Restrict(%d)", r, r, r)
+			case p.Stats().Tombstones != s.Stats().Tombstones:
+				t.Fatalf("s.Restrict(%d) has %d tombstones, s has %d", r, p.Stats().Tombstones, s.Stats().Tombstones)
+			case !equalStates(t, p.Restrict(r+1), tombstones):
+				t.Fatalf("s.Restrict(%d) holds elements of replica %d", r, r+1)
+			}
+			all.Join(p)
+		}
+		if !equalStates(t, all, s) {
+			t.Fatal("the join of s.Restrict(r) over every replica != s")
+		}
+		p := s.Restrict(clock.ReplicaID(rapid.IntRange(0, maxReplicas).Draw(t, "r")))
+		p.Join(pick(t, snaps, "other"))
+		genMutator(t).apply(t, p)
+		if !bytes.Equal(enc(t, s), before) {
+			t.Fatal("Restrict or a change of its result changed s")
+		}
+	})
+}
