@@ -25,7 +25,17 @@ SERVER_IMAGE_MAX_BYTES := 31457280
 WASM_MAX_BYTES := 4194304
 
 COMPOSE := docker compose
-DEPLOY_COMPOSE := $(COMPOSE) -f deploy/compose.yaml --env-file deploy/.env
+# The stack of the deploy-* targets (tech.md §22.11 v31). deploy-smoke sets
+# these for its own stack; on a server host they keep their defaults.
+DEPLOY_ENV := deploy/.env
+DEPLOY_FILES := -f deploy/compose.yaml
+BACKUP_DIR := deploy/backups
+DEPLOY_COMPOSE = $(COMPOSE) $(DEPLOY_FILES) --env-file $(DEPLOY_ENV)
+# deploy-backup keeps this many crdt-*.dump files.
+BACKUP_KEEP := 14
+# The smoke stack has its own project, named in every command of it, so its
+# down -v can never reach the real crdtlist stack.
+SMOKE_FILES := -p crdtlist-smoke -f deploy/compose.yaml -f deploy/compose.smoke.yaml
 # Only the versions .env sets: a server host has no .env, and the Dockerfile
 # ARG defaults, which CI keeps equal to .env.example, apply there.
 BUILD_ARGS := $(foreach v,GO_VERSION STATICCHECK_VERSION BENCHSTAT_VERSION,$(if $($(v)),--build-arg $(v)=$($(v))))
@@ -41,18 +51,42 @@ define image-size
 	test "$$size" -le $(2) || { echo "$(1) exceeds $(3)" >&2; exit 1; }
 endef
 
+# dump writes the database of the running db service to the file that the
+# shell variable f names (tech.md §22.11 v31). The directory gets mode 700
+# and the dump 600, since a dump holds the password and session hashes.
+# pg_dump writes a .part file that is renamed only on success, so a failed
+# run leaves nothing that counts as a backup.
+define dump
+umask 077; mkdir -p "$(BACKUP_DIR)"; chmod 700 "$(BACKUP_DIR)"; \
+	$(DEPLOY_COMPOSE) exec -T db pg_dump -U crdt -d crdt -Fc > "$$f.part" || { rm -f "$$f.part"; exit 1; }; \
+	mv "$$f.part" "$$f"; echo "wrote $$f"
+endef
+
+# RESTORE_SH runs in the db container with the dump on stdin (tech.md §22.11
+# v31). pg_restore first turns the whole dump into SQL: piped straight into
+# psql, a truncated dump committed the part that arrived. psql then drops the
+# schema and loads the SQL in one transaction, so the database equals the
+# dump, and tables that later migrations added go away too, or it stays as
+# it was.
+RESTORE_SH = f=$$(mktemp); trap "rm -f $$f" EXIT; pg_restore -f "$$f"; \
+	PGOPTIONS="-c client_min_messages=warning" psql -X -q -U crdt -d crdt -v ON_ERROR_STOP=1 -1 \
+	-c "drop schema public cascade" -c "create schema public authorization pg_database_owner" \
+	-c "grant usage on schema public to public" -f "$$f" > /dev/null
+
 # The bench service reads RESULTS so exp-final can redirect bench.csv.
 export RESULTS
 
 .PHONY: help host-env results-dir image check test shell smoke verify exp exp-all \
         bench report view exp-final meta test-integration \
         deploy-env deploy-secret deploy-image deploy-up deploy-down deploy-ps deploy-logs deploy-admin \
-        in-env in-check in-test in-bench in-test-integration in-web
+        deploy-backup deploy-restore deploy-update deploy-smoke \
+        in-env in-check in-test in-bench in-test-integration in-web in-smoke
 
 help:
 	@echo "host:      image check test shell smoke verify exp E=eN exp-all bench report view exp-final test-integration"
 	@echo "deploy:    deploy-secret deploy-image deploy-up deploy-down deploy-ps deploy-logs [SERVICE=name] deploy-admin LOGIN=<login>"
-	@echo "container: in-check in-test in-bench in-test-integration in-web (run by the compose services, never on the host)"
+	@echo "           deploy-backup deploy-restore F=<file> deploy-update deploy-smoke"
+	@echo "container: in-check in-test in-bench in-test-integration in-web in-smoke (run by the compose services, never on the host)"
 
 # ---- host layer --------------------------------------------------------------
 
@@ -144,7 +178,7 @@ test-integration: host-env
 # ---- deploy layer (tech.md §22.11) -------------------------------------------
 
 deploy-env:
-	@test -f deploy/.env || { echo "missing deploy/.env: run cp deploy/.env.example deploy/.env and set DOMAIN and ACME_EMAIL" >&2; exit 2; }
+	@test -f "$(DEPLOY_ENV)" || { echo "missing $(DEPLOY_ENV): run cp deploy/.env.example deploy/.env and set DOMAIN and ACME_EMAIL" >&2; exit 2; }
 
 # The file is world-readable because the server runs as distroless nonroot and
 # compose mounts a secret with its host owner and mode; the 700 directory keeps
@@ -166,9 +200,10 @@ deploy-image:
 	  -t crdtserver:$(VCS_REF) -t crdtserver:latest .
 	$(call image-size,crdtserver:$(VCS_REF),$(SERVER_IMAGE_MAX_BYTES),30 MiB (tech.md §22.3))
 
+# --wait returns once every service is healthy and fails if one is not.
 deploy-up: deploy-env
 	@test -f deploy/secrets/db_password || { echo "missing deploy/secrets/db_password: run make deploy-secret" >&2; exit 2; }
-	$(DEPLOY_COMPOSE) up -d
+	$(DEPLOY_COMPOSE) up -d --wait
 
 # Keeps the volumes: the database and the certificates survive.
 deploy-down: deploy-env
@@ -193,6 +228,92 @@ deploy-admin: deploy-env
 	test "$$pw" = "$$pw2" || { echo "the passwords differ" >&2; exit 2; }; \
 	printf '%s\n' "$$pw" | $(DEPLOY_COMPOSE) exec -T server /crdtserver admin create -login '$(LOGIN)' -admin
 
+# A dump of the running database (tech.md §22.11 v31); a daily host cron
+# line is in deploy/README.md. Only the newest crdt-*.dump files are kept;
+# pre-restore dumps and other files are never deleted here.
+deploy-backup: deploy-env
+	@f="$(BACKUP_DIR)/crdt-$$(date -u +%Y%m%dT%H%M%SZ).dump"; $(dump)
+	@ls -1 "$(BACKUP_DIR)"/crdt-*.dump | sort -r | tail -n +$$(($(BACKUP_KEEP) + 1)) | xargs -r rm -f --
+
+# Restores the dump F (tech.md §22.11 v31): checks it before anything
+# stops, saves the current database as pre-restore-<UTC>.dump, loads F in
+# one transaction, gives every page a new epoch (rotate-epochs) and starts
+# the server. A failed load starts the server again on the old data. A
+# failed rotate-epochs leaves the server stopped: on the restored data with
+# the old epochs, a client at the restored position would get an empty
+# Update and keep the edits the server lost.
+deploy-restore: deploy-env
+	@test -n "$(F)" || { echo "usage: make deploy-restore F=$(BACKUP_DIR)/<file>.dump" >&2; exit 2; }
+	@test -f "$(F)" && test -r "$(F)" || { echo "$(F) is not a readable file" >&2; exit 2; }
+	@$(DEPLOY_COMPOSE) exec -T db pg_restore --list < "$(F)" > /dev/null || \
+	  { echo "pg_restore cannot read $(F); nothing changed" >&2; exit 1; }
+	@f="$(BACKUP_DIR)/pre-restore-$$(date -u +%Y%m%dT%H%M%SZ).dump"; $(dump)
+	$(DEPLOY_COMPOSE) stop server
+	@echo "restoring $(F)"; \
+	$(DEPLOY_COMPOSE) exec -T db sh -ec '$(RESTORE_SH)' < "$(F)" || { \
+	  echo "the restore failed and changed nothing; starting the server again" >&2; \
+	  $(DEPLOY_COMPOSE) up -d --wait server; exit 1; }
+	@$(DEPLOY_COMPOSE) run --rm --no-deps server rotate-epochs || { \
+	  echo "rotate-epochs failed; the server stays stopped. Finish with:" >&2; \
+	  echo "  $(DEPLOY_COMPOSE) run --rm --no-deps server rotate-epochs" >&2; \
+	  echo "  $(DEPLOY_COMPOSE) up -d --wait server" >&2; exit 1; }
+	$(DEPLOY_COMPOSE) up -d --wait server
+
+# Updates the stack to the pulled commit (tech.md §22.11 v31). A pinned
+# VCS_REF would keep the old image. The image and the start run in a new
+# make, which reads the pulled Makefile and the new commit; the migrations
+# run when serve starts.
+deploy-update: deploy-env
+	@ref=$$(sed -n 's/^VCS_REF=//p' "$(DEPLOY_ENV)" | tail -n 1); \
+	test -z "$$ref" || { echo "$(DEPLOY_ENV) pins VCS_REF=$$ref, so the stack would keep that image; empty it first" >&2; exit 2; }
+	@if [ -n "$$($(DEPLOY_COMPOSE) ps -q --status running db)" ]; then \
+	  $(MAKE) -C "$(CURDIR)" --no-print-directory deploy-backup; \
+	else echo "db is not running: no backup before the update"; fi
+	git pull --ff-only
+	$(MAKE) -C "$(CURDIR)" --no-print-directory deploy-image deploy-up
+
+# T30 and T26 against a throwaway stack (tech.md §22.11, §22.12 v31): its own
+# project, directory and image tag, no published port, so it also runs on a
+# server host next to the real stack. The phases run in the dev image in
+# Caddy's network namespace; between them this recipe restarts the server,
+# takes a backup and restores it with the real deploy targets. The stack and
+# the directory go away also after a failure. Every step changes to the
+# absolute project directory first: on a WSL drvfs mount the shell lost its
+# working directory during the run, as in exp-final.
+deploy-smoke: host-env
+	docker build --target dev $(BUILD_ARGS) -t crdtsim-dev:$(GO_VERSION) .
+	docker build --target server-runtime $(BUILD_ARGS) --build-arg VCS_REF=$(VCS_REF) -t crdtserver:$(VCS_REF) .
+	$(call image-size,crdtserver:$(VCS_REF),$(SERVER_IMAGE_MAX_BYTES),30 MiB (tech.md §22.3))
+	@dir=$$(mktemp -d); env="$$dir/.env"; \
+	smoke() { cd "$(CURDIR)"; $(COMPOSE) $(SMOKE_FILES) --env-file "$$env" "$$@"; }; \
+	sub() { cd "$(CURDIR)"; $(MAKE) --no-print-directory DEPLOY_ENV="$$env" DEPLOY_FILES="$(SMOKE_FILES)" BACKUP_DIR="$$dir/backups" "$$@"; }; \
+	phase() { cd "$(CURDIR)"; echo "deploy-smoke: $$1"; SMOKE_DIR="$$dir" SMOKE_CADDY="$$caddy" SMOKE_TEST="$$1" $(COMPOSE) --profile smoke run --rm smoke; }; \
+	cleanup() { status=$$?; \
+	  if [ $$status -ne 0 ]; then echo "deploy-smoke failed; the last server logs:" >&2; smoke logs --no-color --tail=100 server >&2 || true; fi; \
+	  smoke down -v --remove-orphans > /dev/null 2>&1 || echo "could not remove the crdtlist-smoke stack" >&2; \
+	  rm -rf "$$dir"; exit $$status; }; \
+	trap cleanup EXIT; \
+	printf '%s\n' DOMAIN=localhost ACME_EMAIL=smoke@example.org \
+	  "$$(grep -E '^(POSTGRES|CADDY)_VERSION=' deploy/.env.example)" VCS_REF=$(VCS_REF) "SMOKE_DIR=$$dir" > "$$env"; \
+	head -c 32 /dev/urandom | base64 > "$$dir/db_password"; chmod 644 "$$dir/db_password"; \
+	head -c 24 /dev/urandom | base64 | tr -d '/+=' > "$$dir/admin_password"; \
+	smoke up -d --wait; \
+	smoke exec -T server /crdtserver admin create -login smoke -admin < "$$dir/admin_password"; \
+	for i in $$(seq 30); do \
+	  smoke cp caddy:/data/caddy/pki/authorities/local/root.crt "$$dir/root.crt" > /dev/null 2>&1 && break; sleep 1; \
+	done; \
+	test -s "$$dir/root.crt" || { echo "Caddy has no local root certificate" >&2; exit 1; }; \
+	caddy=$$(smoke ps -q caddy); \
+	phase TestSmokeSync; \
+	smoke restart server; smoke up -d --wait server; \
+	phase TestSmokeRestarted; \
+	sub deploy-backup; \
+	backup=$$(ls -1 "$$dir"/backups/crdt-*.dump | tail -n 1); \
+	phase TestSmokeAfterBackup; \
+	sub deploy-restore F="$$backup"; \
+	phase TestSmokeRestored; \
+	echo "deploy-smoke passed"
+
 # ---- container layer ---------------------------------------------------------
 
 # The host Go may differ from GO_VERSION; only the image toolchain is the reference.
@@ -204,6 +325,8 @@ in-check: in-env
 	if [ -n "$$unformatted" ]; then echo "gofmt -l reports:" >&2; echo "$$unformatted" >&2; exit 1; fi
 	go vet ./...
 	staticcheck ./...
+	go vet -tags integration,smoke ./server/...
+	staticcheck -tags integration,smoke ./server/...
 	GOOS=js GOARCH=wasm go build ./crdt/... ./repl/hub ./cmd/listwasm
 	GOOS=js GOARCH=wasm go vet ./cmd/listwasm
 	GOOS=js GOARCH=wasm staticcheck ./cmd/listwasm
@@ -220,6 +343,12 @@ in-web: in-env
 	@size=$$(wc -c < web/static/app.wasm); \
 	echo "web/static/app.wasm is $$size bytes (limit $(WASM_MAX_BYTES))"; \
 	test "$$size" -le $(WASM_MAX_BYTES) || { echo "app.wasm exceeds 4 MiB (tech.md §22.10)" >&2; exit 1; }
+
+# One phase of deploy-smoke (tech.md §22.11 v31), in Caddy's network
+# namespace of the smoke stack; -count=1, since the stack changes between runs.
+in-smoke: in-env
+	@test -n "$${SMOKE_DIR:-}" && test -n "$${SMOKE_TEST:-}" || { echo "SMOKE_DIR or SMOKE_TEST is not set; use make deploy-smoke" >&2; exit 2; }
+	go test -count=1 -tags smoke -run '^$(SMOKE_TEST)$$' ./server/smoke
 
 # -count=1: the cache cannot see the database, so a cached pass proves nothing.
 in-test-integration: in-env
