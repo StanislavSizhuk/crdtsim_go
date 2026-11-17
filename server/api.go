@@ -28,6 +28,7 @@ const (
 	codeNotFound     = "not_found"
 	codeLoginTaken   = "login_taken"
 	codeLastAdmin    = "last_admin"
+	codeDeviceLimit  = "device_limit"
 	codeTooLarge     = "too_large"
 	codeRateLimited  = "rate_limited"
 	codeInternal     = "internal"
@@ -53,6 +54,7 @@ func (s *Server) routeAPI() {
 	m.HandleFunc("POST /api/logout", s.user(s.logout))
 	m.HandleFunc("GET /api/me", s.user(s.me))
 	m.HandleFunc("POST /api/me/password", s.user(s.changeOwnPassword))
+	m.HandleFunc("POST /api/devices", s.user(s.createDevice))
 	m.HandleFunc("GET /api/pages", s.user(s.listPages))
 	m.HandleFunc("POST /api/pages", s.admin(s.createPage))
 	m.HandleFunc("PATCH /api/pages/{id}", s.admin(s.renamePage))
@@ -65,8 +67,8 @@ func (s *Server) routeAPI() {
 	m.HandleFunc("PATCH /api/users/{id}", s.admin(s.updateUser))
 	m.HandleFunc("DELETE /api/users/{id}", s.admin(s.deleteUser))
 	m.HandleFunc("/api/", notFound)
-	// The hub endpoint arrives with T6.4; the Origin check of /ws/ already
-	// runs in guard (§22.12).
+	// guard has checked the Origin of every /ws/ request (§22.7).
+	m.HandleFunc("GET /ws/pages/{id}", s.wsPage)
 	m.HandleFunc("/ws/", notFound)
 }
 
@@ -191,17 +193,23 @@ func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 // idRule is a positive decimal integer without a sign or leading zeros.
 var idRule = regexp.MustCompile(`^[1-9][0-9]*$`)
 
+// parseID parses a positive decimal int64 without a sign or leading zeros.
+func parseID(v string) (int64, bool) {
+	if !idRule.MatchString(v) {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	return n, err == nil
+}
+
 // pathID parses the path value name; anything but a positive decimal int64
 // writes 404, since such a path names no resource (§22.8).
 func pathID(w http.ResponseWriter, r *http.Request, name string) (int64, bool) {
-	v := r.PathValue(name)
-	if idRule.MatchString(v) {
-		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
-			return n, true
-		}
+	n, ok := parseID(r.PathValue(name))
+	if !ok {
+		notFound(w, r)
 	}
-	notFound(w, r)
-	return 0, false
+	return n, ok
 }
 
 // newEpoch returns a random page epoch in [1, 2⁶³), so it fits bigint
@@ -275,11 +283,16 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// logout is POST /api/logout; it also closes the WebSocket connections of
+// the session with auth (§22.7 v29).
 func (s *Server) logout(w http.ResponseWriter, r *http.Request, sess *session) {
+	s.accessMu.Lock()
+	defer s.accessMu.Unlock()
 	if err := s.db.DeleteSession(r.Context(), sess.tokenHash); err != nil {
 		s.internal(w, r, err)
 		return
 	}
+	s.relay.closeSession(sess.tokenHash)
 	setSessionCookie(w, nil, 0)
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -313,6 +326,8 @@ func (s *Server) changeOwnPassword(w http.ResponseWriter, r *http.Request, sess 
 		writeError(w, http.StatusForbidden, codeForbidden)
 		return
 	}
+	s.accessMu.Lock()
+	defer s.accessMu.Unlock()
 	err = s.db.UpdateUser(r.Context(), sess.user.ID, store.UserPatch{PasswordHash: &hash}, sess.tokenHash)
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusUnauthorized, codeUnauthorized)
@@ -322,7 +337,27 @@ func (s *Server) changeOwnPassword(w http.ResponseWriter, r *http.Request, sess 
 		s.internal(w, r, err)
 		return
 	}
+	s.relay.closeUser(sess.user.ID, sess.tokenHash)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// createDevice is POST /api/devices: a new replica ID for this browser
+// profile (§22.8, §22.10). The body is ignored.
+func (s *Server) createDevice(w http.ResponseWriter, r *http.Request, sess *session) {
+	replica, err := s.db.CreateDevice(r.Context(), sess.user.ID, s.now())
+	switch {
+	case errors.Is(err, store.ErrDeviceLimit):
+		writeError(w, http.StatusConflict, codeDeviceLimit)
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusUnauthorized, codeUnauthorized)
+	case err != nil:
+		s.internal(w, r, err)
+	default:
+		s.log.Info("device created", "user", sess.user.ID, "replica", replica)
+		writeJSON(w, http.StatusCreated, struct {
+			Replica uint32 `json:"replica"`
+		}{uint32(replica)})
+	}
 }
 
 // ---- pages and grants ------------------------------------------------------------
@@ -416,10 +451,13 @@ func (s *Server) deletePage(w http.ResponseWriter, r *http.Request, sess *sessio
 	if !ok {
 		return
 	}
+	s.accessMu.Lock()
+	defer s.accessMu.Unlock()
 	if err := s.db.DeletePage(r.Context(), id); err != nil {
 		s.writeStoreError(w, r, err)
 		return
 	}
+	s.relay.pageGone(id)
 	s.log.Info("page deleted", "page", id, "by", sess.user.ID)
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -466,10 +504,13 @@ func (s *Server) setGrant(w http.ResponseWriter, r *http.Request, sess *session)
 	if !ok {
 		return
 	}
+	s.accessMu.Lock()
+	defer s.accessMu.Unlock()
 	if err := s.db.SetGrant(r.Context(), page, user, req.Access); err != nil {
 		s.writeStoreError(w, r, err)
 		return
 	}
+	s.relay.regrant(page, user, req.Access)
 	s.log.Info("grant set", "page", page, "user", user, "access", req.Access, "by", sess.user.ID)
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -483,10 +524,13 @@ func (s *Server) deleteGrant(w http.ResponseWriter, r *http.Request, sess *sessi
 	if !ok {
 		return
 	}
+	s.accessMu.Lock()
+	defer s.accessMu.Unlock()
 	if err := s.db.DeleteGrant(r.Context(), page, user); err != nil {
 		s.writeStoreError(w, r, err)
 		return
 	}
+	s.relay.regrant(page, user, "")
 	s.log.Info("grant removed", "page", page, "user", user, "by", sess.user.ID)
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -577,9 +621,17 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request, sess *sessio
 	if id == sess.user.ID && p.PasswordHash != nil && (p.Disabled == nil || !*p.Disabled) {
 		keep = sess.tokenHash
 	}
+	s.accessMu.Lock()
+	defer s.accessMu.Unlock()
 	if err := s.db.UpdateUser(r.Context(), id, p, keep); err != nil {
 		s.writeStoreError(w, r, err)
 		return
+	}
+	if p.PasswordHash != nil || (p.Disabled != nil && *p.Disabled) {
+		s.relay.closeUser(id, keep)
+	}
+	if p.Admin != nil {
+		s.reaccessAdmin(r, id, *p.Admin)
 	}
 	attrs := []any{"user", id, "password", p.PasswordHash != nil, "by", sess.user.ID}
 	if req.Admin != nil {
@@ -597,10 +649,38 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request, sess *sessio
 	if !ok {
 		return
 	}
+	s.accessMu.Lock()
+	defer s.accessMu.Unlock()
 	if err := s.db.DeleteUser(r.Context(), id); err != nil {
 		s.writeStoreError(w, r, err)
 		return
 	}
+	s.relay.closeUser(id, nil)
 	s.log.Info("user deleted", "user", id, "by", sess.user.ID)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// reaccessAdmin closes the connections of user id whose admin flag changed
+// to admin (§22.7 v29). The new access is edit for an admin, else the
+// user's grant of the page. The caller holds accessMu, and every flag
+// change closes the connections, so c.admin is the flag before this one.
+func (s *Server) reaccessAdmin(r *http.Request, id int64, admin bool) {
+	changed := func(c *conn) bool { return c.user == id && c.admin != admin }
+	if admin {
+		s.relay.reaccess(changed, func(*conn) string { return accessEdit })
+		return
+	}
+	ps, err := s.db.Pages(r.Context(), id, false)
+	if err != nil {
+		// The new access is unknown: 1000 makes the clients reconnect,
+		// and the upgrade reads the access again.
+		s.log.Error("reading the grants of a demoted user failed", "user", id, "err", err)
+		s.relay.reaccess(changed, func(c *conn) string { return c.access })
+		return
+	}
+	grants := make(map[int64]string, len(ps))
+	for _, p := range ps {
+		grants[p.ID] = p.Access
+	}
+	s.relay.reaccess(changed, func(c *conn) string { return grants[c.page] })
 }

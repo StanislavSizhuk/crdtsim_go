@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/StanislavSizhuk/crdtsim/repl/hub"
 	"github.com/StanislavSizhuk/crdtsim/server/store"
 )
 
@@ -21,6 +22,13 @@ const (
 	testPassword = "correct horse battery"
 	testDays     = 30
 )
+
+// testConfig has the limits of §22.4.
+var testConfig = Config{PublicOrigin: testOrigin, SessionDays: testDays,
+	MaxPageBytes: 4 << 20, LogKeepBytes: 1 << 20, LogKeepDays: 30}
+
+// bottomState is the state of a new page, as POST /api/pages stores it.
+var bottomState = hub.NewPage(1, hub.Limits{}).Snapshot().State
 
 // testHash is the hash of testPassword. One argon2id run per test binary
 // keeps the fixtures cheap; the hash is immutable, so no test depends on
@@ -77,7 +85,7 @@ func newFixture(t *testing.T) *fixture {
 		ids:     make(map[string]int64),
 		cookies: make(map[string]*http.Cookie),
 	}
-	f.srv = New(Config{PublicOrigin: testOrigin, SessionDays: testDays}, f.db, quietLog())
+	f.srv = New(testConfig, f.db, quietLog())
 	f.srv.now = func() time.Time { return f.clock }
 	ctx := t.Context()
 	for _, login := range []string{"root", "alice", "bob", "carol", "dave"} {
@@ -91,7 +99,7 @@ func newFixture(t *testing.T) *fixture {
 	dave.Disabled = true
 	f.db.users[dave.ID] = dave
 	for _, title := range []string{"Shopping", "Other"} {
-		if _, err := f.db.CreatePage(ctx, title, 1, nil); err != nil {
+		if _, err := f.db.CreatePage(ctx, title, 1, bottomState); err != nil {
 			t.Fatal(err)
 		}
 	}
