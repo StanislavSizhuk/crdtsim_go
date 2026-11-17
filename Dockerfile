@@ -47,10 +47,12 @@ COPY . .
 RUN go build -trimpath -buildvcs=false -ldflags "-s -w -X main.commit=${VCS_REF}" -o /out/crdtsim ./cmd/crdtsim \
  && GOOS=js GOARCH=wasm go build ./crdt/...
 
+# in-web first: the server embeds app.wasm and wasm_exec.js (tech.md §22.3).
 FROM deps AS server-build
 ARG VCS_REF
 COPY . .
-RUN go build -trimpath -buildvcs=false -ldflags "-s -w -X main.commit=${VCS_REF}" -o /out/crdtserver ./cmd/crdtserver
+RUN make in-web \
+ && go build -trimpath -buildvcs=false -ldflags "-s -w -X main.commit=${VCS_REF}" -o /out/crdtserver ./cmd/crdtserver
 
 # Placed before runtime, so a plain `docker build .` still builds the crdtsim image.
 FROM gcr.io/distroless/static-debian13:nonroot AS server-runtime

@@ -21,6 +21,8 @@ BENCH_COUNT := 10
 IMAGE_MAX_BYTES := 20971520
 # tech.md §22.3: the crdtserver image is at most 30 MiB.
 SERVER_IMAGE_MAX_BYTES := 31457280
+# tech.md §22.10: the WebAssembly client is at most 4 MiB.
+WASM_MAX_BYTES := 4194304
 
 COMPOSE := docker compose
 DEPLOY_COMPOSE := $(COMPOSE) -f deploy/compose.yaml --env-file deploy/.env
@@ -45,12 +47,12 @@ export RESULTS
 .PHONY: help host-env results-dir image check test shell smoke verify exp exp-all \
         bench report view exp-final meta test-integration \
         deploy-env deploy-secret deploy-image deploy-up deploy-down deploy-ps deploy-logs deploy-admin \
-        in-env in-check in-test in-bench in-test-integration
+        in-env in-check in-test in-bench in-test-integration in-web
 
 help:
 	@echo "host:      image check test shell smoke verify exp E=eN exp-all bench report view exp-final test-integration"
 	@echo "deploy:    deploy-secret deploy-image deploy-up deploy-down deploy-ps deploy-logs [SERVICE=name] deploy-admin LOGIN=<login>"
-	@echo "container: in-check in-test in-bench in-test-integration (run by the compose services, never on the host)"
+	@echo "container: in-check in-test in-bench in-test-integration in-web (run by the compose services, never on the host)"
 
 # ---- host layer --------------------------------------------------------------
 
@@ -202,10 +204,22 @@ in-check: in-env
 	if [ -n "$$unformatted" ]; then echo "gofmt -l reports:" >&2; echo "$$unformatted" >&2; exit 1; fi
 	go vet ./...
 	staticcheck ./...
-	GOOS=js GOARCH=wasm go build ./crdt/... ./repl/hub
+	GOOS=js GOARCH=wasm go build ./crdt/... ./repl/hub ./cmd/listwasm
+	GOOS=js GOARCH=wasm go vet ./cmd/listwasm
+	GOOS=js GOARCH=wasm staticcheck ./cmd/listwasm
 
 in-test: in-env
 	go test -short ./...
+
+# The browser client (tech.md §22.10, §22.11): app.wasm and the wasm_exec.js
+# of the same Go version go next to the static files that the server
+# embeds; both are build outputs, ignored by git.
+in-web: in-env
+	GOOS=js GOARCH=wasm go build -trimpath -ldflags "-s -w" -o web/static/app.wasm ./cmd/listwasm
+	cp "$$(go env GOROOT)/lib/wasm/wasm_exec.js" web/static/wasm_exec.js
+	@size=$$(wc -c < web/static/app.wasm); \
+	echo "web/static/app.wasm is $$size bytes (limit $(WASM_MAX_BYTES))"; \
+	test "$$size" -le $(WASM_MAX_BYTES) || { echo "app.wasm exceeds 4 MiB (tech.md §22.10)" >&2; exit 1; }
 
 # -count=1: the cache cannot see the database, so a cached pass proves nothing.
 in-test-integration: in-env
