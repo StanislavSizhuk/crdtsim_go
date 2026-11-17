@@ -68,6 +68,15 @@ jobs:
           echo "${out}"
           grep -q "^crdtserver commit=${VCS_REF} " <<<"${out}"
 
+      # tech.md §22.11 v31: T30 and T26 against a throwaway stack of the
+      # server image, PostgreSQL and Caddy, through the real deploy targets.
+      # The phases run in the dev image as the runner's user, which owns the
+      # smoke directory.
+      - name: Deploy smoke (T30, T26)
+        run: |
+          sed -e "s/^UID=.*/UID=$(id -u)/" -e "s/^GID=.*/GID=$(id -g)/" .env.example > .env
+          make deploy-smoke
+
       # tech.md §15.5 step 3: the smoke run needs no network and exits with 0.
       - name: Smoke
         run: |
