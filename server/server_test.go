@@ -13,8 +13,10 @@ import (
 )
 
 // fakeDB answers Ping with err after release is closed (immediately if
-// release is nil) and records the deadline of the last ping.
+// release is nil) and records the deadline of the last ping. The other
+// methods come from memDB; the health tests never call them.
 type fakeDB struct {
+	*memDB
 	err      error
 	release  chan struct{}
 	started  chan struct{}

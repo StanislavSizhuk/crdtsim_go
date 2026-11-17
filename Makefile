@@ -44,12 +44,12 @@ export RESULTS
 
 .PHONY: help host-env results-dir image check test shell smoke verify exp exp-all \
         bench report view exp-final meta test-integration \
-        deploy-env deploy-secret deploy-image deploy-up deploy-down deploy-ps deploy-logs \
+        deploy-env deploy-secret deploy-image deploy-up deploy-down deploy-ps deploy-logs deploy-admin \
         in-env in-check in-test in-bench in-test-integration
 
 help:
 	@echo "host:      image check test shell smoke verify exp E=eN exp-all bench report view exp-final test-integration"
-	@echo "deploy:    deploy-secret deploy-image deploy-up deploy-down deploy-ps deploy-logs [SERVICE=name]"
+	@echo "deploy:    deploy-secret deploy-image deploy-up deploy-down deploy-ps deploy-logs [SERVICE=name] deploy-admin LOGIN=<login>"
 	@echo "container: in-check in-test in-bench in-test-integration (run by the compose services, never on the host)"
 
 # ---- host layer --------------------------------------------------------------
@@ -178,6 +178,18 @@ deploy-ps: deploy-env
 # SERVICE=db|server|caddy limits the output to one service.
 deploy-logs: deploy-env
 	$(DEPLOY_COMPOSE) logs -f --tail=200 $(SERVICE)
+
+# Creates an admin in the running stack (tech.md §22.11). The password is read
+# without echo into a shell variable and piped by the printf builtin, so it
+# never appears in the argv or the environment of any process; crdtserver
+# checks the login and the password rules (exit 2) and an existing login
+# (exit 1).
+deploy-admin: deploy-env
+	@test -n "$(LOGIN)" || { echo "usage: make deploy-admin LOGIN=<login>" >&2; exit 2; }
+	@read -rs -p "Password for $(LOGIN): " pw; echo >&2; \
+	read -rs -p "Repeat the password: " pw2; echo >&2; \
+	test "$$pw" = "$$pw2" || { echo "the passwords differ" >&2; exit 2; }; \
+	printf '%s\n' "$$pw" | $(DEPLOY_COMPOSE) exec -T server /crdtserver admin create -login '$(LOGIN)' -admin
 
 # ---- container layer ---------------------------------------------------------
 

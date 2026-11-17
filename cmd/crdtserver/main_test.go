@@ -37,7 +37,7 @@ func writeFile(t *testing.T, content string) string {
 func runCmd(t *testing.T, env map[string]string, args ...string) (int, string, string) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	code := run(context.Background(), args, mapEnv(env), &stdout, &stderr)
+	code := run(context.Background(), args, mapEnv(env), strings.NewReader(""), &stdout, &stderr)
 	return code, stdout.String(), stderr.String()
 }
 
