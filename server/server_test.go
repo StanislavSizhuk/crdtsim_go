@@ -49,7 +49,7 @@ func TestHealthz(t *testing.T) {
 		{"database down", http.MethodGet, "/healthz", errors.New("connection refused"), http.StatusServiceUnavailable, "unavailable"},
 		{"head", http.MethodHead, "/healthz", nil, http.StatusOK, ""},
 		{"post", http.MethodPost, "/healthz", nil, http.StatusMethodNotAllowed, ""},
-		{"other path", http.MethodGet, "/", nil, http.StatusNotFound, ""},
+		{"post to the static app", http.MethodPost, "/", nil, http.StatusMethodNotAllowed, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

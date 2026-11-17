@@ -14,6 +14,7 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
 	"github.com/StanislavSizhuk/crdtsim/repl/hub"
 	"github.com/StanislavSizhuk/crdtsim/server/store"
+	"github.com/StanislavSizhuk/crdtsim/web"
 )
 
 // ShutdownTimeout bounds the graceful shutdown after SIGTERM (tech.md §22.5):
@@ -44,6 +45,9 @@ type Config struct {
 	// LogKeepBytes and LogKeepDays bound the delta log of a page (§22.9).
 	LogKeepBytes int
 	LogKeepDays  int
+	// Commit is the build commit; it replaces __VCS_REF__ in sw.js, so
+	// every release gets a new Service Worker cache (§22.8, §22.10).
+	Commit string
 }
 
 // DB is the part of the store the server uses; *store.Store implements it.
@@ -92,6 +96,8 @@ type Server struct {
 	timing timing
 	// relay holds the page actors and the open WebSocket connections.
 	relay *relay
+	// files are the static files of the web app by URL path (§22.8).
+	files map[string]staticFile
 	// accessMu orders the access changes, held exclusively from their
 	// database change until the connections they affect are closed, and
 	// the upgrades, held shared from the session check until the
@@ -100,12 +106,20 @@ type Server struct {
 	accessMu sync.RWMutex
 }
 
-// New returns a server for c that keeps its data in db and logs to log.
+// New returns a server for c that keeps its data in db and logs to log. It
+// panics if the embedded web app cannot be read, which only a broken build
+// causes.
 func New(c Config, db DB, log *slog.Logger) *Server {
-	s := &Server{cfg: c, db: db, log: log, mux: http.NewServeMux(), limiter: newLimiter(), now: time.Now, timing: defaultTiming}
+	files, err := loadStatic(web.Static(), c.Commit)
+	if err != nil {
+		panic("server: embedded web app: " + err.Error())
+	}
+	s := &Server{cfg: c, db: db, log: log, mux: http.NewServeMux(), limiter: newLimiter(), now: time.Now, timing: defaultTiming, files: files}
 	s.relay = newRelay(s)
 	s.mux.HandleFunc("GET /healthz", s.healthz)
 	s.routeAPI()
+	// Without a method: a "GET /" pattern would conflict with "/api/".
+	s.mux.HandleFunc("/", s.static)
 	return s
 }
 
