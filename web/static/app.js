@@ -49,8 +49,12 @@ const app = {
 };
 
 // Polling of §22.10 v30: the server has no channel for a new grant.
+// A tick every POLL_TICK_MS refreshes when POLL_MS, or POLL_IDLE_MS while no
+// connection is open, have passed: a disabled user without an open page
+// is logged out within 5 s (checklist item 6).
 const POLL_MS = 30000;
-const POLL_IDLE_MS = 5000; // while no connection is open
+const POLL_IDLE_MS = 3000;
+const POLL_TICK_MS = 1000;
 
 // ---- helpers ---------------------------------------------------------------
 
@@ -849,7 +853,7 @@ async function start() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && app.user) app.sync.wake();
   });
-  setInterval(poll, POLL_IDLE_MS);
+  setInterval(poll, POLL_TICK_MS);
 
   let user;
   try {
@@ -887,7 +891,7 @@ function poll() {
   if (!app.user || document.visibilityState !== 'visible' || !app.sync.online) return;
   const open = app.sync.list().some((p) => p.state === 'online');
   const due = open ? POLL_MS : POLL_IDLE_MS;
-  if (Date.now() - app.lastRefresh >= due - 100) app.sync.recheck();
+  if (Date.now() - app.lastRefresh >= due) app.sync.recheck();
 }
 
 function otherTab() {
