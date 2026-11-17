@@ -112,6 +112,8 @@ h2 { font-size: 18px; margin: 20px 0 8px; }
   margin: 0 0 10px;
 }
 
+.card > h2:first-child { margin-top: 0; }
+
 .list { list-style: none; margin: 0; padding: 0; }
 
 .page-link {
@@ -209,11 +211,16 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 .record .fields {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: 1fr 1fr;
   gap: 0 10px;
 }
 
-.record .name input { font-weight: 600; }
+.record .field { min-width: 0; }
+
+.record .field-name,
+.record .field-note { grid-column: 1 / -1; }
+
+.record .field-name input { font-weight: 600; }
 
 .record .actions {
   display: flex;
@@ -243,6 +250,5 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 @media (min-width: 560px) {
   .record .fields { grid-template-columns: 2fr 1fr 1fr; }
-  .record .fields .name { grid-column: 1 / -1; }
-  .record .fields .note { grid-column: 1 / -1; }
+  .record .field-name { grid-column: auto; }
 }

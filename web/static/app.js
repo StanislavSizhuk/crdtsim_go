@@ -402,7 +402,9 @@ function renderPage(id) {
           }
         });
         it.inputs[f] = input;
-        fields.append(el('div', { class: f }, el('label', { text: label }), input));
+        // field-<name>: a bare "status" class would take the style of the
+        // status line.
+        fields.append(el('div', { class: `field field-${f}` }, el('label', { text: label }), input));
       }
       const move = (delta) => () => {
         const key = it.key;
