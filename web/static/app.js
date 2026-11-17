@@ -53,7 +53,7 @@ const app = {
 // connection is open, have passed: a disabled user without an open page
 // is logged out within 5 s (checklist item 6).
 const POLL_MS = 30000;
-const POLL_IDLE_MS = 3000;
+const POLL_IDLE_MS = 2000;
 const POLL_TICK_MS = 1000;
 
 // ---- helpers ---------------------------------------------------------------
