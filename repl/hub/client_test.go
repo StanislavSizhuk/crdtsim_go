@@ -465,3 +465,48 @@ func TestClientObservesOwnDots(t *testing.T) {
 		t.Fatalf("edit after the update has dot %d and time %d, want 41 and 31", got.MaxCounter(1), got.MaxTime())
 	}
 }
+
+// Synced is true exactly while the client has an epoch (tech.md §22.10
+// v30): from the first full Update until a reset, and across Save and
+// LoadClient. Edits and acks before the first Update leave it false.
+func TestClientSynced(t *testing.T) {
+	c := hub.NewClient(1)
+	check := func(step string, want bool) {
+		t.Helper()
+		if c.Synced() != want {
+			t.Fatalf("%s: Synced() = %v, want %v", step, c.Synced(), want)
+		}
+	}
+	check("new client", false)
+	must(t)(c.AddRecord(0, []byte("milk")))
+	check("after an offline edit", false)
+	if _, err := c.Receive(hub.PushAck{ID: 1, Seq: 4}); err != nil {
+		t.Fatal(err)
+	}
+	check("after an ack before any update", false)
+	if _, err := c.Receive(hub.Update{Epoch: testEpoch, Seq: 9, Delta: bottom}); err == nil {
+		t.Fatal("a partial update before the first sync was accepted")
+	}
+	check("after a rejected update", false)
+	if _, err := c.Receive(hub.Update{Epoch: testEpoch, Seq: 1, Full: true, Delta: bottom}); err != nil {
+		t.Fatal(err)
+	}
+	check("after a full update", true)
+	loaded, err := hub.LoadClient(c.Save())
+	if err != nil || !loaded.Synced() {
+		t.Fatalf("LoadClient of a synced client: Synced() = %v, %v", loaded != nil && loaded.Synced(), err)
+	}
+	if _, err := c.Receive(hub.Error{Code: hub.Internal}); err == nil {
+		t.Fatal("Receive(Error) returned no error")
+	}
+	check("after internal, which keeps the client", true)
+	if _, err := c.Receive(hub.Error{Code: hub.Forbidden}); err == nil {
+		t.Fatal("Receive(Error) returned no error")
+	}
+	check("after forbidden, which resets", false)
+	if _, err := c.Receive(hub.Update{Epoch: testEpoch, Seq: 2, Full: true, Delta: bottom}); err != nil {
+		t.Fatal(err)
+	}
+	c.Reset()
+	check("after Reset", false)
+}

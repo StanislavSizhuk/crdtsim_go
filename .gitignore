@@ -15,3 +15,7 @@ coverage*
 /deploy/.env
 /deploy/secrets/
 /deploy/backups/
+
+# Build outputs of make in-web (tech.md §22.2), embedded by the server image.
+/web/static/app.wasm
+/web/static/wasm_exec.js

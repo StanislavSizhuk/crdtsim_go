@@ -142,6 +142,7 @@ func runServe(ctx context.Context, lookup lookupFunc, stdout, stderr io.Writer) 
 	if err != nil {
 		return configFailed("serve", err, stderr)
 	}
+	sc.Commit = commit
 	log := newLogger(stdout)
 	st, err := openMigrated(ctx, dbc, log)
 	if err != nil {
