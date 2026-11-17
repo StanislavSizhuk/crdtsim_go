@@ -86,29 +86,37 @@ type wsClient struct {
 // returns the response status of a refused upgrade.
 func (f *wsFixture) dialWS(c *http.Cookie, page string) (*wsClient, int) {
 	f.t.Helper()
+	return dialPage(f.t, f.url, c, page)
+}
+
+// dialPage opens /ws/pages/<page> of the server at baseURL (http://…) with
+// cookie c and the right Origin. A refused upgrade returns its status,
+// after checking the error code of its JSON body.
+func dialPage(t *testing.T, baseURL string, c *http.Cookie, page string) (*wsClient, int) {
+	t.Helper()
 	h := http.Header{"Origin": {testOrigin}}
 	if c != nil {
 		h.Set("Cookie", c.String())
 	}
-	url := "ws" + strings.TrimPrefix(f.url, "http") + "/ws/pages/" + page
+	url := "ws" + strings.TrimPrefix(baseURL, "http") + "/ws/pages/" + page
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	ws, resp, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: h})
 	if err != nil {
 		if resp == nil {
-			f.t.Fatalf("dial %s: %v", url, err)
+			t.Fatalf("dial %s: %v", url, err)
 		}
 		var e struct{ Error string }
 		b := new(bytes.Buffer)
 		_, _ = b.ReadFrom(resp.Body)
 		if resp.StatusCode != http.StatusUpgradeRequired {
 			if jerr := json.Unmarshal(b.Bytes(), &e); jerr != nil || e.Error != errorCodeOf(resp.StatusCode) {
-				f.t.Fatalf("refused upgrade: status %d, body %q", resp.StatusCode, b.String())
+				t.Fatalf("refused upgrade: status %d, body %q", resp.StatusCode, b.String())
 			}
 		}
 		return nil, resp.StatusCode
 	}
-	return startClient(f.t, ws), http.StatusSwitchingProtocols
+	return startClient(t, ws), http.StatusSwitchingProtocols
 }
 
 // mustDial opens a connection that must be accepted.
@@ -152,6 +160,8 @@ func errorCodeOf(status int) string {
 		return codeForbidden
 	case http.StatusNotFound:
 		return codeNotFound
+	case http.StatusInternalServerError:
+		return codeInternal
 	}
 	return ""
 }
