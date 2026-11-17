@@ -45,7 +45,12 @@ const app = {
   notice: '', // a lasting problem, such as the device limit
   installPrompt: null,
   hideIosHint: false,
+  lastRefresh: 0, // Date.now() of the last refresh
 };
+
+// Polling of §22.10 v30: the server has no channel for a new grant.
+const POLL_MS = 30000;
+const POLL_IDLE_MS = 5000; // while no connection is open
 
 // ---- helpers ---------------------------------------------------------------
 
@@ -209,6 +214,7 @@ function notify(ps, code) {
 async function refresh() {
   const user = app.user;
   if (!user) return;
+  app.lastRefresh = Date.now();
   try {
     if (!app.replica) await ensureDevice(user);
     const me = await api.me();
@@ -843,6 +849,7 @@ async function start() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && app.user) app.sync.wake();
   });
+  setInterval(poll, POLL_IDLE_MS);
 
   let user;
   try {
@@ -873,6 +880,14 @@ async function start() {
     return;
   }
   await enter(user);
+}
+
+/** poll refreshes every POLL_MS, or every POLL_IDLE_MS without a connection. */
+function poll() {
+  if (!app.user || document.visibilityState !== 'visible' || !app.sync.online) return;
+  const open = app.sync.list().some((p) => p.state === 'online');
+  const due = open ? POLL_MS : POLL_IDLE_MS;
+  if (Date.now() - app.lastRefresh >= due - 100) app.sync.recheck();
 }
 
 function otherTab() {
