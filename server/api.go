@@ -212,9 +212,10 @@ func pathID(w http.ResponseWriter, r *http.Request, name string) (int64, bool) {
 	return n, ok
 }
 
-// newEpoch returns a random page epoch in [1, 2⁶³), so it fits bigint
-// (§22.6).
-func newEpoch() uint64 {
+// NewEpoch returns a random page epoch in [1, 2⁶³) from crypto/rand, so it
+// fits bigint (§22.6). A new page gets one, and crdtserver rotate-epochs
+// gives every page a new one after a restore (§22.5, §22.9).
+func NewEpoch() uint64 {
 	var b [8]byte
 	for {
 		_, _ = rand.Read(b[:])
@@ -396,7 +397,7 @@ func (s *Server) createPage(w http.ResponseWriter, r *http.Request, sess *sessio
 		writeError(w, http.StatusBadRequest, codeInvalid)
 		return
 	}
-	epoch := newEpoch()
+	epoch := NewEpoch()
 	state := hub.NewPage(epoch, hub.Limits{}).Snapshot().State
 	id, err := s.db.CreatePage(r.Context(), req.Title, epoch, state)
 	if err != nil {
