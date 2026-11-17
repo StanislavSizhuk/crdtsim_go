@@ -1,0 +1,12 @@
+# Override of make deploy-smoke (tech.md §22.11 v31), always used with
+# -p crdtlist-smoke and the env file of the smoke directory. The smoke stack
+# publishes no port, so it also runs on a server host next to the real
+# stack: the phases reach Caddy from inside its network namespace. The
+# database secret comes from the smoke directory, never from deploy/secrets/.
+services:
+  caddy:
+    ports: !reset []
+
+secrets:
+  db_password:
+    file: ${SMOKE_DIR:?run make deploy-smoke}/db_password

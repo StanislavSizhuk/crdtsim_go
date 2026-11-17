@@ -42,6 +42,9 @@ commands:
   serve        apply pending migrations, then serve HTTP until SIGTERM
   migrate      apply pending migrations and exit
   admin        create a user or set a password: crdtserver admin help
+  rotate-epochs
+               after a restore: apply pending migrations, give every page a
+               new epoch and move the identities of users, pages and devices
   healthcheck  exit 0 if the local server answers /healthz with 200
   version      print the commit and the Go version of this build
 `
@@ -68,7 +71,7 @@ func run(ctx context.Context, args []string, lookup lookupFunc, stdin io.Reader,
 		return exitOK
 	case "admin":
 		return runAdmin(ctx, rest, lookup, stdin, stdout, stderr, openAdminStore)
-	case "serve", "migrate", "healthcheck", "version":
+	case "serve", "migrate", "rotate-epochs", "healthcheck", "version":
 	default:
 		fmt.Fprintf(stderr, "crdtserver: unknown command %q\n\n%s", cmd, usageText)
 		return exitConfig
@@ -82,6 +85,8 @@ func run(ctx context.Context, args []string, lookup lookupFunc, stdin io.Reader,
 		return runServe(ctx, lookup, stdout, stderr)
 	case "migrate":
 		return runMigrate(ctx, lookup, stdout, stderr)
+	case "rotate-epochs":
+		return runRotateEpochs(ctx, lookup, stdout, stderr)
 	case "healthcheck":
 		return checkHealth(ctx, healthURL, stderr)
 	default:
@@ -130,6 +135,31 @@ func runMigrate(ctx context.Context, lookup lookupFunc, stdout, stderr io.Writer
 		return exitRuntime
 	}
 	st.Close()
+	return exitOK
+}
+
+// runRotateEpochs is the rotate-epochs command (tech.md §22.5 v31), run by
+// make deploy-restore while the server is stopped. It migrates first: a dump
+// may be older than this binary, and one newer than it fails here, before
+// anything changes.
+func runRotateEpochs(ctx context.Context, lookup lookupFunc, stdout, stderr io.Writer) int {
+	dbc, err := loadDBConfig(lookup)
+	if err != nil {
+		return configFailed("rotate-epochs", err, stderr)
+	}
+	log := newLogger(stdout)
+	st, err := openMigrated(ctx, dbc, log)
+	if err != nil {
+		log.Error("rotate-epochs failed", "err", err)
+		return exitRuntime
+	}
+	defer st.Close()
+	n, err := st.RotateEpochs(ctx, server.NewEpoch)
+	if err != nil {
+		log.Error("rotate-epochs failed", "err", err)
+		return exitRuntime
+	}
+	log.Info("epochs rotated", "pages", n, "identity_gap", store.IdentityGap)
 	return exitOK
 }
 

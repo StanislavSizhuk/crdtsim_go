@@ -86,5 +86,22 @@ services:
         condition: service_healthy
     profiles: [integration]
 
+  # The phases of make deploy-smoke (tech.md §22.11 v31). They run in the
+  # network namespace of the smoke stack's Caddy, so https://localhost is
+  # Caddy and the stack publishes no port. make deploy-smoke sets the
+  # variables; the defaults only keep the other services parsable.
+  smoke:
+    <<: *dev
+    command: make in-smoke
+    volumes:
+      - .:/src
+      - gocache:/cache
+      - ${SMOKE_DIR:-/unset-run-make-deploy-smoke}:/smoke
+    environment:
+      SMOKE_DIR: /smoke
+      SMOKE_TEST: ${SMOKE_TEST:-}
+    network_mode: container:${SMOKE_CADDY:-unset-run-make-deploy-smoke}
+    profiles: [smoke]
+
 volumes:
   gocache:

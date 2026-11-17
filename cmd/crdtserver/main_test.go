@@ -61,6 +61,7 @@ func TestUsageExitCodes(t *testing.T) {
 		{[]string{"nope"}, exitConfig},
 		{[]string{"version", "extra"}, exitConfig},
 		{[]string{"serve", "-x"}, exitConfig},
+		{[]string{"rotate-epochs", "-all"}, exitConfig},
 		{[]string{"help"}, exitOK},
 	}
 	for _, tt := range tests {
@@ -161,6 +162,8 @@ func TestInvalidConfig(t *testing.T) {
 		{"password file missing", "migrate", "DB_PASSWORD_FILE", "/nonexistent/db_password", false},
 		{"password file empty", "migrate", "DB_PASSWORD_FILE", "\n", false},
 		{"password file two lines", "migrate", "DB_PASSWORD_FILE", secret + "\nmore\n", false},
+		{"rotate: db host empty", "rotate-epochs", "DB_HOST", "", false},
+		{"rotate: password file missing", "rotate-epochs", "DB_PASSWORD_FILE", "/nonexistent/db_password", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -187,8 +190,8 @@ func TestInvalidConfig(t *testing.T) {
 	}
 }
 
-// TestUnreachableDatabase: serve and migrate exit with 1 when the database
-// does not answer, and the logs never carry the password.
+// TestUnreachableDatabase: serve, migrate and rotate-epochs exit with 1
+// when the database does not answer, and the logs never carry the password.
 func TestUnreachableDatabase(t *testing.T) {
 	const secret = "pw-77ab"
 	env := map[string]string{
@@ -199,7 +202,7 @@ func TestUnreachableDatabase(t *testing.T) {
 		"PUBLIC_ORIGIN":    "https://lists.example.org",
 		"LISTEN_ADDR":      "127.0.0.1:0",
 	}
-	for _, cmd := range []string{"migrate", "serve"} {
+	for _, cmd := range []string{"migrate", "serve", "rotate-epochs"} {
 		code, out, errOut := runCmd(t, env, cmd)
 		if code != exitRuntime {
 			t.Errorf("%s: exit %d, want %d; stdout %q stderr %q", cmd, code, exitRuntime, out, errOut)
