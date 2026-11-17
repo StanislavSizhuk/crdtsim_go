@@ -8,8 +8,11 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 
+	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim/repl/hub"
 	"github.com/StanislavSizhuk/crdtsim/server/store"
 )
 
@@ -67,6 +70,12 @@ type DB interface {
 	Grants(ctx context.Context, pageID int64) ([]store.Grant, error)
 	SetGrant(ctx context.Context, pageID, userID int64, access string) error
 	DeleteGrant(ctx context.Context, pageID, userID int64) error
+
+	CreateDevice(ctx context.Context, userID int64, now time.Time) (clock.ReplicaID, error)
+	TouchDevice(ctx context.Context, replica clock.ReplicaID, userID int64, now time.Time) error
+	PageAccess(ctx context.Context, pageID, userID int64, admin bool) (string, error)
+	LoadPage(ctx context.Context, id int64) (hub.Snapshot, error)
+	CommitPage(ctx context.Context, id int64, c *hub.Commit) error
 }
 
 // Server routes the HTTP requests of the shared lists server.
@@ -76,13 +85,25 @@ type Server struct {
 	log     *slog.Logger
 	mux     *http.ServeMux
 	limiter *limiter
-	// now is the clock of sessions and rate limits; tests replace it.
+	// now is the clock of sessions, rate limits and page commits; tests
+	// replace it.
 	now func() time.Time
+	// timing holds the ping and idle intervals; tests shorten them.
+	timing timing
+	// relay holds the page actors and the open WebSocket connections.
+	relay *relay
+	// accessMu orders the access changes, held exclusively from their
+	// database change until the connections they affect are closed, and
+	// the upgrades, held shared from the session check until the
+	// connection is registered (§22.2 v29). So no connection is registered
+	// with an access that a change has already replaced.
+	accessMu sync.RWMutex
 }
 
 // New returns a server for c that keeps its data in db and logs to log.
 func New(c Config, db DB, log *slog.Logger) *Server {
-	s := &Server{cfg: c, db: db, log: log, mux: http.NewServeMux(), limiter: newLimiter(), now: time.Now}
+	s := &Server{cfg: c, db: db, log: log, mux: http.NewServeMux(), limiter: newLimiter(), now: time.Now, timing: defaultTiming}
+	s.relay = newRelay(s)
 	s.mux.HandleFunc("GET /healthz", s.healthz)
 	s.routeAPI()
 	return s
@@ -114,9 +135,9 @@ func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
 }
 
 // Run serves HTTP on ln until ctx is done, then shuts down gracefully: it
-// stops accepting, lets running requests finish for up to ShutdownTimeout and
-// closes the rest. It returns nil after a shutdown and the error of a server
-// that stopped by itself.
+// stops accepting, closes the WebSocket connections with 1001, lets running
+// requests finish for up to ShutdownTimeout and closes the rest. It returns
+// nil after a shutdown and the error of a server that stopped by itself.
 func (s *Server) Run(ctx context.Context, ln net.Listener) error {
 	hs := &http.Server{
 		Handler:           s,
@@ -137,18 +158,31 @@ func (s *Server) Run(ctx context.Context, ln net.Listener) error {
 
 	served := make(chan error, 1)
 	go func() { served <- hs.Serve(ln) }()
+	var serveErr error
 	select {
-	case err := <-served:
-		return fmt.Errorf("server: %w", err)
+	case serveErr = <-served:
 	case <-ctx.Done():
 	}
 
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ShutdownTimeout)
 	defer cancel()
+	if serveErr != nil {
+		// The hijacked WebSocket connections outlive the HTTP server.
+		s.relay.shutdown(sctx)
+		return fmt.Errorf("server: %w", serveErr)
+	}
+	// The hijacked WebSocket connections are not the HTTP server's: the
+	// relay closes them while Shutdown waits for the other requests.
+	relayDone := make(chan struct{})
+	go func() {
+		defer close(relayDone)
+		s.relay.shutdown(sctx)
+	}()
 	if err := hs.Shutdown(sctx); err != nil {
 		s.log.Warn("graceful shutdown timed out, closing connections", "err", err)
 		_ = hs.Close()
 	}
+	<-relayDone
 	if err := <-served; !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("server: %w", err)
 	}
