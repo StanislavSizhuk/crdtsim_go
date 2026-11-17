@@ -373,6 +373,16 @@ func (c *Client) PendingCount() int {
 	return len(c.pending)
 }
 
+// Synced reports whether the client has an epoch: a full Update has arrived
+// since NewClient or Reset. The app allows edits only then (tech.md §22.10
+// v30), because that Update moves the clock and the dot counter past every
+// element the page holds of this replica; a client that edits before it
+// could reuse a dot the page already has, and the page would drop the edit
+// as known.
+func (c *Client) Synced() bool {
+	return c.epoch != 0
+}
+
 // Reset drops X and Pending and forgets the epoch and position, so the next
 // connection receives the full state. It keeps the replica, the dot counter,
 // the next push ID and the clock: a reused dot or ID would collide with an
