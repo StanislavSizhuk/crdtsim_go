@@ -1,12 +1,16 @@
 package server
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"errors"
 	"slices"
 	"sync"
 	"time"
 
+	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim/repl/hub"
 	"github.com/StanislavSizhuk/crdtsim/server/store"
 )
 
@@ -21,8 +25,22 @@ type memDB struct {
 	sessions map[string]memSession // key: string(token hash)
 	pages    map[int64]memPage
 	grants   map[[2]int64]string // (page, user) → access
+	devices  map[clock.ReplicaID]memDevice
+	// nextReplica is the last issued replica; like the identity column it
+	// never goes back.
+	nextReplica clock.ReplicaID
 	// fail, if set, is returned by every method but Ping.
 	fail error
+	// failCommit and failLoad, if set, are returned by CommitPage and
+	// LoadPage only.
+	failCommit, failLoad error
+	// loads counts the LoadPage calls.
+	loads int
+}
+
+type memDevice struct {
+	user          int64
+	created, seen time.Time
 }
 
 type memSession struct {
@@ -31,9 +49,11 @@ type memSession struct {
 }
 
 type memPage struct {
-	title string
-	epoch uint64
-	state []byte
+	title      string
+	epoch      uint64
+	seq, floor uint64
+	state      []byte
+	log        []hub.Entry
 }
 
 func newMemDB() *memDB {
@@ -42,6 +62,7 @@ func newMemDB() *memDB {
 		sessions: make(map[string]memSession),
 		pages:    make(map[int64]memPage),
 		grants:   make(map[[2]int64]string),
+		devices:  make(map[clock.ReplicaID]memDevice),
 	}
 }
 
@@ -162,6 +183,11 @@ func (m *memDB) DeleteUser(_ context.Context, id int64) error {
 			delete(m.grants, k)
 		}
 	}
+	for r, d := range m.devices {
+		if d.user == id {
+			delete(m.devices, r)
+		}
+	}
 	return nil
 }
 
@@ -228,7 +254,7 @@ func (m *memDB) CreatePage(_ context.Context, title string, epoch uint64, state 
 		return 0, m.fail
 	}
 	m.nextPage++
-	m.pages[m.nextPage] = memPage{title, epoch, slices.Clone(state)}
+	m.pages[m.nextPage] = memPage{title: title, epoch: epoch, floor: 1, state: slices.Clone(state)}
 	return m.nextPage, nil
 }
 
@@ -347,4 +373,133 @@ func (m *memDB) sessionCount(user int64) int {
 		}
 	}
 	return n
+}
+
+func (m *memDB) CreateDevice(_ context.Context, userID int64, now time.Time) (clock.ReplicaID, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.fail != nil {
+		return 0, m.fail
+	}
+	if _, ok := m.users[userID]; !ok {
+		return 0, store.ErrNotFound
+	}
+	n := 0
+	for _, d := range m.devices {
+		if d.user == userID {
+			n++
+		}
+	}
+	if n >= store.MaxDevices {
+		return 0, store.ErrDeviceLimit
+	}
+	m.nextReplica++
+	m.devices[m.nextReplica] = memDevice{userID, now, now}
+	return m.nextReplica, nil
+}
+
+func (m *memDB) TouchDevice(_ context.Context, replica clock.ReplicaID, userID int64, now time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.fail != nil {
+		return m.fail
+	}
+	d, ok := m.devices[replica]
+	if !ok || d.user != userID {
+		return store.ErrNotFound
+	}
+	d.seen = now
+	m.devices[replica] = d
+	return nil
+}
+
+func (m *memDB) PageAccess(_ context.Context, pageID, userID int64, admin bool) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.fail != nil {
+		return "", m.fail
+	}
+	if _, ok := m.pages[pageID]; !ok {
+		return "", store.ErrNotFound
+	}
+	if admin {
+		return accessEdit, nil
+	}
+	a, ok := m.grants[[2]int64{pageID, userID}]
+	if !ok {
+		return "", store.ErrNotFound
+	}
+	return a, nil
+}
+
+func (m *memDB) LoadPage(_ context.Context, id int64) (hub.Snapshot, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.loads++
+	if m.fail != nil {
+		return hub.Snapshot{}, m.fail
+	}
+	if m.failLoad != nil {
+		return hub.Snapshot{}, m.failLoad
+	}
+	p, ok := m.pages[id]
+	if !ok {
+		return hub.Snapshot{}, store.ErrNotFound
+	}
+	snap := hub.Snapshot{Epoch: p.epoch, Seq: p.seq, Floor: p.floor, State: slices.Clone(p.state)}
+	for _, e := range p.log {
+		e.Delta = slices.Clone(e.Delta)
+		snap.Log = append(snap.Log, e)
+	}
+	return snap, nil
+}
+
+// errStale is the error of a commit on another epoch or position.
+var errStale = errors.New("memdb: the stored page is not where the commit starts")
+
+func (m *memDB) CommitPage(_ context.Context, id int64, c *hub.Commit) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.fail != nil {
+		return m.fail
+	}
+	if m.failCommit != nil {
+		return m.failCommit
+	}
+	p, ok := m.pages[id]
+	if !ok {
+		return store.ErrNotFound
+	}
+	if p.epoch != c.Update.Epoch || p.seq+1 != c.Entry.Seq {
+		return errStale
+	}
+	e := c.Entry
+	e.Delta = bytes.Clone(e.Delta)
+	p.log = append(slices.Clone(p.log), e)
+	p.log = slices.DeleteFunc(p.log, func(e hub.Entry) bool { return e.Seq < c.Floor })
+	p.state, p.seq, p.floor = bytes.Clone(c.State), e.Seq, c.Floor
+	m.pages[id] = p
+	return nil
+}
+
+// page returns the stored page id, for tests.
+func (m *memDB) page(id int64) memPage {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.pages[id]
+}
+
+// loadCount returns how often LoadPage ran, for tests.
+func (m *memDB) loadCount() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.loads
+}
+
+// setFail makes CommitPage and LoadPage fail with commit and load; nil
+// errors heal them.
+func (m *memDB) setFail(commit, load error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.failCommit, m.failLoad = commit, load
 }

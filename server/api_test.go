@@ -14,8 +14,8 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/repl/hub"
 )
 
-// T27 (tech.md §22.12): HTTP access. The status of every T6.3 endpoint for
-// each role; the /api/devices and WebSocket rows come with T6.4 (v28).
+// T27 (tech.md §22.12): HTTP access. The status of every API endpoint for
+// each role; the WebSocket rows are in TestWSAccessTable (v29).
 func TestAccessTable(t *testing.T) {
 	pw := fmt.Sprintf(`{"old":%q,"new":"another password"}`, testPassword)
 	tests := []struct {
@@ -27,6 +27,7 @@ func TestAccessTable(t *testing.T) {
 		{"GET", "/api/me", "", [6]int{401, 200, 200, 200, 200, 401}},
 		{"POST", "/api/me/password", pw, [6]int{401, 204, 204, 204, 204, 401}},
 		{"GET", "/api/pages", "", [6]int{401, 200, 200, 200, 200, 401}},
+		{"POST", "/api/devices", "", [6]int{401, 201, 201, 201, 201, 401}},
 		{"POST", "/api/pages", `{"title":"New"}`, [6]int{401, 403, 403, 403, 201, 401}},
 		{"PATCH", "/api/pages/1", `{"title":"Renamed"}`, [6]int{401, 403, 403, 403, 204, 401}},
 		{"DELETE", "/api/pages/1", "", [6]int{401, 403, 403, 403, 204, 401}},
@@ -296,8 +297,12 @@ func TestOriginCheck(t *testing.T) {
 		// GET API requests are not checked.
 		wantStatus(t, f.as(roleAdmin, "GET", "/api/me", "", withHeader("Origin", origin)), 200, "")
 	}
-	// The right Origin passes; the hub endpoint itself arrives with T6.4.
-	wantStatus(t, f.as(roleEdit, "GET", "/ws/pages/1", "", withHeader("Origin", testOrigin)), 404, codeNotFound)
+	// The right Origin passes: a plain GET that is no upgrade then gets the
+	// library's 426 (§22.8 v29), and other /ws/ paths are 404.
+	if rec := f.as(roleEdit, "GET", "/ws/pages/1", "", withHeader("Origin", testOrigin)); rec.Code != http.StatusUpgradeRequired {
+		t.Errorf("GET /ws/pages/1 without an upgrade: status %d, want 426", rec.Code)
+	}
+	wantStatus(t, f.as(roleEdit, "GET", "/ws/x", "", withHeader("Origin", testOrigin)), 404, codeNotFound)
 }
 
 // TestContentTypeCheck: a non-GET API request without application/json is
