@@ -20,11 +20,8 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/workload"
 )
 
-// variant runs one workload op through an adapter on its own state and
-// returns the value afterwards.
 type variant func(ctx *adapter.Ctx, op workload.Op) (value []byte, err error)
 
-// stateVariant wraps a state adapter and its lattice.
 func stateVariant[T crdt.Lattice[T]](s T, adapt adapter.StateAdapter[T]) variant {
 	return func(ctx *adapter.Ctx, op workload.Op) ([]byte, error) {
 		if _, err := adapt(ctx, s, op); err != nil {
@@ -34,8 +31,6 @@ func stateVariant[T crdt.Lattice[T]](s T, adapt adapter.StateAdapter[T]) variant
 	}
 }
 
-// opVariant wraps an op adapter and its op variant: the body is applied
-// like a local op.
 func opVariant(s crdt.OpCRDT, adapt adapter.OpAdapter) variant {
 	return func(ctx *adapter.Ctx, op workload.Op) ([]byte, error) {
 		body, err := adapt(ctx, s, op)
@@ -49,8 +44,6 @@ func opVariant(s crdt.OpCRDT, adapt adapter.OpAdapter) variant {
 	}
 }
 
-// adapterKinds pairs the two adapters of every kind with the op kinds they
-// accept and one op kind they reject.
 var adapterKinds = []struct {
 	name    string
 	state   func() variant
@@ -82,7 +75,6 @@ var adapterKinds = []struct {
 		[]workload.OpKind{workload.OpAddRecord, workload.OpDeleteRecord, workload.OpEditField, workload.OpMoveRecord}, workload.OpInsert},
 }
 
-// countingCtx is an adapter context whose dot draws are counted.
 func countingCtx(dots *uint64) *adapter.Ctx {
 	return &adapter.Ctx{Replica: 1, Clock: clock.NewLamportClock(1), NextDot: func() clock.Dot {
 		*dots++
@@ -90,9 +82,6 @@ func countingCtx(dots *uint64) *adapter.Ctx {
 	}}
 }
 
-// The state and op adapters of a kind are one mapping (tech.md §6.4): on
-// the same ops they give the same values and the same errors, tick the
-// clock and draw dots alike, ErrNoop included, which does neither.
 func TestStateAndOpAdaptersAgree(t *testing.T) {
 	for _, k := range adapterKinds {
 		t.Run(k.name, func(t *testing.T) {
@@ -125,8 +114,6 @@ func TestStateAndOpAdaptersAgree(t *testing.T) {
 	}
 }
 
-// An op adapter rejects op kinds of other CRDT kinds with ErrWrongKind and
-// the op variant of another kind with an error; neither ticks the clock.
 func TestOpAdaptersReject(t *testing.T) {
 	ops := map[string]adapter.OpAdapter{
 		"gcounter": adapter.GCounterOp, "pncounter": adapter.PNCounterOp, "lwwreg": adapter.LWWRegisterOp,

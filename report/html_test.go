@@ -25,9 +25,6 @@ func section() report.Section {
 	}
 }
 
-// T5.2 criterion: the report opens without network. It is one file with
-// no scripts, links, external images, fonts or styles; the only URLs are
-// the XML namespaces of the inline SVG, which a browser never fetches.
 func TestWriteHTMLSelfContained(t *testing.T) {
 	var buf bytes.Buffer
 	if err := report.WriteHTML(&buf, nil, []report.Section{section()}); err != nil {
@@ -49,10 +46,10 @@ func TestWriteHTMLSelfContained(t *testing.T) {
 	}
 	for _, want := range []string{
 		`<html lang="uk">`, `<meta charset="utf-8">`,
-		"e2-traffic", "Трафік &lt;і&gt; розмір.", "name: e2-traffic", // escaped text
+		"e2-traffic", "Трафік &lt;і&gt; розмір.", "name: e2-traffic",
 		"Дані не заморожено",
-		`<td class="ok">3/3</td>`, `<td class="bad">2/3</td>`, // convergence
-		"Трафік від кількості реплік", // figure caption
+		`<td class="ok">3/3</td>`, `<td class="bad">2/3</td>`,
+		"Трафік від кількості реплік",
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("html has no %q", want)
@@ -60,8 +57,6 @@ func TestWriteHTMLSelfContained(t *testing.T) {
 	}
 }
 
-// §12.2: the summary table shows mean ± ci95 rounded, with the exact
-// numbers in the title, and only the label columns that differ.
 func TestWriteHTMLSummaryTable(t *testing.T) {
 	sec := section()
 	sec.Summary = []metrics.Stat{
@@ -77,7 +72,7 @@ func TestWriteHTMLSummaryTable(t *testing.T) {
 	}
 	html := buf.String()
 	for _, want := range []string{
-		"<th>режим</th><th>traffic_bytes</th>", // only mode differs
+		"<th>режим</th><th>traffic_bytes</th>",
 		`title="mean 1234.5678, ci95 12.3456, seeds 10">1235 ± 12.35</td>`,
 		`title="mean 99, ci95 0, seeds 1">99.00</td>`,
 		"<td>стан</td>", "<td>дельта</td>",

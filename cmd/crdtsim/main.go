@@ -14,11 +14,9 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/workload"
 )
 
-// commit is the VCS revision of the build. The Docker build stage sets it with
-// -ldflags "-X main.commit=<sha>" because .git is not in the build context.
+// commit is set with -ldflags -X: .git is not in the docker build context.
 var commit = "unknown"
 
-// Exit codes from tech.md §12.
 const (
 	exitOK            = 0
 	exitRuntime       = 1
@@ -38,15 +36,12 @@ commands:
   version  print the commit and the Go version of this build
 `
 
-// defaultE0 is the config verify runs (tech.md §12).
 const defaultE0 = "experiments/e0.yaml"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-// run executes one command and returns the process exit code. It takes the
-// streams as arguments so tests can drive the CLI without a subprocess.
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprint(stderr, usageText)
@@ -76,8 +71,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-// runVersion prints the commit and the toolchain version, which identify the
-// image a result came from (tech.md §15.6).
 func runVersion(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 {
 		fmt.Fprintf(stderr, "crdtsim version: unexpected arguments %q\n", args)
@@ -88,9 +81,6 @@ func runVersion(args []string, stdout, stderr io.Writer) int {
 	return exitOK
 }
 
-// runRun executes every sweep point of a config with one seed and writes summary.csv, series.csv
-// and traffic.png. Rows of runs that did not converge are written too, so the
-// failure can be inspected, and the exit code is 3.
 func runRun(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -130,11 +120,6 @@ func runRun(args []string, stdout, stderr io.Writer) int {
 	return exitOK
 }
 
-// runSweep executes sweep or verify (tech.md §12): every combination of
-// the config with the seeds 1..seeds, written as summary.csv, series.csv
-// and aggregate.csv. verify reads the E0 config by default, can replace its
-// seed count and writes no series. Rows of runs that did not converge are written too, and
-// the exit code is 3.
 func runSweep(cmd string, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -196,9 +181,6 @@ func runSweep(cmd string, args []string, stdout, stderr io.Writer) int {
 	return exitOK
 }
 
-// runReport writes the HTML report of a results directory and its charts
-// as PNG files (tech.md §12.2). An invalid config in the directory is a
-// config error, anything else a runtime error.
 func runReport(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("report", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -223,8 +205,6 @@ func runReport(args []string, stdout, stderr io.Writer) int {
 	return exitOK
 }
 
-// progressPrinter reports every 5% of finished runs on w, so a sweep that
-// takes hours shows that it moves.
 func progressPrinter(w io.Writer, prefix string) func(done, total int) {
 	last := -1
 	return func(done, total int) {
@@ -235,9 +215,6 @@ func progressPrinter(w io.Writer, prefix string) func(done, total int) {
 	}
 }
 
-// runTrace writes the JSONL trace of a config for one seed and kind
-// (tech.md §7, §12): the ops every run of that kind and seed executes, in a
-// form other CRDT libraries can replay.
 func runTrace(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("trace", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -273,9 +250,6 @@ func runTrace(args []string, stdout, stderr io.Writer) int {
 	return exitOK
 }
 
-// runBenchCSV converts the output of go test -bench -benchmem into
-// bench.csv (tech.md §10), so E6 is aggregated and reported like the other
-// experiments. A parse or flag error exits with 2, a file error with 1.
 func runBenchCSV(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("benchcsv", flag.ContinueOnError)
 	fs.SetOutput(stderr)

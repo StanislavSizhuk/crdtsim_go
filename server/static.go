@@ -12,12 +12,8 @@ import (
 	"time"
 )
 
-// commitToken in sw.js becomes Config.Commit, so every release names a new
-// Service Worker cache (tech.md §22.8, §22.10).
 const commitToken = "__VCS_REF__"
 
-// staticTypes are the content types of the app's files (§22.8 v30). The
-// distroless image has no /etc/mime.types, so the server sets them itself.
 var staticTypes = map[string]string{
 	".html":        "text/html; charset=utf-8",
 	".js":          "text/javascript; charset=utf-8",
@@ -28,15 +24,12 @@ var staticTypes = map[string]string{
 	".svg":         "image/svg+xml",
 }
 
-// staticFile is one file of the app, read once at startup.
 type staticFile struct {
 	body  []byte
 	ctype string
 	etag  string
 }
 
-// loadStatic reads every regular file of fsys under its URL path, with the
-// commit in sw.js and a strong ETag of the served bytes.
 func loadStatic(fsys fs.FS, commit string) (map[string]staticFile, error) {
 	files := map[string]staticFile{}
 	err := fs.WalkDir(fsys, ".", func(name string, d fs.DirEntry, err error) error {
@@ -67,11 +60,6 @@ func loadStatic(fsys fs.FS, commit string) (map[string]staticFile, error) {
 	return files, nil
 }
 
-// static serves the app (§22.8 v30): a file of web.Static() by its path,
-// index.html for any other path, so the app's own paths load it. The
-// routes of /api/, /ws/ and /healthz are more specific and win. Every
-// answer must be revalidated, so a release reaches the browser at once;
-// the Service Worker keeps the copies for offline use.
 func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")

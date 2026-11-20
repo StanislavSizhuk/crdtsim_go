@@ -36,19 +36,14 @@ func mustApply(t fataler, r *lwwreg.OpRegister, body []byte) {
 	}
 }
 
-// replica runs one history in both variants side by side: the lattice and
-// the op register with its log of applied ops, and one clock.
 type replica struct {
 	st    *lwwreg.State
 	op    *lwwreg.OpRegister
 	clock *clock.LamportClock
-	log   []int // indices into the history's ops, in apply order
+	log   []int
 	has   map[int]bool
 }
 
-// history is a run of writes and merges on several replicas. A merge of j
-// into i joins the states and delivers to i the ops of j's log it has not
-// applied, in j's log order, which is causal delivery.
 type history struct {
 	reps []*replica
 	ops  [][]byte
@@ -103,9 +98,7 @@ func genHistory(t *rapid.T) *history {
 	return h
 }
 
-// T9: concurrent ops generated from the same state commute. Two replicas
-// that both hold the state write concurrently, each with its next tick.
-func TestT9ConcurrentOpsCommute(t *testing.T) {
+func TestConcurrentOpsCommute(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		h := genHistory(t)
 		s := h.reps[rapid.IntRange(0, len(h.reps)-1).Draw(t, "state")].op
@@ -123,8 +116,6 @@ func TestT9ConcurrentOpsCommute(t *testing.T) {
 	})
 }
 
-// D3 on the type level: every replica of a history shows the same value in
-// both variants, and the op register holds exactly the lattice state.
 func TestOpAndStateAgree(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		h := genHistory(t)
@@ -139,8 +130,6 @@ func TestOpAndStateAgree(t *testing.T) {
 	})
 }
 
-// A mutator of the op variant only produces the op; it is applied through
-// ApplyOp, like a remote op (tech.md §5.3). The body copies the value.
 func TestSetDoesNotApply(t *testing.T) {
 	r := lwwreg.NewOpRegister()
 	v := []byte("x")
@@ -164,9 +153,6 @@ func TestOpSetZeroTimestampPanics(t *testing.T) {
 	lwwreg.NewOpRegister().Set(nil, clock.Lamport{})
 }
 
-// An op with the timestamp of the current value and another value is
-// corrupt: ApplyOp returns an error and changes nothing. The same op again
-// is harmless.
 func TestApplyOpTimestampConflict(t *testing.T) {
 	r := lwwreg.NewOpRegister()
 	ts := clock.Lamport{Time: 3, Replica: 1}
@@ -180,7 +166,6 @@ func TestApplyOpTimestampConflict(t *testing.T) {
 	}
 }
 
-// T7 for the op body: tag, timestamp, value (tech.md §5.4).
 func TestSetOpEncoding(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		op := lwwreg.SetOp{Value: genValue(t, "value"), TS: clock.Lamport{Time: rapid.Uint64Range(1, 1<<40).Draw(t, "time"), Replica: clock.ReplicaID(rapid.Uint32().Draw(t, "replica"))}}
@@ -215,8 +200,6 @@ func TestApplyOpRejectsCorruptBody(t *testing.T) {
 	}
 }
 
-// T8 for the op variant: any op body or op state is an error or decodes to
-// something that re-encodes to the input, never a panic.
 func FuzzOpDecode(f *testing.F) {
 	f.Add(lwwreg.NewOpRegister().Set([]byte("v"), clock.Lamport{Time: 2, Replica: 1}))
 	f.Fuzz(func(t *testing.T, data []byte) {

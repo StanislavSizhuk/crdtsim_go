@@ -16,15 +16,8 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/report"
 )
 
-// MetaFile is the description of frozen results in a results directory
-// (tech.md §15.6).
 const MetaFile = "meta.json"
 
-// Report reads the experiment directories of in and writes the HTML report
-// to htmlPath and, if pngDir is not empty, every chart as a 300 dpi PNG
-// named <dir>-<id>.png (tech.md §12.2). Every number is aggregated from the
-// CSV files; an aggregate.csv that disagrees with summary.csv is an error.
-// An invalid config in a directory wraps ErrConfig.
 func Report(in, htmlPath, pngDir string) error {
 	meta, err := readMeta(filepath.Join(in, MetaFile))
 	if err != nil {
@@ -81,7 +74,6 @@ func Report(in, htmlPath, pngDir string) error {
 	return writeFile(htmlPath, func(w io.Writer) error { return report.WriteHTML(w, meta, sections) })
 }
 
-// readMeta reads meta.json; a missing file means the data was not frozen.
 func readMeta(path string) (*report.Meta, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -99,8 +91,6 @@ func readMeta(path string) (*report.Meta, error) {
 	return &m, nil
 }
 
-// dataFile returns the rows file of an experiment directory: summary.csv
-// of a run, or bench.csv of the benchmarks; "" if it has neither.
 func dataFile(dir string) (string, error) {
 	var found []string
 	for _, name := range []string{SummaryFile, BenchFile} {
@@ -121,8 +111,6 @@ func dataFile(dir string) (string, error) {
 	return "", fmt.Errorf("experiment: report: %s has both %s and %s", dir, SummaryFile, BenchFile)
 }
 
-// readSection reads one experiment directory: its config, if any, and the
-// aggregates of its rows file.
 func readSection(dir, data string) (report.Section, error) {
 	s := report.Section{Dir: filepath.Base(dir), Name: filepath.Base(dir)}
 	configs, err := filepath.Glob(filepath.Join(dir, "*.yaml"))
@@ -188,9 +176,6 @@ func readRows(path string) ([]metrics.Row, error) {
 	return rows, nil
 }
 
-// checkAggregate compares aggregate.csv, if the directory has one, with the
-// aggregates recomputed from summary.csv: the numbers of the report are the
-// numbers of the files (T5.1).
 func checkAggregate(path string, stats []metrics.Stat) error {
 	want, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {

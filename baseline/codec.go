@@ -9,23 +9,10 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt/codec"
 )
 
-// Encoding of LWWDoc (tech.md §9): kind, version, the granularity byte,
-// then
-//   - Document: the timestamp (varint Phys, dot), then the records in list
-//     order, each its ID and its fields;
-//   - Record: the entries by ascending ID, each its ID, timestamp and a
-//     deleted flag, then for a live entry the order key as the uvarint of
-//     its IEEE bits and its fields.
-//
-// Fields are a collection of (name, value) by ascending name.
-
-// MarshalBinary encodes d canonically. It never fails.
 func (d *LWWDoc) MarshalBinary() ([]byte, error) {
 	return d.encode(false), nil
 }
 
-// encode writes d, or with liveOnly its Record entries without the deleted
-// ones: the state a tombstone GC would leave (TombstoneBytes, tech.md §5.3).
 func (d *LWWDoc) encode(liveOnly bool) []byte {
 	var w codec.Writer
 	w.Header(uint8(crdt.KindBaselineLWW))
@@ -71,18 +58,12 @@ func writeFields(w *codec.Writer, f fields) {
 	}
 }
 
-// Smallest encodings, for the count checks of the reader.
 const (
-	minFieldSize = 2 // an empty name and an empty value
-	minRecSize   = 2 // an empty ID and no fields
-	minEntrySize = 5 // an empty ID, a timestamp of three one-byte varints, the flag
+	minFieldSize = 2
+	minRecSize   = 2
+	minEntrySize = 5
 )
 
-// UnmarshalBinary replaces d with the decoded state. Only the canonical
-// encoding is accepted: a known granularity, a zero dot counter only in the
-// bottom Document, record IDs listed once (and ascending in Record), fields
-// of the closed set in ascending order, and finite order keys other than
-// −0. On error d is unchanged.
 func (d *LWWDoc) UnmarshalBinary(data []byte) error {
 	r := codec.NewReader(data)
 	r.Header(uint8(crdt.KindBaselineLWW))
@@ -140,7 +121,6 @@ func readTS(r *codec.Reader) TS {
 	return TS{Phys: r.Varint(), Dot: r.Dot()}
 }
 
-// readFields reads fields of the closed set in strictly ascending order.
 func readFields(r *codec.Reader) fields {
 	n := r.Count(minFieldSize)
 	f := make(fields, n)

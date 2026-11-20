@@ -1,6 +1,3 @@
-// api.js calls the HTTP API of tech.md §22.8.
-
-/** ApiError is an answer of the server with an error status. */
 export class ApiError extends Error {
   constructor(status, code) {
     super(`HTTP ${status} ${code}`);
@@ -9,7 +6,6 @@ export class ApiError extends Error {
   }
 }
 
-/** NetworkError means the server was not reached: offline or down. */
 export class NetworkError extends Error {
   constructor(cause) {
     super('network error');
@@ -20,17 +16,14 @@ export class NetworkError extends Error {
 async function request(method, path, body) {
   const init = {
     method,
-    // referrerPolicy: Caddy sends Referrer-Policy: no-referrer, and a browser
-    // that applied it to this request would send Origin: null, which the
-    // server refuses (tech.md §22.10 v30).
+    // caddy sends Referrer-Policy: no-referrer, and a browser that applied it
+    // here would send Origin: null, which the server refuses
     credentials: 'same-origin',
     referrerPolicy: 'same-origin',
     cache: 'no-store',
     headers: {},
   };
   if (method !== 'GET') {
-    // Every non-GET request must be JSON (§22.7); endpoints without a body
-    // ignore it.
     init.headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(body ?? {});
   }
@@ -52,7 +45,7 @@ async function request(method, path, body) {
   try {
     code = (await resp.json()).error ?? '';
   } catch {
-    // A proxy error page is not JSON; the status alone tells enough.
+    // a proxy error page is not json, the status is enough
   }
   if (resp.status >= 502 && resp.status <= 504) throw new NetworkError(new ApiError(resp.status, code));
   throw new ApiError(resp.status, code);

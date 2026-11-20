@@ -14,22 +14,16 @@ import (
 	"golang.org/x/crypto/argon2"
 )
 
-// ErrInvalid is wrapped by the input rules of tech.md §22.7; the API maps it
-// to 400 invalid and crdtserver admin to exit code 2.
 var ErrInvalid = errors.New("invalid input")
 
-// loginRule is the login rule of §22.7, applied after lowercasing.
 var loginRule = regexp.MustCompile(`^[a-z0-9._-]{3,32}$`)
 
-// Password and title bounds of §22.7.
 const (
 	minPasswordBytes = 10
 	maxPasswordBytes = 128
 	maxTitleRunes    = 100
 )
 
-// argon2id parameters of §22.7. They are part of every stored hash, so a
-// later change keeps the old hashes verifiable.
 const (
 	argonMemoryKiB = 19456
 	argonTime      = 2
@@ -38,13 +32,10 @@ const (
 	argonKeyLen    = 32
 )
 
-// dummyHash is checked for an unknown login, so the response time does not
-// reveal which logins exist (§22.7). Its salt and key are zero bytes: no
-// password produces that key, and verifying it costs a full argon2id run.
+// dummyHash is verified for unknown logins so timing does not reveal which
+// logins exist. Its key is all zeros: no password matches it.
 const dummyHash = "$argon2id$v=19$m=19456,t=2,p=1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 
-// NormalizeLogin lowercases login and checks the login rule of §22.7. Every
-// login is stored and looked up in this form.
 func NormalizeLogin(login string) (string, error) {
 	l := strings.ToLower(login)
 	if !loginRule.MatchString(l) {
@@ -53,8 +44,6 @@ func NormalizeLogin(login string) (string, error) {
 	return l, nil
 }
 
-// CheckPassword checks the password rule of §22.7: valid UTF-8 of 10 to 128
-// bytes. Nothing is trimmed.
 func CheckPassword(pw string) error {
 	if !utf8.ValidString(pw) || len(pw) < minPasswordBytes || len(pw) > maxPasswordBytes {
 		return fmt.Errorf("a password has %d to %d bytes of UTF-8: %w", minPasswordBytes, maxPasswordBytes, ErrInvalid)
@@ -62,8 +51,6 @@ func CheckPassword(pw string) error {
 	return nil
 }
 
-// checkTitle checks the title rule of §22.7 and §22.8: valid UTF-8 of 1 to
-// 100 code points.
 func checkTitle(t string) error {
 	if !utf8.ValidString(t) || t == "" || utf8.RuneCountInString(t) > maxTitleRunes {
 		return fmt.Errorf("a title has 1 to %d characters: %w", maxTitleRunes, ErrInvalid)
@@ -71,15 +58,13 @@ func checkTitle(t string) error {
 	return nil
 }
 
-// HashPassword checks pw and returns its argon2id hash as the PHC string of
-// §22.7, with a fresh salt from crypto/rand.
 func HashPassword(pw string) (string, error) {
 	if err := CheckPassword(pw); err != nil {
 		return "", err
 	}
 	salt := make([]byte, argonSaltLen)
-	// crypto/rand.Read never returns an error: it crashes the program if
-	// the system source fails.
+	// crypto/rand.Read never returns an error: it crashes the program if the
+	// system source fails
 	_, _ = rand.Read(salt)
 	key := argon2.IDKey([]byte(pw), salt, argonTime, argonMemoryKiB, argonThreads, argonKeyLen)
 	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s", argon2.Version,
@@ -87,7 +72,6 @@ func HashPassword(pw string) (string, error) {
 		base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(key)), nil
 }
 
-// phc is a parsed argon2id PHC string.
 type phc struct {
 	memory  uint32
 	time    uint32
@@ -96,15 +80,11 @@ type phc struct {
 	key     []byte
 }
 
-// Bounds of the parameters parsePHC accepts. The hashes come from our own
-// database, but a corrupt row must not make one login allocate gigabytes.
 const (
 	maxPHCMemoryKiB = 1 << 20
 	maxPHCTime      = 16
 )
 
-// parsePHC parses $argon2id$v=19$m=<m>,t=<t>,p=<p>$<salt>$<key> with
-// base64 without padding, as HashPassword writes it.
 func parsePHC(s string) (phc, error) {
 	bad := errors.New("server: malformed password hash")
 	parts := strings.Split(s, "$")
@@ -142,9 +122,6 @@ func parsePHC(s string) (phc, error) {
 	return phc{memory: uint32(m), time: uint32(t), threads: uint8(p), salt: salt, key: key}, nil
 }
 
-// verifyPassword reports whether pw matches the PHC string hash. The keys
-// are compared in constant time. A malformed hash verifies the dummy hash
-// instead, so it costs the same time, and never matches.
 func verifyPassword(hash, pw string) bool {
 	h, err := parsePHC(hash)
 	ok := err == nil

@@ -8,8 +8,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/experiment"
 )
 
-// Every experiment config of the repository loads, its report section
-// included: make exp-all and make report never stop on a config error.
 func TestExperimentConfigs(t *testing.T) {
 	paths, err := filepath.Glob("../experiments/e*.yaml")
 	if err != nil {

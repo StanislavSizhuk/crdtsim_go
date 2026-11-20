@@ -38,7 +38,6 @@ func genDelta(t *rapid.T, label string) int64 {
 	return rapid.OneOf(rapid.Int64Range(-5, 5), rapid.Int64()).Draw(t, label)
 }
 
-// genOpCounter reaches a state by applying random ops.
 func genOpCounter(t *rapid.T) *pncounter.OpCounter {
 	c := pncounter.NewOpCounter()
 	for range rapid.IntRange(0, 10).Draw(t, "history") {
@@ -47,8 +46,7 @@ func genOpCounter(t *rapid.T) *pncounter.OpCounter {
 	return c
 }
 
-// T9: concurrent ops generated from the same state commute.
-func TestT9ConcurrentOpsCommute(t *testing.T) {
+func TestConcurrentOpsCommute(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := genOpCounter(t)
 		o1, o2 := s.Add(genDelta(t, "d1")), s.Add(genDelta(t, "d2"))
@@ -63,8 +61,6 @@ func TestT9ConcurrentOpsCommute(t *testing.T) {
 	})
 }
 
-// A mutator of the op variant only produces the op; it is applied through
-// ApplyOp, like a remote op (tech.md §5.3).
 func TestAddDoesNotApply(t *testing.T) {
 	c := pncounter.NewOpCounter()
 	body := c.Add(-5)
@@ -77,11 +73,6 @@ func TestAddDoesNotApply(t *testing.T) {
 	}
 }
 
-// The op and state variants show the same value for the same increments
-// and decrements, also when the sums wrap (D3): the adapter maps Inc(n) to
-// Add(n) and Dec(n) to Add(−n). Ten steps of at most 2^64/10 never overflow
-// one replica's entry, which the state variant forbids (tech.md §5.4), but
-// the sums over replicas do wrap.
 func TestOpAndStateValuesAgree(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s, c := pncounter.New(), pncounter.NewOpCounter()
@@ -102,7 +93,6 @@ func TestOpAndStateValuesAgree(t *testing.T) {
 	})
 }
 
-// T7 for ops and the op state.
 func TestOpCodecRoundtrip(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		op := pncounter.AddOp{Delta: genDelta(t, "delta")}
@@ -141,8 +131,6 @@ func TestApplyOpRejectsCorruptBody(t *testing.T) {
 	}
 }
 
-// T8 for the op variant: any op body or op state is an error or decodes to
-// something that re-encodes to the input, never a panic.
 func FuzzOpDecode(f *testing.F) {
 	f.Add(pncounter.NewOpCounter().Add(-3))
 	b, _ := pncounter.NewOpCounter().MarshalBinary()

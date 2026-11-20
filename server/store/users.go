@@ -10,18 +10,12 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// Sentinels of the account queries (tech.md §22.6); compare with errors.Is.
 var (
-	// ErrNotFound: the user, session, page or grant target does not exist.
-	ErrNotFound = errors.New("store: not found")
-	// ErrLoginTaken: another user has the login (409 login_taken, §22.8).
+	ErrNotFound   = errors.New("store: not found")
 	ErrLoginTaken = errors.New("store: login taken")
-	// ErrLastAdmin: the change would leave no enabled admin (409 last_admin,
-	// §22.7).
-	ErrLastAdmin = errors.New("store: last enabled admin")
+	ErrLastAdmin  = errors.New("store: last enabled admin")
 )
 
-// SQLSTATE codes the queries map to sentinels.
 const (
 	uniqueViolation     = "23505"
 	foreignKeyViolation = "23503"
@@ -35,7 +29,6 @@ func pgCode(err error) string {
 	return ""
 }
 
-// User is one row of users (tech.md §22.6).
 type User struct {
 	ID           int64
 	Login        string
@@ -45,7 +38,6 @@ type User struct {
 	CreatedAt    time.Time
 }
 
-// UserPatch is a change of a user; nil fields stay unchanged.
 type UserPatch struct {
 	PasswordHash *string
 	Admin        *bool
@@ -60,8 +52,6 @@ func scanUser(row pgx.Row) (User, error) {
 	return u, err
 }
 
-// CreateUser inserts a user and returns its id. The login and the hash are
-// stored as given: the server normalizes and hashes (§22.7).
 func (s *Store) CreateUser(ctx context.Context, login, hash string, admin bool) (int64, error) {
 	var id int64
 	err := s.pool.QueryRow(ctx,
@@ -76,7 +66,6 @@ func (s *Store) CreateUser(ctx context.Context, login, hash string, admin bool) 
 	return id, nil
 }
 
-// UserByLogin returns the user with the login, ErrNotFound if there is none.
 func (s *Store) UserByLogin(ctx context.Context, login string) (User, error) {
 	u, err := scanUser(s.pool.QueryRow(ctx, "select "+userColumns+" from users where login = $1", login))
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -88,7 +77,6 @@ func (s *Store) UserByLogin(ctx context.Context, login string) (User, error) {
 	return u, nil
 }
 
-// Users returns every user by ascending login (GET /api/users, §22.8).
 func (s *Store) Users(ctx context.Context) ([]User, error) {
 	rows, err := s.pool.Query(ctx, "select "+userColumns+" from users order by login")
 	if err != nil {
@@ -101,13 +89,8 @@ func (s *Store) Users(ctx context.Context) ([]User, error) {
 	return us, nil
 }
 
-// lockAdmins locks the row of user id and the rows of every enabled admin,
-// in ascending id order, so two transactions that lock overlapping sets
-// cannot deadlock. A concurrent transaction that waits here sees the
-// committed state of the rows it waited for (PostgreSQL rechecks the WHERE
-// clause), so the count of the other enabled admins is never stale. It
-// reports whether id exists, whether it is an enabled admin, and how many
-// other enabled admins there are.
+// lockAdmins locks the user and every enabled admin in ascending id order,
+// so overlapping transactions cannot deadlock.
 func lockAdmins(ctx context.Context, tx pgx.Tx, id int64) (found, admin, disabled bool, others int, err error) {
 	rows, err := tx.Query(ctx,
 		"select id, is_admin, disabled from users where id = $1 or (is_admin and not disabled) order by id for update", id)
@@ -130,10 +113,6 @@ func lockAdmins(ctx context.Context, tx pgx.Tx, id int64) (found, admin, disable
 	return found, admin, disabled, others, rows.Err()
 }
 
-// UpdateUser applies p to user id in one transaction (§22.6, §22.7). A new
-// password or Disabled = true deletes the user's sessions except the one
-// whose token hash is keep (nil keeps none). It returns ErrNotFound for a
-// missing user and ErrLastAdmin if no enabled admin would remain.
 func (s *Store) UpdateUser(ctx context.Context, id int64, p UserPatch, keep []byte) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -176,9 +155,6 @@ func (s *Store) UpdateUser(ctx context.Context, id int64, p UserPatch, keep []by
 	return nil
 }
 
-// DeleteUser deletes user id; the cascades of §22.6 delete its sessions,
-// grants and devices. It returns ErrNotFound for a missing user and
-// ErrLastAdmin for the last enabled admin.
 func (s *Store) DeleteUser(ctx context.Context, id int64) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {

@@ -11,8 +11,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/web"
 )
 
-// shell is every file of the app shell (tech.md §22.10): the sources in
-// web/static and the two build outputs of make in-web.
 var (
 	sources = []string{
 		"index.html", "app.js", "api.js", "bridge.js", "db.js", "sync.js", "style.css", "sw.js",
@@ -30,7 +28,6 @@ func read(t *testing.T, name string) string {
 	return string(b)
 }
 
-// Every source of the shell is embedded at the root of Static.
 func TestStaticHasTheShell(t *testing.T) {
 	for _, name := range sources {
 		if st, err := fs.Stat(web.Static(), name); err != nil || st.IsDir() || st.Size() == 0 {
@@ -39,8 +36,6 @@ func TestStaticHasTheShell(t *testing.T) {
 	}
 }
 
-// The Service Worker caches exactly the shell, under a cache name that the
-// server makes unique per release with __VCS_REF__ (§22.8, §22.10).
 func TestServiceWorkerShell(t *testing.T) {
 	sw := read(t, "sw.js")
 	if !strings.Contains(sw, "'crdtlist-__VCS_REF__'") {
@@ -63,9 +58,6 @@ func TestServiceWorkerShell(t *testing.T) {
 	}
 }
 
-// index.html works under the CSP of §22.3: scripts and styles come only
-// from files of the same origin, so no inline script, style or event
-// handler, and every reference is a path of the app.
 func TestIndexFollowsTheCSP(t *testing.T) {
 	html := read(t, "index.html")
 	for _, m := range regexp.MustCompile(`(?is)<script\b([^>]*)>(.*?)</script>`).FindAllStringSubmatch(html, -1) {
@@ -95,7 +87,6 @@ func TestIndexFollowsTheCSP(t *testing.T) {
 	}
 }
 
-// The scripts never evaluate strings: the CSP has no 'unsafe-eval'.
 func TestScriptsDoNotEval(t *testing.T) {
 	evalLike := regexp.MustCompile(`\beval\s*\(|new\s+Function\s*\(|\bsetTimeout\s*\(\s*['"]`)
 	for _, name := range sources {
@@ -108,7 +99,6 @@ func TestScriptsDoNotEval(t *testing.T) {
 	}
 }
 
-// The manifest is JSON whose icons are files of the app.
 func TestManifest(t *testing.T) {
 	var m struct {
 		Name     string `json:"name"`

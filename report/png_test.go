@@ -30,7 +30,6 @@ func series(metric string, values ...float64) []metrics.Row {
 	return rows
 }
 
-// The figure is a PNG of 16×10 cm at 300 dpi (tech.md §12.2).
 func TestLinePNG(t *testing.T) {
 	var buf bytes.Buffer
 	rows := append(series("traffic_bytes", 0, 2048, 4096), series("traffic_msgs", 1, 2)...)
@@ -41,7 +40,7 @@ func TestLinePNG(t *testing.T) {
 	if err != nil {
 		t.Fatalf("output is not a PNG: %v", err)
 	}
-	// 16 cm and 10 cm at 300 dpi, allowing for rounding.
+	// 16 cm and 10 cm at 300 dpi, allowing for rounding
 	if w, h := img.Bounds().Dx(), img.Bounds().Dy(); w < 1885 || w > 1895 || h < 1177 || h > 1185 {
 		t.Fatalf("image is %d×%d px, want about 1890×1181", w, h)
 	}
@@ -54,8 +53,6 @@ func TestLinePNGWithoutData(t *testing.T) {
 	}
 }
 
-// Runs of different sweep points get their own lines, named by the
-// parameter that differs: two lines here, not one merged line.
 func TestLinePNGSweepPoints(t *testing.T) {
 	var rows []metrics.Row
 	for _, loss := range []string{"0", "0.3"} {

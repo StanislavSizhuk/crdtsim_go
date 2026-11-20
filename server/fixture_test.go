@@ -23,16 +23,11 @@ const (
 	testDays     = 30
 )
 
-// testConfig has the limits of §22.4.
 var testConfig = Config{PublicOrigin: testOrigin, SessionDays: testDays,
 	MaxPageBytes: 4 << 20, LogKeepBytes: 1 << 20, LogKeepDays: 30}
 
-// bottomState is the state of a new page, as POST /api/pages stores it.
 var bottomState = hub.NewPage(1, hub.Limits{}).Snapshot().State
 
-// testHash is the hash of testPassword. One argon2id run per test binary
-// keeps the fixtures cheap; the hash is immutable, so no test depends on
-// another.
 var testHash = sync.OnceValue(func() string {
 	h, err := HashPassword(testPassword)
 	if err != nil {
@@ -41,7 +36,6 @@ var testHash = sync.OnceValue(func() string {
 	return h
 })
 
-// Roles of the T27 table (tech.md §22.12).
 const (
 	roleAnon     = "anonymous"
 	roleNoGrant  = "no grant"
@@ -53,9 +47,6 @@ const (
 
 var roles = []string{roleAnon, roleNoGrant, roleRead, roleEdit, roleAdmin, roleDisabled}
 
-// Users of the fixture, by role. root is the only admin; dave is disabled
-// but still has a session row and an edit grant, as if the disable raced a
-// request.
 var roleLogin = map[string]string{
 	roleNoGrant:  "alice",
 	roleRead:     "bob",
@@ -64,16 +55,13 @@ var roleLogin = map[string]string{
 	roleDisabled: "dave",
 }
 
-// fixture is a server over a memDB with the users of roleLogin, page 1
-// "Shopping" (bob read, carol edit, dave edit), page 2 "Other" without
-// grants, and one session per role user.
 type fixture struct {
 	t       *testing.T
 	db      *memDB
 	srv     *Server
 	clock   time.Time
-	ids     map[string]int64        // login → user id
-	cookies map[string]*http.Cookie // role → session cookie
+	ids     map[string]int64
+	cookies map[string]*http.Cookie
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -114,8 +102,6 @@ func newFixture(t *testing.T) *fixture {
 	return f
 }
 
-// session stores a session of user with a token of 32 copies of b and
-// returns its cookie, without the argon2id cost of a login.
 func (f *fixture) session(user int64, b byte) *http.Cookie {
 	f.t.Helper()
 	token := bytes.Repeat([]byte{b}, sessionTokenLen)
@@ -126,8 +112,6 @@ func (f *fixture) session(user int64, b byte) *http.Cookie {
 	return &http.Cookie{Name: sessionCookie, Value: base64.RawURLEncoding.EncodeToString(token)}
 }
 
-// request builds a request as the web client sends it: non-GET requests
-// carry the right Origin and Content-Type. mods change it afterwards.
 func request(method, path, body string, mods ...func(*http.Request)) *http.Request {
 	var rd io.Reader
 	if body != "" {
@@ -168,18 +152,14 @@ func (f *fixture) serve(r *http.Request) *httptest.ResponseRecorder {
 	return rec
 }
 
-// as sends a request with the session cookie of role (none for anonymous).
 func (f *fixture) as(role, method, path, body string, mods ...func(*http.Request)) *httptest.ResponseRecorder {
 	return f.serve(request(method, path, body, append([]func(*http.Request){withCookie(f.cookies[role])}, mods...)...))
 }
 
-// with sends a request with cookie c.
 func (f *fixture) with(c *http.Cookie, method, path, body string) *httptest.ResponseRecorder {
 	return f.serve(request(method, path, body, withCookie(c)))
 }
 
-// login posts the credentials and returns the response and the session
-// cookie it set, if any.
 func (f *fixture) login(login, password string, mods ...func(*http.Request)) (*httptest.ResponseRecorder, *http.Cookie) {
 	body, _ := json.Marshal(map[string]string{"login": login, "password": password})
 	rec := f.serve(request(http.MethodPost, "/api/login", string(body), mods...))
@@ -191,7 +171,6 @@ func (f *fixture) login(login, password string, mods ...func(*http.Request)) (*h
 	return rec, nil
 }
 
-// wantStatus checks the status and, for an error, the {"error": code} body.
 func wantStatus(t *testing.T, rec *httptest.ResponseRecorder, status int, code string) {
 	t.Helper()
 	if rec.Code != status {
@@ -209,7 +188,6 @@ func wantStatus(t *testing.T, rec *httptest.ResponseRecorder, status int, code s
 	}
 }
 
-// errorCode is the error code of a status in the T27 table.
 func errorCode(status int) string {
 	switch status {
 	case http.StatusUnauthorized:
@@ -229,7 +207,6 @@ func decodeJSON[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
 	return v
 }
 
-// user returns the memDB row of login.
 func (f *fixture) user(login string) store.User {
 	f.t.Helper()
 	u, err := f.db.UserByLogin(f.t.Context(), login)

@@ -82,8 +82,6 @@ func TestCheckTitle(t *testing.T) {
 	}
 }
 
-// phcRule is the PHC string of tech.md §22.7: 16-byte salt and 32-byte key
-// in base64 without padding.
 var phcRule = regexp.MustCompile(`^\$argon2id\$v=19\$m=19456,t=2,p=1\$[A-Za-z0-9+/]{22}\$[A-Za-z0-9+/]{43}$`)
 
 func TestHashPassword(t *testing.T) {
@@ -92,7 +90,7 @@ func TestHashPassword(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !phcRule.MatchString(h1) {
-		t.Fatalf("hash %q is not the PHC string of §22.7", h1)
+		t.Fatalf("hash %q is not a PHC string", h1)
 	}
 	h2, _ := HashPassword(testPassword)
 	if h1 == h2 {

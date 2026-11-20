@@ -21,15 +21,8 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/repl/hub"
 )
 
-// The tests of the sync endpoint (tech.md §22.8, §22.9 v29) run the server
-// behind a real listener with the in-memory DB; T30 repeats the main
-// properties on PostgreSQL.
-
-// slowTiming keeps pings and unloads out of the tests that do not test them.
 var slowTiming = timing{ping: time.Hour, pong: time.Hour, idle: time.Hour}
 
-// wsFixture is a fixture whose server listens at url, so clients can
-// upgrade.
 type wsFixture struct {
 	*fixture
 	url string
@@ -52,7 +45,6 @@ func newWSFixture(t *testing.T, tm timing, cfg ...func(*Config)) *wsFixture {
 	return &wsFixture{f, ts.URL}
 }
 
-// device issues a replica to the user of role, as POST /api/devices does.
 func (f *wsFixture) device(role string) clock.ReplicaID {
 	f.t.Helper()
 	r, err := f.db.CreateDevice(f.t.Context(), f.ids[roleLogin[role]], f.clock)
@@ -62,7 +54,6 @@ func (f *wsFixture) device(role string) clock.ReplicaID {
 	return r
 }
 
-// tokenHash returns the hash of the session cookie c.
 func tokenHash(t *testing.T, c *http.Cookie) []byte {
 	t.Helper()
 	b, err := base64.RawURLEncoding.DecodeString(c.Value)
@@ -73,8 +64,6 @@ func tokenHash(t *testing.T, c *http.Cookie) []byte {
 	return h[:]
 }
 
-// wsClient is a test WebSocket client: a goroutine decodes what the server
-// sends into msgs and reports the error that ended the connection on end.
 type wsClient struct {
 	t    *testing.T
 	ws   *websocket.Conn
@@ -82,16 +71,11 @@ type wsClient struct {
 	end  chan error
 }
 
-// dialWS opens /ws/pages/<page> with cookie c and the right Origin. It
-// returns the response status of a refused upgrade.
 func (f *wsFixture) dialWS(c *http.Cookie, page string) (*wsClient, int) {
 	f.t.Helper()
 	return dialPage(f.t, f.url, c, page)
 }
 
-// dialPage opens /ws/pages/<page> of the server at baseURL (http://…) with
-// cookie c and the right Origin. A refused upgrade returns its status,
-// after checking the error code of its JSON body.
 func dialPage(t *testing.T, baseURL string, c *http.Cookie, page string) (*wsClient, int) {
 	t.Helper()
 	h := http.Header{"Origin": {testOrigin}}
@@ -119,7 +103,6 @@ func dialPage(t *testing.T, baseURL string, c *http.Cookie, page string) (*wsCli
 	return startClient(t, ws), http.StatusSwitchingProtocols
 }
 
-// mustDial opens a connection that must be accepted.
 func (f *wsFixture) mustDial(role, page string) *wsClient {
 	f.t.Helper()
 	c, status := f.dialWS(f.cookies[role], page)
@@ -151,7 +134,6 @@ func startClient(t *testing.T, ws *websocket.Conn) *wsClient {
 	return c
 }
 
-// errorCodeOf is the error code of a refused upgrade.
 func errorCodeOf(status int) string {
 	switch status {
 	case http.StatusUnauthorized:
@@ -166,8 +148,6 @@ func errorCodeOf(status int) string {
 	return ""
 }
 
-// waitTime bounds every wait for a message; quiet is how long a client
-// must hear nothing.
 const (
 	waitTime = 5 * time.Second
 	quiet    = 150 * time.Millisecond
@@ -187,9 +167,6 @@ func (c *wsClient) sendRaw(typ websocket.MessageType, b []byte) {
 	}
 }
 
-// wait returns the next message, or else the error that ended the
-// connection, within d; neither after d. The reader queues every message
-// before it reports the end, so a queued message comes first.
 func (c *wsClient) wait(d time.Duration) (hub.Msg, error) {
 	select {
 	case m := <-c.msgs:
@@ -213,7 +190,6 @@ func (c *wsClient) wait(d time.Duration) (hub.Msg, error) {
 	}
 }
 
-// next returns the next message; the connection must stay open.
 func (c *wsClient) next() hub.Msg {
 	c.t.Helper()
 	m, err := c.wait(waitTime)
@@ -226,7 +202,6 @@ func (c *wsClient) next() hub.Msg {
 	return m
 }
 
-// silent checks that nothing arrives and the connection stays open.
 func (c *wsClient) silent() {
 	c.t.Helper()
 	m, err := c.wait(quiet)
@@ -238,8 +213,6 @@ func (c *wsClient) silent() {
 	}
 }
 
-// closed checks that the connection ends with an Error of code (none for
-// 0) followed by a close with status, and that nothing else arrives first.
 func (c *wsClient) closed(code hub.ErrCode, status websocket.StatusCode) {
 	c.t.Helper()
 	if code != 0 {
@@ -261,15 +234,12 @@ func (c *wsClient) closed(code hub.ErrCode, status websocket.StatusCode) {
 	}
 }
 
-// syncer is a hub.Client on a test connection.
 type syncer struct {
 	t  *testing.T
 	hc *hub.Client
 	c  *wsClient
 }
 
-// connect dials page as role with device r and sends the Hello and the
-// pending pushes of hc; it waits for the Update that answers the Hello.
 func (f *wsFixture) connect(role, page string, hc *hub.Client) *syncer {
 	f.t.Helper()
 	s := &syncer{t: f.t, hc: hc, c: f.mustDial(role, page)}
@@ -282,7 +252,6 @@ func (f *wsFixture) connect(role, page string, hc *hub.Client) *syncer {
 	return s
 }
 
-// receive applies the next message, which must be of kind k.
 func (s *syncer) receive(k hub.MsgKind) hub.Msg {
 	s.t.Helper()
 	m := s.c.next()
@@ -299,7 +268,6 @@ func (s *syncer) receive(k hub.MsgKind) hub.Msg {
 	return m
 }
 
-// add adds a record and sends the push.
 func (s *syncer) add(name string) hub.Push {
 	s.t.Helper()
 	p, err := s.hc.AddRecord(0, []byte(name))
@@ -310,7 +278,6 @@ func (s *syncer) add(name string) hub.Push {
 	return p
 }
 
-// storedValue is the value of the page as the DB holds it.
 func (f *wsFixture) storedValue(id int64) []byte {
 	f.t.Helper()
 	p := f.db.page(id)
@@ -322,12 +289,9 @@ func (f *wsFixture) storedValue(id int64) []byte {
 	return page.ValueBytes()
 }
 
-// T27 rows of the WebSocket endpoint (tech.md §22.12 v29): the status of
-// the upgrade per role.
 func TestWSAccessTable(t *testing.T) {
 	tests := []struct {
 		page string
-		// anonymous, no grant, read, edit, admin, disabled
 		want [6]int
 	}{
 		{"1", [6]int{401, 403, 101, 101, 101, 401}},
@@ -344,13 +308,10 @@ func TestWSAccessTable(t *testing.T) {
 			}
 		}
 	}
-	// Other paths and methods under /ws/ are 404.
 	wantStatus(t, f.as(roleEdit, "GET", "/ws/pages", "", withHeader("Origin", testOrigin)), 404, codeNotFound)
 	wantStatus(t, f.as(roleEdit, "POST", "/ws/pages/1", "", withHeader("Origin", testOrigin)), 404, codeNotFound)
 }
 
-// TestDevices: POST /api/devices issues ascending replicas, at most
-// MaxDevices per user (§22.8).
 func TestDevices(t *testing.T) {
 	f := newFixture(t)
 	var last uint32
@@ -364,17 +325,13 @@ func TestDevices(t *testing.T) {
 		last = got.Replica
 	}
 	wantStatus(t, f.as(roleNoGrant, "POST", "/api/devices", ""), 409, codeDeviceLimit)
-	// The limit is per user, and the body is ignored.
 	wantStatus(t, f.as(roleRead, "POST", "/api/devices", `{"ignored":true}`), 201, "")
 }
 
-// TestHelloAndPush: the reply to Hello, the ack of a push, the broadcast
-// to the other connections only, and the stored commit (§22.9).
 func TestHelloAndPush(t *testing.T) {
 	f := newWSFixture(t, slowTiming)
 	a := f.connect(roleEdit, "1", hub.NewClient(f.device(roleEdit)))
 	b := f.connect(roleAdmin, "1", hub.NewClient(f.device(roleAdmin)))
-	// A connection without Hello gets no updates.
 	quietConn := f.mustDial(roleRead, "1")
 
 	a.add("milk")
@@ -386,7 +343,7 @@ func TestHelloAndPush(t *testing.T) {
 	if u.Seq != 1 || u.Full {
 		t.Fatalf("update %+v, want seq 1 and not full", u)
 	}
-	a.c.silent() // BP: no update of its own push
+	a.c.silent()
 	quietConn.silent()
 	b.add("bread")
 	b.receive(hub.PushAckMsg)
@@ -398,7 +355,6 @@ func TestHelloAndPush(t *testing.T) {
 	if p := f.db.page(1); p.seq != 2 || len(p.log) != 2 {
 		t.Fatalf("stored seq %d with %d log entries, want 2 and 2", p.seq, len(p.log))
 	}
-	// A push the page already holds is acknowledged with 0 and not stored.
 	b.c.send(hub.Push{ID: 99, Delta: f.db.page(1).log[0].Delta})
 	if got := b.c.next(); got != (hub.PushAck{ID: 99}) {
 		t.Fatalf("got %+v, want PushAck{99, 0}", got)
@@ -406,15 +362,12 @@ func TestHelloAndPush(t *testing.T) {
 	if f.db.page(1).seq != 2 {
 		t.Fatal("a known push was stored")
 	}
-	// A late client catches up with one update.
 	c := f.connect(roleRead, "1", hub.NewClient(f.device(roleRead)))
 	if !bytes.Equal(c.hc.ValueBytes(), a.hc.ValueBytes()) {
 		t.Fatal("a new client did not catch up")
 	}
 }
 
-// TestHelloDeviceCheck: the replica of a Hello must be a device of the
-// session user (§22.9).
 func TestHelloDeviceCheck(t *testing.T) {
 	f := newWSFixture(t, slowTiming)
 	for name, r := range map[string]clock.ReplicaID{
@@ -429,7 +382,6 @@ func TestHelloDeviceCheck(t *testing.T) {
 	}
 }
 
-// TestProtocolErrors: what a client may not send (§22.9 v29).
 func TestProtocolErrors(t *testing.T) {
 	f := newWSFixture(t, slowTiming)
 	r := f.device(roleEdit)
@@ -438,7 +390,7 @@ func TestProtocolErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Kind, ID 1 and a 3-byte length leave maxClientMessage-5 delta bytes.
+	// kind, ID 1 and a 3-byte length leave maxClientMessage-5 delta bytes
 	atLimit := hub.Push{ID: 1, Delta: make([]byte, maxClientMessage-5)}.Encode()
 	if len(atLimit) != maxClientMessage {
 		t.Fatalf("message of %d bytes, want %d", len(atLimit), maxClientMessage)
@@ -481,8 +433,6 @@ func TestProtocolErrors(t *testing.T) {
 	}
 }
 
-// TestReadPushForbidden: a push on a read connection is forbidden and
-// changes nothing (T30 on the memory DB).
 func TestReadPushForbidden(t *testing.T) {
 	f := newWSFixture(t, slowTiming)
 	s := f.connect(roleRead, "1", hub.NewClient(f.device(roleRead)))
@@ -493,7 +443,6 @@ func TestReadPushForbidden(t *testing.T) {
 	}
 }
 
-// TestPageTooLarge: a push that would outgrow MAX_PAGE_BYTES is too_large.
 func TestPageTooLarge(t *testing.T) {
 	f := newWSFixture(t, slowTiming, func(c *Config) { c.MaxPageBytes = 64 })
 	s := f.connect(roleEdit, "1", hub.NewClient(f.device(roleEdit)))
@@ -501,8 +450,6 @@ func TestPageTooLarge(t *testing.T) {
 	s.c.closed(hub.TooLarge, websocket.StatusPolicyViolation)
 }
 
-// TestCommitFailure: a failed commit never acknowledges the push, nobody
-// sees it, and the page is read again (§22.9).
 func TestCommitFailure(t *testing.T) {
 	f := newWSFixture(t, slowTiming)
 	a := f.connect(roleEdit, "1", hub.NewClient(f.device(roleEdit)))
@@ -520,8 +467,6 @@ func TestCommitFailure(t *testing.T) {
 		t.Fatalf("%d loads after the failed commit, want %d", f.db.loadCount(), loads+1)
 	}
 
-	// The page in memory went back to the stored one: b still works and a
-	// reconnects and stores its push.
 	f.db.setFail(nil, nil)
 	b.add("bread")
 	b.receive(hub.PushAckMsg)
@@ -534,8 +479,6 @@ func TestCommitFailure(t *testing.T) {
 	}
 }
 
-// TestReloadFailure: when the page cannot be read again, every connection
-// of the page gets internal, and the next one loads it (§22.9 v29).
 func TestReloadFailure(t *testing.T) {
 	f := newWSFixture(t, slowTiming)
 	a := f.connect(roleEdit, "1", hub.NewClient(f.device(roleEdit)))
@@ -555,11 +498,10 @@ func TestReloadFailure(t *testing.T) {
 	}
 }
 
-// TestPageDeleted: deleting a page closes its connections with page_gone.
 func TestPageDeleted(t *testing.T) {
 	f := newWSFixture(t, slowTiming)
 	a := f.connect(roleEdit, "1", hub.NewClient(f.device(roleEdit)))
-	b := f.mustDial(roleRead, "1") // before its Hello
+	b := f.mustDial(roleRead, "1")
 	other := f.connect(roleAdmin, "2", hub.NewClient(f.device(roleAdmin)))
 	wantStatus(t, f.as(roleAdmin, "DELETE", "/api/pages/1", ""), 204, "")
 	a.c.closed(hub.PageGone, websocket.StatusPolicyViolation)
@@ -570,8 +512,6 @@ func TestPageDeleted(t *testing.T) {
 	}
 }
 
-// TestGrantChanges: a grant change closes the user's connections to the
-// page, with forbidden when the access shrinks (§22.7).
 func TestGrantChanges(t *testing.T) {
 	grant := func(f *wsFixture, role, access string) {
 		f.t.Helper()
@@ -617,9 +557,6 @@ func TestGrantChanges(t *testing.T) {
 	})
 }
 
-// TestUserChanges: a disable, a delete or a password change closes the
-// user's connections with auth, except those of the session that changed
-// its own password; logout closes the connections of its session (§22.7).
 func TestUserChanges(t *testing.T) {
 	for _, tt := range []struct{ name, method, body string }{
 		{"disable", "PATCH", `{"disabled":true}`},
@@ -656,15 +593,13 @@ func TestUserChanges(t *testing.T) {
 	})
 }
 
-// TestAdminFlagChanges: a change of the admin flag is an access change of
-// every connection of the user (§22.7 v29).
 func TestAdminFlagChanges(t *testing.T) {
 	alice := func(f *wsFixture) string { return fmt.Sprintf("/api/users/%d", f.ids["alice"]) }
 	t.Run("demotion", func(t *testing.T) {
 		f := newWSFixture(t, slowTiming)
 		wantStatus(t, f.as(roleAdmin, "PATCH", alice(f), `{"admin":true}`), 204, "")
-		// Grants of an admin are ignored but kept: after the demotion
-		// alice has edit on page 1 and nothing on page 2.
+		// grants of an admin are ignored but kept: after the demotion alice has edit
+		// on page 1 and nothing on page 2
 		wantStatus(t, f.as(roleAdmin, "PUT", fmt.Sprintf("/api/pages/1/grants/%d", f.ids["alice"]), `{"access":"edit"}`), 204, "")
 		r := f.device(roleNoGrant)
 		keepsEdit := f.connect(roleNoGrant, "1", hub.NewClient(r))
@@ -688,8 +623,6 @@ func TestAdminFlagChanges(t *testing.T) {
 	})
 }
 
-// TestSessionCheck: every ping interval a connection reads its session
-// again; a session deleted elsewhere closes it with auth (§22.7 v29).
 func TestSessionCheck(t *testing.T) {
 	f := newWSFixture(t, timing{ping: 30 * time.Millisecond, pong: time.Second, idle: time.Hour})
 	s := f.connect(roleEdit, "1", hub.NewClient(f.device(roleEdit)))
@@ -701,7 +634,6 @@ func TestSessionCheck(t *testing.T) {
 	bob.c.silent()
 }
 
-// TestPingTimeout: a peer that answers no ping is dropped (§22.9).
 func TestPingTimeout(t *testing.T) {
 	f := newWSFixture(t, timing{ping: 30 * time.Millisecond, pong: 60 * time.Millisecond, idle: time.Hour})
 	h := http.Header{"Origin": {testOrigin}, "Cookie": {f.cookies[roleEdit].String()}}
@@ -712,7 +644,7 @@ func TestPingTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ws.CloseNow()
-	// Without a read, the client answers no ping.
+	// without a read, the client answers no ping
 	waitFor(t, func() bool { return f.srv.relay.count() == 1 })
 	waitFor(t, func() bool { return f.srv.relay.count() == 0 })
 	if _, _, err := ws.Read(ctx); err == nil {
@@ -720,8 +652,6 @@ func TestPingTimeout(t *testing.T) {
 	}
 }
 
-// TestIdleUnload: a page without connections is unloaded after the idle
-// time and read again by the next connection (§22.2).
 func TestIdleUnload(t *testing.T) {
 	f := newWSFixture(t, timing{ping: time.Hour, pong: time.Hour, idle: 30 * time.Millisecond})
 	hc := hub.NewClient(f.device(roleEdit))
@@ -741,8 +671,6 @@ func TestIdleUnload(t *testing.T) {
 	}
 }
 
-// TestShutdownClosesConnections: Run closes every WebSocket connection with
-// 1001 when it stops (§22.2 v29).
 func TestShutdownClosesConnections(t *testing.T) {
 	f := newFixture(t)
 	f.srv.timing = slowTiming
@@ -767,8 +695,6 @@ func TestShutdownClosesConnections(t *testing.T) {
 	}
 }
 
-// TestSendQueueOverflow: a full writer queue aborts the connection instead
-// of blocking the actor (§22.2).
 func TestSendQueueOverflow(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &conn{ctx: ctx, cancel: cancel, out: make(chan []byte, sendQueueLen), closing: make(chan struct{})}
@@ -791,7 +717,6 @@ func TestSendQueueOverflow(t *testing.T) {
 	}
 }
 
-// waitFor polls cond until it holds or the wait times out.
 func waitFor(t *testing.T, cond func() bool) {
 	t.Helper()
 	for deadline := time.Now().Add(waitTime); !cond(); time.Sleep(5 * time.Millisecond) {
@@ -801,14 +726,12 @@ func waitFor(t *testing.T, cond func() bool) {
 	}
 }
 
-// count returns the number of open connections, for tests.
 func (r *relay) count() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return len(r.conns)
 }
 
-// actorCount returns the number of loaded pages, for tests.
 func (r *relay) actorCount() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()

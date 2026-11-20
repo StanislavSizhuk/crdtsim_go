@@ -14,13 +14,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/repl/hub"
 )
 
-// The phases of make deploy-smoke in their order (tech.md §22.12 v31). Each
-// one is a go test run of its own; the Makefile acts between them.
-
-// TestSmokeSync (T30): edits on two devices, one offline and back, and
-// both converge; the push of a read device gets forbidden; a revoked grant
-// closes the connection. Last, one push is acknowledged right before the
-// Makefile restarts the server.
 func TestSmokeSync(t *testing.T) {
 	s := newStack(t, true)
 	s.login(adminLogin, s.adminPassword())
@@ -60,7 +53,6 @@ func TestSmokeSync(t *testing.T) {
 	fresh.mustOnline()
 	settle(t, converged(a, b, fresh), a, b, fresh)
 
-	// The push of a read device gets forbidden and changes nothing.
 	c := s.newDevice("c", "carol")
 	c.mustOnline()
 	settle(t, synced(c), c)
@@ -71,7 +63,6 @@ func TestSmokeSync(t *testing.T) {
 	check.mustOnline()
 	settle(t, converged(a, check), a, check)
 
-	// A revoked grant closes the connection, and the next upgrade is 403.
 	d := s.newDevice("d", "dave")
 	d.mustOnline()
 	settle(t, synced(d), d)
@@ -87,9 +78,6 @@ func TestSmokeSync(t *testing.T) {
 	s.save(a, b)
 }
 
-// TestSmokeRestarted (T30), after the server restarted: the push
-// acknowledged last is stored, and both devices reconnect and converge. The
-// common value is what the following deploy-backup dumps.
 func TestSmokeRestarted(t *testing.T) {
 	s := newStack(t, false)
 	a, b := s.loadDevice("a"), s.loadDevice("b")
@@ -106,9 +94,6 @@ func TestSmokeRestarted(t *testing.T) {
 	s.save(a, b)
 }
 
-// TestSmokeAfterBackup (T26 before the restore): both devices push edits
-// that the server acknowledges after the backup, and one more edit stays
-// pending on a device that went offline.
 func TestSmokeAfterBackup(t *testing.T) {
 	s := newStack(t, false)
 	a, b := s.loadDevice("a"), s.loadDevice("b")
@@ -129,9 +114,6 @@ func TestSmokeAfterBackup(t *testing.T) {
 	s.save(a, b)
 }
 
-// TestSmokeRestored (T26), after deploy-restore of the backup: the page is
-// the backup's with a new epoch; every device reconnects and rebases, and
-// every edit after the backup is back.
 func TestSmokeRestored(t *testing.T) {
 	s := newStack(t, false)
 	a, b := s.loadDevice("a"), s.loadDevice("b")
@@ -147,9 +129,9 @@ func TestSmokeRestored(t *testing.T) {
 		t.Fatalf("the restored page is %v, not the value of the backup", fresh)
 	}
 
-	// Move the page to device a's position. With its old epoch, a's Hello
-	// would now get an empty Update, and a would never push its edits after
-	// the backup again: the case rotate-epochs exists for.
+	// move the page to a's position: with the old epoch a's hello would get an
+	// empty update and a would never push its edits again. that's what
+	// rotate-epochs is for
 	if ha.After <= hf.After {
 		t.Fatalf("device a is at %d, not after the restored position %d", ha.After, hf.After)
 	}

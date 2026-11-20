@@ -1,8 +1,4 @@
-/* Shared lists web app (tech.md §22.10): mobile first, from a 360 px width.
-   No inline styles anywhere: the CSP allows only this file (style-src 'self').
-   Gray, white and black (v32): green marks only the synced and online
-   statuses; red marks what is not synced yet, the destructive buttons and
-   errors. */
+/* no inline styles anywhere: the CSP allows only this file */
 
 :root {
   --bg: #ffffff;
@@ -111,7 +107,6 @@ h2 { font-size: 16px; font-weight: 600; margin: 24px 0 4px; }
 .nav a { color: var(--muted); }
 .nav a:hover { color: var(--text); }
 
-/* A section of a screen: a form or a row of a list, divided by a line. */
 .card {
   padding: 12px 0;
   border-bottom: 1px solid var(--line);
@@ -119,12 +114,10 @@ h2 { font-size: 16px; font-weight: 600; margin: 24px 0 4px; }
 
 .card > h2:first-child { margin-top: 0; }
 
-/* A form stands alone: the heading of the next section divides it. */
 form.card { border-bottom: 0; }
 
 .list { list-style: none; margin: 12px 0 0; padding: 0; border-top: 1px solid var(--line); }
 
-/* The buttons of a row act on one item: smaller than the form buttons. */
 .list .row button,
 .record .actions button {
   min-height: 32px;
@@ -223,7 +216,6 @@ button:disabled { opacity: 0.4; cursor: default; }
 
 .row > input { flex: 1 1 160px; width: auto; }
 
-/* A record is one text (v32): the textarea grows with it in app.js. */
 .record {
   padding: 10px 0;
   border-bottom: 1px solid var(--line);
@@ -240,7 +232,7 @@ button:disabled { opacity: 0.4; cursor: default; }
   overflow-wrap: anywhere;
 }
 
-/* Only a real pointer hovers: a tap would leave the border on a phone. */
+/* only a real pointer hovers, a tap would leave the border on a phone */
 @media (hover: hover) {
   .record textarea:hover { border-color: var(--line); }
 }

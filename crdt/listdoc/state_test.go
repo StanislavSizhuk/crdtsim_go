@@ -14,8 +14,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt/rga"
 )
 
-// replica issues ops on one list the way repl does: a dot and one Lamport
-// tick per op, the clock moved past every merged time.
 type replica struct {
 	s     *listdoc.State
 	clock *clock.LamportClock
@@ -68,8 +66,6 @@ func (r *replica) fork(id clock.ReplicaID) *replica {
 	return c
 }
 
-// record is one record of a value as tests write it: the ID, then field
-// and value pairs in ascending field order.
 type record struct {
 	id     string
 	fields [][2]string
@@ -111,9 +107,6 @@ func TestRecordID(t *testing.T) {
 	}
 }
 
-// AddRecord creates a record at the asked position with its name field, and
-// EditField sets the other fields; the value lists the records in order with
-// their fields by name (tech.md §5.4).
 func TestAddAndEdit(t *testing.T) {
 	r := newReplica(1)
 	milk, _ := r.add(0, "milk")
@@ -122,7 +115,7 @@ func TestAddAndEdit(t *testing.T) {
 	r.edit(t, milk, "qty", "2")
 	r.edit(t, milk, "status", "bought")
 	r.edit(t, milk, "note", "fat-free")
-	r.edit(t, milk, "qty", "3") // an overwrite
+	r.edit(t, milk, "qty", "3")
 	if got := r.s.Records(); !slices.Equal(got, []string{bread, milk, tea}) {
 		t.Fatalf("Records() = %q, want [%s %s %s]", got, bread, milk, tea)
 	}
@@ -141,9 +134,6 @@ func TestAddAndEdit(t *testing.T) {
 	}
 }
 
-// The T2.6 criterion: a deleted record is invisible together with its
-// fields; DeleteRecord leaves a tombstone for its order node and for every
-// live field write.
 func TestDeletedRecordInvisibleWithFields(t *testing.T) {
 	r := newReplica(1)
 	milk, _ := r.add(0, "milk")
@@ -165,9 +155,6 @@ func TestDeletedRecordInvisibleWithFields(t *testing.T) {
 	}
 }
 
-// The T2.6 criterion under concurrency: an edit concurrent with a delete of
-// its record survives in the fields (add-wins), but the record stays
-// invisible, so the edit is not visible either, in either merge order.
 func TestDeleteConcurrentWithEditHidesField(t *testing.T) {
 	a := newReplica(1)
 	milk, _ := a.add(0, "milk")
@@ -188,8 +175,6 @@ func TestDeleteConcurrentWithEditHidesField(t *testing.T) {
 	}
 }
 
-// The T2.6 criterion, M8: two concurrent moves of one record leave two
-// copies of it with the same fields, and Duplicates counts the extra copy.
 func TestConcurrentMovesCountDuplicates(t *testing.T) {
 	a := newReplica(1)
 	milk, _ := a.add(0, "milk")
@@ -197,8 +182,8 @@ func TestConcurrentMovesCountDuplicates(t *testing.T) {
 	jam, _ := a.add(2, "jam")
 	a.edit(t, milk, "qty", "2")
 	b := a.fork(2)
-	a.move(0, 2) // milk to the end
-	b.move(0, 1) // milk after tea
+	a.move(0, 2)
+	b.move(0, 1)
 	a.merge(b)
 	b.merge(a)
 	milkRec := record{milk, [][2]string{{"name", "milk"}, {"qty", "2"}}}
@@ -216,8 +201,6 @@ func TestConcurrentMovesCountDuplicates(t *testing.T) {
 	}
 }
 
-// DeleteRecord deletes only the node at pos (tech.md §5.4): of a duplicated
-// record the other copy stays visible, without fields.
 func TestDeleteRecordLeavesCopyWithoutFields(t *testing.T) {
 	a := newReplica(1)
 	milk, _ := a.add(0, "milk")
@@ -235,7 +218,6 @@ func TestDeleteRecordLeavesCopyWithoutFields(t *testing.T) {
 	}
 }
 
-// A move keeps the record's fields: they belong to its ID.
 func TestMoveRecordKeepsFields(t *testing.T) {
 	r := newReplica(1)
 	milk, _ := r.add(0, "milk")
@@ -248,14 +230,12 @@ func TestMoveRecordKeepsFields(t *testing.T) {
 	)
 }
 
-// Concurrent edits of one field: the larger Lamport timestamp wins (OR-Map
-// values, tech.md §5.4).
 func TestConcurrentEditsLargerTimestampWins(t *testing.T) {
 	a := newReplica(1)
 	milk, _ := a.add(0, "milk")
 	b := a.fork(2)
-	a.edit(t, milk, "qty", "1") // time 2 at replica 1 ...
-	b.edit(t, milk, "qty", "9") // ... and at replica 2, which wins
+	a.edit(t, milk, "qty", "1")
+	b.edit(t, milk, "qty", "9")
 	a.merge(b)
 	b.merge(a)
 	for name, r := range map[string]*replica{"a": a, "b": b} {
@@ -286,8 +266,6 @@ func TestEditFieldRejects(t *testing.T) {
 	}
 }
 
-// The deltas of AddRecord, EditField, MoveRecord and DeleteRecord rebuild
-// the list when joined into a fresh replica (D1).
 func TestDeltasRebuildTheList(t *testing.T) {
 	r := newReplica(1)
 	var deltas []*listdoc.State
@@ -306,8 +284,6 @@ func TestDeltasRebuildTheList(t *testing.T) {
 	wantValue(t, "list", s, record{milk, [][2]string{{"name", "milk"}, {"status", "new"}}})
 }
 
-// The state is the encoded order and the encoded fields, each as bytes
-// (tech.md §5.4).
 func TestEncodingLayout(t *testing.T) {
 	r := newReplica(2)
 	recID, _ := r.add(0, "milk")
@@ -332,7 +308,6 @@ func TestEncodingLayout(t *testing.T) {
 	}
 }
 
-// MaxTime covers both parts: a field write can be the latest event.
 func TestMaxTime(t *testing.T) {
 	r := newReplica(1)
 	milk, _ := r.add(0, "milk")
@@ -404,9 +379,6 @@ func TestCloneIsDeep(t *testing.T) {
 	}
 }
 
-// TombstoneBytes is what a tombstone GC would free (tech.md §5.3), in both
-// parts: without the deleted order nodes and the removed field writes, a
-// list is the one that only issued its live writes.
 func TestTombstoneBytes(t *testing.T) {
 	r := newReplica(1)
 	rec1, _ := r.add(0, "a")
@@ -415,7 +387,7 @@ func TestTombstoneBytes(t *testing.T) {
 		t.Fatalf("TombstoneBytes without tombstones = %d, want 0", st.TombstoneBytes)
 	}
 	r.edit(t, rec1, "qty", "5")
-	r.edit(t, rec1, "qty", "6") // overwrites the write of 5
+	r.edit(t, rec1, "qty", "6")
 	r.del(1)
 
 	live := listdoc.New()
@@ -430,9 +402,6 @@ func TestTombstoneBytes(t *testing.T) {
 	}
 }
 
-// MaxCounter reads the dots of the field writes (tech.md §5.4, v27): the
-// add of a record and every field edit draw one; a delete adds only
-// tombstones of dots the state holds; order nodes have no dots.
 func TestMaxCounter(t *testing.T) {
 	a, b := newReplica(1), newReplica(2)
 	want := func(name string, r *replica, counts map[clock.ReplicaID]uint64) {

@@ -13,8 +13,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/metrics"
 )
 
-// Meta is meta.json of frozen results (tech.md §15.6): where and from what
-// the data came.
 type Meta struct {
 	Commit        string `json:"commit"`
 	ImageID       string `json:"image_id"`
@@ -27,15 +25,14 @@ type Meta struct {
 	Date          string `json:"date"`
 }
 
-// Section is one experiment of the report: its config and its aggregates.
 type Section struct {
-	Dir         string // directory name, used in anchors and PNG names
-	Name        string // config name, or Dir without a config
+	Dir         string
+	Name        string
 	Description string
-	Config      string // config text; empty without a config
+	Config      string
 	Spec        Spec
-	Summary     []metrics.Stat // aggregates of summary.csv
-	Series      []metrics.Stat // aggregates of series.csv; needed only by x: t charts
+	Summary     []metrics.Stat
+	Series      []metrics.Stat
 }
 
 //go:embed report.html.tmpl
@@ -85,9 +82,6 @@ type tableCell struct {
 	Text, Title string
 }
 
-// WriteHTML writes the report as one HTML file without scripts or external
-// resources: every chart is inline SVG (tech.md §12.2). meta is nil for
-// data that was not frozen.
 func WriteHTML(w io.Writer, meta *Meta, sections []Section) error {
 	data := pageData{Meta: meta}
 	if meta != nil && meta.RAMBytes > 0 {
@@ -104,7 +98,6 @@ func WriteHTML(w io.Writer, meta *Meta, sections []Section) error {
 			if err := c.SVG(&buf, stats); err != nil {
 				return fmt.Errorf("report: %s: %w", s.Dir, err)
 			}
-			// The SVG comes from gonum/plot, drawn from our own data.
 			sd.Charts = append(sd.Charts, figure{Title: c.Title, SVG: template.HTML(buf.String())})
 		}
 		data.Sections = append(data.Sections, sd)
@@ -115,14 +108,11 @@ func WriteHTML(w io.Writer, meta *Meta, sections []Section) error {
 	return nil
 }
 
-// ordered sorts the values of a column in display order without repeats.
 func ordered(vals []string, col string) []string {
 	slices.SortFunc(vals, func(a, b string) int { return compareColumn(col, a, b) })
 	return slices.Compact(vals)
 }
 
-// convergence sums the converged runs and all runs of every kind, mode and
-// topology over the points of the section: the E0 pass/fail table.
 func convergence(stats []metrics.Stat) *convergenceTable {
 	type cell struct{ converged, runs int }
 	cells := map[[3]string]*cell{}
@@ -169,7 +159,6 @@ func convergence(stats []metrics.Stat) *convergenceTable {
 	return t
 }
 
-// name is the Ukrainian name of a value, or the value itself.
 func name(v string) string {
 	if n, ok := valueNames[v]; ok {
 		return n
@@ -177,8 +166,6 @@ func name(v string) string {
 	return v
 }
 
-// summary builds the table of the given metrics: one row per label set,
-// the label columns that differ between rows, and mean ± ci95 per metric.
 func summary(stats []metrics.Stat, table []string) *summaryTable {
 	if len(table) == 0 {
 		return nil
@@ -248,9 +235,8 @@ func summary(stats []metrics.Stat, table []string) *summaryTable {
 	return t
 }
 
-// FormatNumber rounds a number to 4 significant digits for display, in
-// plain decimal notation. The digits are found by exact scaling, not by a
-// logarithm, so the text is the same on every CPU.
+// FormatNumber finds the digits by exact scaling, not a logarithm, so the
+// text is the same on every CPU.
 func FormatNumber(v float64) string {
 	if v == 0 || math.IsNaN(v) || math.IsInf(v, 0) {
 		return metrics.FormatValue(v)

@@ -9,9 +9,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/workload"
 )
 
-// baseABC returns the records a, b, c added through the baseline adapter,
-// front to back, in granularity g, with their context: record IDs r1.1,
-// r1.2, r1.3, the clock at 3, three dots drawn.
 func baseABC(t *testing.T, g baseline.Granularity) (*adapter.Ctx, *uint64, *baseline.LWWDoc) {
 	t.Helper()
 	c, dots := ctxWithDots(1)
@@ -34,9 +31,6 @@ func baseNames(s *baseline.LWWDoc) string {
 	return string(b)
 }
 
-// The baseline maps record ops as ListDoc does (tech.md §9): an add picks
-// one of len+1 slots, the others a record by Pos, a move its target by To,
-// an edit op.Field. Every applied op ticks once and draws one dot.
 func TestBaselineStatePicksByPos(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -70,9 +64,6 @@ func TestBaselineStatePicksByPos(t *testing.T) {
 	}
 }
 
-// The physical clock of the replica is op.At + skew (tech.md §9): a write
-// of a device whose clock is ahead beats a later write of a device on
-// time, and loses to it when the clock is not ahead.
 func TestBaselineStateSkew(t *testing.T) {
 	for _, skew := range []int64{0, 500} {
 		ahead, _ := ctxWithDots(1)
@@ -94,8 +85,6 @@ func TestBaselineStateSkew(t *testing.T) {
 	}
 }
 
-// On an empty list every op but an add is a no-op: ErrNoop, no tick, no
-// dot (tech.md §6.4).
 func TestBaselineStateEmptyListIsNoop(t *testing.T) {
 	for _, kind := range []workload.OpKind{workload.OpDeleteRecord, workload.OpEditField, workload.OpMoveRecord} {
 		c, dots := ctxWithDots(1)

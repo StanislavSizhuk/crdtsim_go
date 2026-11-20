@@ -14,8 +14,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/workload"
 )
 
-// probeCfg is the base config of probe runs. Samples never come after the
-// first one, and neverOracle never matches, so the deadline ends every run.
 var probeCfg = sim.Config{
 	Topology:       sim.Gossip,
 	LatencyBase:    50,
@@ -26,13 +24,11 @@ var probeCfg = sim.Config{
 	HealMax:        100_000,
 }
 
-// Ops with equal times run in trace order, which is their push order: the
-// queue breaks ties by Seq (tech.md §8.1).
 func TestEqualTimesRunInPushOrder(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		replicas := rapid.IntRange(1, 4).Draw(t, "replicas")
 		n := rapid.IntRange(0, 60).Draw(t, "ops")
-		// Whole seconds collide with each other and with timer rounds.
+		// whole seconds collide with each other and with timer rounds
 		times := rapid.SliceOfN(rapid.Int64Range(0, 5), n, n).Draw(t, "seconds")
 		slices.Sort(times)
 		trace := make([]workload.Op, n)
@@ -52,8 +48,6 @@ func TestEqualTimesRunInPushOrder(t *testing.T) {
 	})
 }
 
-// A device's first round is at U[0, SyncInterval) and every next one follows
-// after SyncInterval ± 10% (tech.md §8.1).
 func TestTimerJitter(t *testing.T) {
 	const interval, rounds = 10_000, 2_000
 	cfg := probeCfg
@@ -83,8 +77,8 @@ func TestTimerJitter(t *testing.T) {
 			gaps[gap] = true
 			sum += gap
 		}
-		// A uniform ±10% jitter has standard deviation 0.2/√12 of the
-		// interval; the extra millisecond covers flooring to whole ms.
+		// a uniform ±10% jitter has standard deviation 0.2/√12 of the interval; the
+		// extra millisecond covers flooring to whole ms
 		n := float64(len(times) - 1)
 		sd := 0.2 / math.Sqrt(12) * interval / math.Sqrt(n)
 		if mean := float64(sum) / n; math.Abs(mean-interval) > 3*sd+1 {
@@ -99,10 +93,6 @@ func TestTimerJitter(t *testing.T) {
 	}
 }
 
-// The timers, the offline schedule and the network draw from separate
-// streams (tech.md §8.1). Other latencies, fanouts, loss, duplication or
-// partitions change which messages exist and when they arrive, but not when
-// rounds and ops run, also while devices flap and go offline for long.
 func TestNetworkDoesNotShiftRoundsOrOps(t *testing.T) {
 	const replicas = 6
 	trace := workload.Generate(workload.Params{
@@ -149,9 +139,6 @@ func TestNetworkDoesNotShiftRoundsOrOps(t *testing.T) {
 	}
 }
 
-// Streams of different names or seeds are independent: the sample
-// correlation of their draws is within the noise of independent sequences,
-// which is N(0, 1/n).
 func TestStreamsUncorrelated(t *testing.T) {
 	const n = 20_000
 	type source struct {

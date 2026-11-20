@@ -10,8 +10,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/workload"
 )
 
-// deltaReplica implements Replica for the delta-state protocol: the protocol
-// logic is in deltasync, the DeltaMsg and AckMsg framing is here.
 type deltaReplica[T crdt.Lattice[T]] struct {
 	id    clock.ReplicaID
 	ctx   adapter.Ctx
@@ -28,8 +26,6 @@ func (r *deltaReplica[T]) ID() clock.ReplicaID {
 	return r.id
 }
 
-// Local applies op through the adapter, buffers its delta and returns the
-// encoded delta. The relay (ID 0) refuses every op and keeps its state.
 func (r *deltaReplica[T]) Local(op workload.Op) (Effect, error) {
 	if r.id == 0 {
 		return nil, ErrRelayLocal
@@ -45,13 +41,10 @@ func (r *deltaReplica[T]) Local(op workload.Op) (Effect, error) {
 	return b, nil
 }
 
-// OnTimer sends each peer the deltas it has not acknowledged, or the full
-// state, or nothing (tech.md §6.3).
 func (r *deltaReplica[T]) OnTimer(_ int64, peers []clock.ReplicaID) []Envelope {
 	sends, err := r.sync.Round(peers)
 	if err != nil {
-		// Encoding states built by the library's own mutators and joins
-		// cannot fail.
+		// encoding states built by the library's own mutators and joins cannot fail
 		panic(err)
 	}
 	envs := make([]Envelope, len(sends))
@@ -61,7 +54,6 @@ func (r *deltaReplica[T]) OnTimer(_ int64, peers []clock.ReplicaID) []Envelope {
 	return envs
 }
 
-// Receive joins a DeltaMsg and acknowledges it, or records an AckMsg.
 func (r *deltaReplica[T]) Receive(_ int64, from clock.ReplicaID, payload []byte) ([]Envelope, error) {
 	kind, m, err := decodeDeltaPayload(payload)
 	if err == nil {
@@ -84,7 +76,6 @@ func (r *deltaReplica[T]) ValueBytes() []byte {
 	return r.sync.State().ValueBytes()
 }
 
-// Stats adds the delta buffer and the ack table to the state sizes.
 func (r *deltaReplica[T]) Stats() ReplicaStats {
 	return ReplicaStats{
 		Stats:       r.sync.State().Stats(),

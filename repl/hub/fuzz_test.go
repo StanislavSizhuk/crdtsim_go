@@ -10,12 +10,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/repl/hub"
 )
 
-// T29: DecodeMsg, LoadClient, LoadPage and Page.Push with arbitrary bytes
-// return an error or a valid result, never panic. Client.Receive is fuzzed
-// too: no input panics Page or Client (T6.2).
-
-// history returns a page and two clients after a few edits on both, every
-// message delivered: realistic seeds and starting points.
 func history(t testing.TB) (*hub.Page, *hub.Client, *hub.Client) {
 	t.Helper()
 	w := newWorld(t, 2, roomy)
@@ -26,12 +20,10 @@ func history(t testing.TB) (*hub.Page, *hub.Client, *hub.Client) {
 	w.edit(1, edit{kind: 3, pos: 0, to: 0.9})
 	w.edit(0, edit{kind: 1, pos: 0.9})
 	w.drain()
-	w.edit(1, edit{kind: 0, v: []byte("jam")}) // pending in client 2
+	w.edit(1, edit{kind: 0, v: []byte("jam")})
 	return w.page, w.nodes[0].c, w.nodes[1].c
 }
 
-// tryEdits runs every kind of edit on c. They may fail, as on a client
-// whose clock is exhausted, but never panic.
 func tryEdits(c *hub.Client) {
 	_, _ = c.AddRecord(0, []byte("x"))
 	if recs := c.Records(); len(recs) > 0 {
@@ -76,8 +68,6 @@ func FuzzLoadClient(f *testing.F) {
 		if !bytes.Equal(c.Save(), data) {
 			t.Fatalf("loaded %x saves %x", data, c.Save())
 		}
-		// A loaded client is valid: it edits, connects and syncs, and its
-		// next save loads again.
 		c.Connect()
 		tryEdits(c)
 		_, _ = c.Receive(hub.Update{Epoch: 1, Full: true, Delta: bottom})
@@ -93,8 +83,8 @@ func FuzzLoadPage(f *testing.F) {
 	f.Add(s.Epoch, s.Seq, s.Floor, s.State, s.Log[0].Delta, uint32(s.Log[0].Origin), s.Log[0].At, uint8(len(s.Log)))
 	f.Add(uint64(1), uint64(0), uint64(1), bottom, []byte(nil), uint32(0), int64(0), uint8(0))
 	f.Fuzz(func(t *testing.T, epoch, seq, floor uint64, state, delta []byte, origin uint32, at int64, entries uint8) {
-		// The log holds up to three entries, all with this delta, so a seed
-		// of one entry still reaches every check of the log.
+		// the log holds up to three entries, all with this delta, so a seed of one
+		// entry still reaches every check of the log
 		snap := hub.Snapshot{Epoch: epoch, Seq: seq, Floor: floor, State: state}
 		for i := range uint64(entries % 4) {
 			snap.Log = append(snap.Log, hub.Entry{Seq: floor + i, Origin: clock.ReplicaID(origin), At: at, Delta: delta})

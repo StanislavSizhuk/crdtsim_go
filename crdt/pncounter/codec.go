@@ -7,10 +7,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt/codec"
 )
 
-// Encoding of State: kind, version, then P and N, each as a version vector
-// (count, then replica and value pairs sorted by replica, values non-zero).
-
-// MarshalBinary encodes s canonically. It never fails.
 func (s *State) MarshalBinary() ([]byte, error) {
 	var w codec.Writer
 	w.Header(uint8(crdt.KindPNCounter))
@@ -19,8 +15,6 @@ func (s *State) MarshalBinary() ([]byte, error) {
 	return w.Data(), nil
 }
 
-// UnmarshalBinary replaces s with the decoded state. Only the canonical
-// encoding is accepted; on error s is unchanged.
 func (s *State) UnmarshalBinary(data []byte) error {
 	r := codec.NewReader(data)
 	r.Header(uint8(crdt.KindPNCounter))
@@ -33,14 +27,8 @@ func (s *State) UnmarshalBinary(data []byte) error {
 	return nil
 }
 
-// Encoding of OpCounter: kind, version, then the value as a varint.
-//
-// Encoding of an op body: one op tag byte, then the fields of the op.
-
-// opAdd tags the body of an AddOp.
 const opAdd byte = 1
 
-// MarshalBinary encodes the body of the op. It never fails.
 func (o AddOp) MarshalBinary() ([]byte, error) {
 	var w codec.Writer
 	w.Byte(opAdd)
@@ -48,7 +36,6 @@ func (o AddOp) MarshalBinary() ([]byte, error) {
 	return w.Data(), nil
 }
 
-// UnmarshalBinary replaces o with the decoded op body.
 func (o *AddOp) UnmarshalBinary(data []byte) error {
 	r := codec.NewReader(data)
 	if tag := r.Byte(); r.Err() == nil && tag != opAdd {
@@ -62,7 +49,6 @@ func (o *AddOp) UnmarshalBinary(data []byte) error {
 	return nil
 }
 
-// MarshalBinary encodes the local state of the op variant. It never fails.
 func (c *OpCounter) MarshalBinary() ([]byte, error) {
 	var w codec.Writer
 	w.Header(uint8(crdt.KindPNCounter))
@@ -70,7 +56,6 @@ func (c *OpCounter) MarshalBinary() ([]byte, error) {
 	return w.Data(), nil
 }
 
-// UnmarshalBinary replaces c with the decoded state.
 func (c *OpCounter) UnmarshalBinary(data []byte) error {
 	r := codec.NewReader(data)
 	r.Header(uint8(crdt.KindPNCounter))

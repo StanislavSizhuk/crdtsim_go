@@ -1,5 +1,3 @@
-# HTTPS in front of the server (tech.md §22.3). Caddy gets and renews the
-# certificate of DOMAIN by itself and redirects HTTP to HTTPS.
 {
 	email {$ACME_EMAIL}
 }
@@ -11,8 +9,8 @@
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options nosniff
 		Referrer-Policy no-referrer
-		# wss://{$DOMAIN}: Safari before 16 did not count a WebSocket to the
-		# same host as 'self' (tech.md §22.3 v30).
+		# wss://{$DOMAIN}: safari before 16 did not count a websocket to the same
+		# host as 'self'
 		Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' wss://{$DOMAIN}; img-src 'self' data:; style-src 'self'; frame-ancestors 'none'"
 	}
 }

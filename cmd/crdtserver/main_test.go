@@ -16,8 +16,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/server/store"
 )
 
-// mapEnv is a lookupFunc over a map, so tests never touch the process
-// environment.
 func mapEnv(m map[string]string) lookupFunc {
 	return func(name string) (string, bool) {
 		v, ok := m[name]
@@ -121,8 +119,6 @@ func TestLoadConfigOverrides(t *testing.T) {
 	}
 }
 
-// TestInvalidConfig: every invalid or missing value exits with 2 and a
-// message naming the variable (tech.md §22.4), and no secret is printed.
 func TestInvalidConfig(t *testing.T) {
 	const secret = "pw-9d2e"
 	good := func() map[string]string {
@@ -135,7 +131,7 @@ func TestInvalidConfig(t *testing.T) {
 		name  string
 		cmd   string
 		key   string
-		value string // "" with unset deletes the key
+		value string
 		unset bool
 	}{
 		{"origin missing", "serve", "PUBLIC_ORIGIN", "", true},
@@ -190,13 +186,11 @@ func TestInvalidConfig(t *testing.T) {
 	}
 }
 
-// TestUnreachableDatabase: serve, migrate and rotate-epochs exit with 1
-// when the database does not answer, and the logs never carry the password.
 func TestUnreachableDatabase(t *testing.T) {
 	const secret = "pw-77ab"
 	env := map[string]string{
-		// Nothing listens on port 5432 of the loopback in the test container,
-		// so the connection is refused at once.
+		// nothing listens on 5432 in the test container, so the connection is
+		// refused at once
 		"DB_HOST":          "127.0.0.1",
 		"DB_PASSWORD_FILE": writeFile(t, secret),
 		"PUBLIC_ORIGIN":    "https://lists.example.org",

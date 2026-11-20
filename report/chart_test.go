@@ -11,14 +11,11 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/report"
 )
 
-// trafficChart draws traffic over the replica count, a line per mode and a
-// panel per topology.
 var trafficChart = report.Chart{
 	ID: "traffic", Metric: "traffic_bytes", X: "replicas", Lines: []string{"mode"}, Panels: "topo",
 	Title: "Трафік від кількості реплік", XLabel: "Кількість реплік", YLabel: "Трафік, КіБ", YScale: 1024,
 }
 
-// stat is a summary stat of one label set.
 func stat(kind, mode, topo, replicas, metric string, mean, ci float64) metrics.Stat {
 	return metrics.Stat{
 		Labels: metrics.Labels{Exp: "e2", Kind: kind, Mode: mode, Topo: topo, Replicas: replicas, Loss: "0", Dup: "0"},
@@ -26,7 +23,6 @@ func stat(kind, mode, topo, replicas, metric string, mean, ci float64) metrics.S
 	}
 }
 
-// grid returns traffic stats for every mode, topology and replica count.
 func grid(topos ...string) []metrics.Stat {
 	var stats []metrics.Stat
 	for _, topo := range topos {
@@ -39,8 +35,6 @@ func grid(topos ...string) []metrics.Stat {
 	return stats
 }
 
-// pngInfo decodes a PNG and returns its size and its pHYs density in pixels
-// per metre (0 without the chunk).
 func pngInfo(t *testing.T, b []byte) (w, h int, ppm uint32) {
 	t.Helper()
 	img, err := png.Decode(bytes.NewReader(b))
@@ -57,8 +51,6 @@ func pngInfo(t *testing.T, b []byte) (w, h int, ppm uint32) {
 	return img.Bounds().Dx(), img.Bounds().Dy(), ppm
 }
 
-// T5.2 criterion: the PNG is 300 dpi, by its size, 16 cm wide and 10 cm per
-// row of two panels, and by its pHYs chunk.
 func TestChartPNG300DPI(t *testing.T) {
 	for _, tt := range []struct {
 		topos []string
@@ -87,7 +79,6 @@ func TestChartPNG300DPI(t *testing.T) {
 	}
 }
 
-// Series charts draw the mean over model time from series stats.
 func TestChartSeries(t *testing.T) {
 	c := report.Chart{ID: "tomb", Metric: "tombstones", X: "t", Lines: []string{"mode"}, Title: "Надгробки", XLabel: "Час, хв", YLabel: "Надгробків", XScale: 60_000}
 	var stats []metrics.Stat
@@ -107,9 +98,6 @@ func TestChartSeries(t *testing.T) {
 	}
 }
 
-// §12.2: a chart never averages or hides runs silently. Label sets that
-// differ outside x, lines, panels and where, a row without a numeric x, no
-// rows, too many lines and non-positive values on a log axis are errors.
 func TestChartErrors(t *testing.T) {
 	twoLoss := grid("star")
 	for _, s := range grid("star") {
@@ -158,8 +146,6 @@ func TestChartErrors(t *testing.T) {
 	}
 }
 
-// The SVG is an element for inline use: no XML prolog, a width that follows
-// the page and the proportions kept by the view box.
 func TestChartSVG(t *testing.T) {
 	var buf bytes.Buffer
 	if err := trafficChart.SVG(&buf, grid("star", "gossip")); err != nil {
@@ -181,7 +167,6 @@ func TestChartSVG(t *testing.T) {
 	}
 }
 
-// §12.1: what the report cannot draw is a config error.
 func TestSpecValidate(t *testing.T) {
 	ok := report.Spec{Table: []string{"traffic_bytes", "convergence_ms"}, Charts: []report.Chart{trafficChart}}
 	if err := ok.Validate(); err != nil {
@@ -221,7 +206,6 @@ func TestSpecValidate(t *testing.T) {
 	}
 }
 
-// Numbers of the tables have 4 significant digits in plain notation.
 func TestFormatNumber(t *testing.T) {
 	for v, want := range map[float64]string{
 		0: "0", 2.5: "2.500", 1234567: "1234567", 1234.4: "1234", 0.012345: "0.01235",

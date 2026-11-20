@@ -14,14 +14,11 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/repl/hub"
 )
 
-// T27 (tech.md §22.12): HTTP access. The status of every API endpoint for
-// each role; the WebSocket rows are in TestWSAccessTable (v29).
 func TestAccessTable(t *testing.T) {
 	pw := fmt.Sprintf(`{"old":%q,"new":"another password"}`, testPassword)
 	tests := []struct {
 		method, path, body string
-		// anonymous, no grant, read, edit, admin, disabled
-		want [6]int
+		want               [6]int
 	}{
 		{"POST", "/api/logout", "", [6]int{401, 204, 204, 204, 204, 401}},
 		{"GET", "/api/me", "", [6]int{401, 200, 200, 200, 200, 401}},
@@ -49,8 +46,6 @@ func TestAccessTable(t *testing.T) {
 	}
 }
 
-// TestAccessLogin: POST /api/login is open to anyone; only enabled users
-// with the right password get a session.
 func TestAccessLogin(t *testing.T) {
 	tests := []struct {
 		login, password string
@@ -60,7 +55,7 @@ func TestAccessLogin(t *testing.T) {
 		{"bob", testPassword, 204},
 		{"carol", testPassword, 204},
 		{"root", testPassword, 204},
-		{"dave", testPassword, 401}, // disabled
+		{"dave", testPassword, 401},
 		{"alice", "wrong password", 401},
 		{"nobody", testPassword, 401},
 		{"x", testPassword, 401}, // breaks the login rule: still just a failed login
@@ -78,8 +73,6 @@ func TestAccessLogin(t *testing.T) {
 	}
 }
 
-// TestPagesByAccess: a user sees only the pages with a grant, an admin
-// every page with edit, by ascending id (§22.7, §22.8).
 func TestPagesByAccess(t *testing.T) {
 	f := newFixture(t)
 	type page struct {
@@ -100,14 +93,12 @@ func TestPagesByAccess(t *testing.T) {
 			t.Errorf("%s: pages %v, want %v", role, got, w)
 		}
 	}
-	// A grant of an admin is ignored: still edit on every page.
 	if err := f.db.SetGrant(t.Context(), 2, f.ids["root"], accessRead); err != nil {
 		t.Fatal(err)
 	}
 	if got := decodeJSON[[]page](t, f.as(roleAdmin, "GET", "/api/pages", "")); !slices.Equal(got, want[roleAdmin]) {
 		t.Errorf("admin with a read grant: pages %v, want %v", got, want[roleAdmin])
 	}
-	// The body is [] and never null.
 	if body := strings.TrimSpace(f.as(roleNoGrant, "GET", "/api/pages", "").Body.String()); body != "[]" {
 		t.Errorf("no pages: body %q, want []", body)
 	}
@@ -128,8 +119,6 @@ func TestMe(t *testing.T) {
 	}
 }
 
-// TestLoginSession: the cookie of §22.7 and only the SHA-256 of its token in
-// the database.
 func TestLoginSession(t *testing.T) {
 	f := newFixture(t)
 	rec, c := f.login("alice", testPassword)
@@ -152,15 +141,12 @@ func TestLoginSession(t *testing.T) {
 		t.Errorf("expires %v, want %v", s.expires, want)
 	}
 	wantStatus(t, f.with(c, "GET", "/api/me", ""), 200, "")
-	// Two logins get two different tokens.
 	_, c2 := f.login("alice", testPassword)
 	if c2.Value == c.Value {
 		t.Error("two logins share a token")
 	}
 }
 
-// TestAdminRightsNeedAdminLogin: admin endpoints answer only a session of a
-// user who is an admin at the time of the request (§19 T6.3 criterion).
 func TestAdminRightsNeedAdminLogin(t *testing.T) {
 	f := newFixture(t)
 	_, user := f.login("alice", testPassword)
@@ -171,17 +157,13 @@ func TestAdminRightsNeedAdminLogin(t *testing.T) {
 	_, erin := f.login("erin", "erin password")
 	wantStatus(t, f.with(erin, "GET", "/api/users", ""), 200, "")
 
-	// A demotion takes effect at the next request of the open session.
 	wantStatus(t, f.with(erin, "PATCH", fmt.Sprintf("/api/users/%d", f.ids["root"]), `{"admin":false}`), 204, "")
 	wantStatus(t, f.with(root, "GET", "/api/users", ""), 403, codeForbidden)
 	wantStatus(t, f.with(root, "GET", "/api/me", ""), 200, "")
-	// A promotion too.
 	wantStatus(t, f.with(erin, "PATCH", fmt.Sprintf("/api/users/%d", f.ids["alice"]), `{"admin":true}`), 204, "")
 	wantStatus(t, f.with(user, "GET", "/api/users", ""), 200, "")
 }
 
-// TestRateLimitPerLogin: the 11th failed login in the window gives 429,
-// from any IP and even with the right password, until the window passes.
 func TestRateLimitPerLogin(t *testing.T) {
 	f := newFixture(t)
 	start := f.clock
@@ -192,14 +174,13 @@ func TestRateLimitPerLogin(t *testing.T) {
 	}
 	rec, _ := f.login("alice", testPassword, withHeader("X-Forwarded-For", "198.51.100.1"))
 	wantStatus(t, rec, 429, codeRateLimited)
-	// The login key is the lowercased login.
 	rec, _ = f.login("ALICE", testPassword, withHeader("X-Forwarded-For", "198.51.100.2"))
 	wantStatus(t, rec, 429, codeRateLimited)
-	// Other logins from the same IP are not affected: the 429s were not counted.
+	// other logins from the same IP are not affected: the 429s were not counted
 	rec, _ = f.login("bob", testPassword, withHeader("X-Forwarded-For", "198.51.100.1"))
 	wantStatus(t, rec, 204, "")
 
-	// Sliding window: blocked until the first failure is 15 minutes old.
+	// sliding window: blocked until the first failure is 15 minutes old
 	f.clock = start.Add(loginWindow - time.Millisecond)
 	rec, _ = f.login("alice", testPassword)
 	wantStatus(t, rec, 429, codeRateLimited)
@@ -208,12 +189,10 @@ func TestRateLimitPerLogin(t *testing.T) {
 	wantStatus(t, rec, 204, "")
 }
 
-// TestRateLimitPerIP: failures under different logins from one client IP
-// block that IP, not the others. The IP is the last X-Forwarded-For hop.
 func TestRateLimitPerIP(t *testing.T) {
 	f := newFixture(t)
 	for i := range loginMaxFailures {
-		// The first hop is the client's own claim and changes every time.
+		// the first hop is the client's own claim and changes every time
 		xff := fmt.Sprintf("10.9.9.%d, 203.0.113.7", i)
 		rec, _ := f.login(fmt.Sprintf("nobody%d", i), testPassword, withHeader("X-Forwarded-For", xff))
 		wantStatus(t, rec, 401, codeUnauthorized)
@@ -224,8 +203,6 @@ func TestRateLimitPerIP(t *testing.T) {
 	wantStatus(t, rec, 204, "")
 }
 
-// TestRateLimitSuccessResetsNothing (v28): a success between failures does
-// not clear them.
 func TestRateLimitSuccessResetsNothing(t *testing.T) {
 	f := newFixture(t)
 	for range loginMaxFailures - 1 {
@@ -240,8 +217,6 @@ func TestRateLimitSuccessResetsNothing(t *testing.T) {
 	wantStatus(t, rec, 429, codeRateLimited)
 }
 
-// TestRateLimitCountsEveryFailure: unknown logins, malformed logins and
-// disabled users all count under the IP.
 func TestRateLimitCountsEveryFailure(t *testing.T) {
 	f := newFixture(t)
 	for i := range loginMaxFailures {
@@ -253,7 +228,6 @@ func TestRateLimitCountsEveryFailure(t *testing.T) {
 	wantStatus(t, rec, 429, codeRateLimited)
 }
 
-// unsafeEndpoints are every non-GET API request of T6.3.
 var unsafeEndpoints = []struct{ method, path, body string }{
 	{"POST", "/api/login", `{"login":"alice","password":"correct horse battery"}`},
 	{"POST", "/api/logout", ""},
@@ -269,8 +243,6 @@ var unsafeEndpoints = []struct{ method, path, body string }{
 	{"POST", "/api/nope", "{}"},
 }
 
-// TestOriginCheck: a missing or wrong Origin gives 403 for every non-GET
-// API request and every /ws/ request, before the session check (§22.7).
 func TestOriginCheck(t *testing.T) {
 	origins := []string{"", "https://evil.example", "http://lists.example.org", "https://lists.example.org:8443", "https://lists.example.org.evil.example", "null"}
 	for _, e := range unsafeEndpoints {
@@ -285,28 +257,24 @@ func TestOriginCheck(t *testing.T) {
 	}
 	f := newFixture(t)
 	for _, origin := range origins {
-		// WebSocket: the upgrade is a GET, and still checked.
 		ws := func(r *http.Request) {
 			r.Header.Set("Connection", "Upgrade")
 			r.Header.Set("Upgrade", "websocket")
 		}
 		wantStatus(t, f.as(roleEdit, "GET", "/ws/pages/1", "", ws, withHeader("Origin", origin)), 403, codeOrigin)
 		wantStatus(t, f.as(roleAnon, "GET", "/ws/x", "", withHeader("Origin", origin)), 403, codeOrigin)
-		// A path that the mux cleans into /api/ is checked as /api/.
+		// a path that the mux cleans into /api/ is checked as /api/
 		wantStatus(t, f.as(roleAdmin, "POST", "/x/../api/pages", `{"title":"New"}`, withHeader("Origin", origin)), 403, codeOrigin)
-		// GET API requests are not checked.
 		wantStatus(t, f.as(roleAdmin, "GET", "/api/me", "", withHeader("Origin", origin)), 200, "")
 	}
-	// The right Origin passes: a plain GET that is no upgrade then gets the
-	// library's 426 (§22.8 v29), and other /ws/ paths are 404.
+	// the right origin passes: a plain GET then gets the library's 426, other
+	// /ws/ paths 404
 	if rec := f.as(roleEdit, "GET", "/ws/pages/1", "", withHeader("Origin", testOrigin)); rec.Code != http.StatusUpgradeRequired {
 		t.Errorf("GET /ws/pages/1 without an upgrade: status %d, want 426", rec.Code)
 	}
 	wantStatus(t, f.as(roleEdit, "GET", "/ws/x", "", withHeader("Origin", testOrigin)), 404, codeNotFound)
 }
 
-// TestContentTypeCheck: a non-GET API request without application/json is
-// 400, before the session check (§22.7, v28).
 func TestContentTypeCheck(t *testing.T) {
 	for _, e := range unsafeEndpoints {
 		for _, ct := range []string{"", "text/plain", "application/x-www-form-urlencoded", "multipart/form-data; boundary=x", "application/jsonx", "application/json;;"} {
@@ -321,7 +289,6 @@ func TestContentTypeCheck(t *testing.T) {
 	wantStatus(t, f.as(roleAdmin, "POST", "/api/pages", `{"title":"A"}`, withHeader("Content-Type", "Application/JSON")), 201, "")
 }
 
-// TestJSONRules (v28): one object of known fields, at most 16 KiB.
 func TestJSONRules(t *testing.T) {
 	tests := []struct {
 		name, method, path, body string
@@ -356,11 +323,9 @@ func TestJSONRules(t *testing.T) {
 	if f.user("frank").Admin {
 		t.Error("a user created without admin is an admin")
 	}
-	// Endpoints without a request body ignore it.
 	wantStatus(t, f.as(roleAdmin, "DELETE", "/api/pages/2", "not json"), 204, "")
 }
 
-// TestInputRules: the login, password, title and access rules of §22.7.
 func TestInputRules(t *testing.T) {
 	user := func(login, pw string) string {
 		return fmt.Sprintf(`{"login":%q,"password":%q}`, login, pw)
@@ -416,8 +381,6 @@ func TestInputRules(t *testing.T) {
 	}
 }
 
-// TestPathsAndOrder (v28): ids, unknown routes, and the order of the
-// checks: role before body before existence.
 func TestPathsAndOrder(t *testing.T) {
 	tests := []struct {
 		name, role, method, path, body string
@@ -467,8 +430,6 @@ func TestPathsAndOrder(t *testing.T) {
 	}
 }
 
-// TestLastAdmin: removing, disabling or demoting the last enabled admin is
-// 409 (§22.7).
 func TestLastAdmin(t *testing.T) {
 	f := newFixture(t)
 	root := fmt.Sprintf("/api/users/%d", f.ids["root"])
@@ -476,15 +437,12 @@ func TestLastAdmin(t *testing.T) {
 	wantStatus(t, f.as(roleAdmin, "PATCH", root, `{"admin":false}`), 409, codeLastAdmin)
 	wantStatus(t, f.as(roleAdmin, "PATCH", root, `{"disabled":true}`), 409, codeLastAdmin)
 	wantStatus(t, f.as(roleAdmin, "PATCH", root, `{"admin":true,"disabled":false}`), 204, "")
-	// A disabled admin does not count.
 	wantStatus(t, f.as(roleAdmin, "PATCH", fmt.Sprintf("/api/users/%d", f.ids["dave"]), `{"admin":true}`), 204, "")
 	wantStatus(t, f.as(roleAdmin, "PATCH", root, `{"admin":false}`), 409, codeLastAdmin)
 	if u := f.user("root"); !u.Admin || u.Disabled {
 		t.Fatalf("a refused change changed root: %+v", u)
 	}
 
-	// With a second enabled admin, the first can go, and then the second
-	// is the last one.
 	wantStatus(t, f.as(roleAdmin, "POST", "/api/users", `{"login":"erin","password":"erin password","admin":true}`), 201, "")
 	erinID := f.user("erin").ID
 	erin := f.session(erinID, 0xEE)
@@ -497,9 +455,6 @@ func TestLastAdmin(t *testing.T) {
 	wantStatus(t, f.with(erin, "GET", "/api/me", ""), 401, codeUnauthorized)
 }
 
-// TestChangesTakeEffectAtOnce: a password change, a disable or a delete
-// drops the user's sessions, except the session that changed its own
-// password (§22.7).
 func TestChangesTakeEffectAtOnce(t *testing.T) {
 	t.Run("own password", func(t *testing.T) {
 		f := newFixture(t)
@@ -588,11 +543,9 @@ func TestLogout(t *testing.T) {
 	}
 	wantStatus(t, f.with(c, "GET", "/api/me", ""), 401, codeUnauthorized)
 	wantStatus(t, f.with(c, "POST", "/api/logout", ""), 401, codeUnauthorized)
-	// Only that session is gone.
 	wantStatus(t, f.with(other, "GET", "/api/me", ""), 200, "")
 }
 
-// TestSessionExpiry: the lifetime is absolute, so use does not extend it.
 func TestSessionExpiry(t *testing.T) {
 	f := newFixture(t)
 	_, c := f.login("alice", testPassword)
@@ -603,8 +556,6 @@ func TestSessionExpiry(t *testing.T) {
 	wantStatus(t, f.with(c, "GET", "/api/me", ""), 401, codeUnauthorized)
 }
 
-// TestCleanup: the hourly job deletes the expired sessions and the stale
-// rate-limit keys.
 func TestCleanup(t *testing.T) {
 	f := newFixture(t)
 	rec, _ := f.login("nobody", "wrong password")
@@ -637,7 +588,7 @@ func TestUsersResponse(t *testing.T) {
 	var logins []string
 	for _, u := range us {
 		logins = append(logins, u.Login)
-		// memDB stamps 2026-11-16 21:17:41.123456789 +02:00.
+		// memDB stamps 2026-11-16 21:17:41.123456789 +02:00
 		if u.CreatedAt != "2026-11-16T19:17:41Z" {
 			t.Errorf("%s: created_at %q, want RFC 3339 in UTC with seconds", u.Login, u.CreatedAt)
 		}
@@ -667,7 +618,6 @@ func TestGrantsResponse(t *testing.T) {
 	if !slices.Equal(gs, want) {
 		t.Errorf("grants %v, want %v", gs, want)
 	}
-	// PUT replaces, DELETE removes.
 	wantStatus(t, f.as(roleAdmin, "PUT", fmt.Sprintf("/api/pages/1/grants/%d", f.ids["bob"]), `{"access":"edit"}`), 204, "")
 	wantStatus(t, f.as(roleAdmin, "DELETE", fmt.Sprintf("/api/pages/1/grants/%d", f.ids["carol"]), ""), 204, "")
 	wantStatus(t, f.as(roleAdmin, "DELETE", fmt.Sprintf("/api/pages/1/grants/%d", f.ids["carol"]), ""), 204, "")
@@ -679,7 +629,6 @@ func TestGrantsResponse(t *testing.T) {
 	if body := strings.TrimSpace(f.as(roleAdmin, "GET", "/api/pages/2/grants", "").Body.String()); body != "[]" {
 		t.Errorf("no grants: body %q, want []", body)
 	}
-	// The change is visible to the user at once.
 	type page struct{ Access string }
 	if ps := decodeJSON[[]page](t, f.as(roleRead, "GET", "/api/pages", "")); len(ps) != 1 || ps[0].Access != "edit" {
 		t.Errorf("bob's pages %v, want one with edit", ps)
@@ -689,8 +638,6 @@ func TestGrantsResponse(t *testing.T) {
 	}
 }
 
-// TestCreatePage: the state is the ListDoc bottom of a new hub page and the
-// epoch is in [1, 2⁶³) (§22.6, §22.8).
 func TestCreatePage(t *testing.T) {
 	f := newFixture(t)
 	epochs := map[uint64]bool{}
@@ -730,8 +677,6 @@ func TestCreatePage(t *testing.T) {
 	}
 }
 
-// TestDatabaseError: a store failure is 500 internal and the log names no
-// secret.
 func TestDatabaseError(t *testing.T) {
 	f := newFixture(t)
 	var logs strings.Builder
@@ -748,8 +693,6 @@ func TestDatabaseError(t *testing.T) {
 	}
 }
 
-// TestLogsCarryNoSecrets: successful requests log no password, hash or
-// token either (§14).
 func TestLogsCarryNoSecrets(t *testing.T) {
 	f := newFixture(t)
 	var logs strings.Builder

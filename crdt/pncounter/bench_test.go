@@ -8,12 +8,8 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt/pncounter"
 )
 
-// Benchmarks for metric M6 (tech.md §10). For a counter, n is the number of
-// replicas with entries in both P and N, the only thing its state grows with.
 var benchSizes = []int{100, 1_000, 10_000, 100_000}
 
-// counter returns a state with n entries in P and in N; offset shifts the
-// counts so two states differ in every entry.
 func counter(n int, offset uint64) *pncounter.State {
 	s := pncounter.New()
 	for i := range n {
@@ -30,9 +26,6 @@ func forSizes(b *testing.B, fn func(b *testing.B, n int)) {
 	}
 }
 
-// Join(full, full). After the first iteration the receiver already contains
-// the argument; Join still visits and compares every entry, so the cost per
-// iteration stays the same.
 func BenchmarkJoinFull(b *testing.B) {
 	forSizes(b, func(b *testing.B, n int) {
 		dst, src := counter(n, 0), counter(n, 1)
@@ -42,7 +35,6 @@ func BenchmarkJoinFull(b *testing.B) {
 	})
 }
 
-// Join(state, delta): one Dec delta into a full state.
 func BenchmarkJoinDelta(b *testing.B) {
 	forSizes(b, func(b *testing.B, n int) {
 		dst := counter(n, 0)
@@ -76,8 +68,6 @@ func BenchmarkUnmarshalBinary(b *testing.B) {
 	})
 }
 
-// ApplyOp of one addition after n others: the op variant keeps only the
-// value, so the cost does not grow with n.
 func BenchmarkApplyOp(b *testing.B) {
 	forSizes(b, func(b *testing.B, n int) {
 		c := pncounter.NewOpCounter()

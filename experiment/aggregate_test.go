@@ -12,10 +12,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/metrics"
 )
 
-// t(0.975, df) against closed forms and published tables. With one degree
-// of freedom T is Cauchy, so t = tan(0.475π); with two, P(|T| < t) =
-// t/√(t²+2), so t = √(2·0.95²/(1−0.95²)). The rest are the three-decimal
-// values of the standard t table.
 func TestTQuantile975(t *testing.T) {
 	exact := map[int]float64{
 		1: math.Tan(0.475 * math.Pi),
@@ -35,7 +31,6 @@ func TestTQuantile975(t *testing.T) {
 			t.Errorf("t(0.975, %d) = %v, want %v", df, got, want)
 		}
 	}
-	// The quantile falls with df towards the normal z(0.975).
 	const z = 1.959963984540054
 	prev := math.Inf(1)
 	for df := 1; df <= 400; df++ {
@@ -45,8 +40,8 @@ func TestTQuantile975(t *testing.T) {
 		}
 		prev = q
 	}
-	// For large df the Cornish–Fisher expansion of the t quantile around z
-	// is accurate to O(df⁻³).
+	// for large df the Cornish–Fisher expansion of the t quantile around z is
+	// accurate to O(df⁻³)
 	for _, df := range []int{100, 200, 400} {
 		nu := float64(df)
 		cf := z + (z*z*z+z)/(4*nu) + (5*math.Pow(z, 5)+16*z*z*z+3*z)/(96*nu*nu)
@@ -62,9 +57,6 @@ func TestTQuantile975(t *testing.T) {
 	experiment.TQuantile975(0)
 }
 
-// Section 10 by example: the mean over the seeds of one label set and the
-// half-width t(0.975, k−1)·s/√k; one seed has no interval; the seed is not
-// a label, and series samples are grouped by time.
 func TestAggregateExample(t *testing.T) {
 	l := metrics.Labels{Exp: "e2", Kind: "orset", Mode: "state", Topo: "star", Replicas: "4"}
 	l16 := l
@@ -85,9 +77,9 @@ func TestAggregateExample(t *testing.T) {
 		sample(1, 60_000, 5), sample(2, 60_000, 7), sample(1, 0, 1),
 	}
 	got := experiment.Aggregate(rows)
-	// s of 1..4 is √(5/3); t(0.975, 3) = 3.182446305284263.
+	// s of 1..4 is √(5/3); t(0.975, 3) = 3.182446305284263
 	ci4 := 3.182446305284263 * math.Sqrt(5.0/3) / 2
-	// s of 5, 7 is √2; t(0.975, 1) = tan(0.475π).
+	// s of 5, 7 is √2; t(0.975, 1) = tan(0.475π)
 	ci2 := math.Tan(0.475*math.Pi) * math.Sqrt2 / math.Sqrt2
 	want := []metrics.Stat{
 		{Labels: l, Metric: "traffic_bytes", Seeds: 4, Mean: 2.5, CI95: ci4},
@@ -108,9 +100,6 @@ func TestAggregateExample(t *testing.T) {
 	}
 }
 
-// The aggregates depend only on the set of rows (D10), every row counts in
-// exactly one group, the mean lies within the values and the interval is
-// never negative.
 func TestAggregateLaws(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		n := rapid.IntRange(0, 40).Draw(t, "n")

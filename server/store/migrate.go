@@ -13,36 +13,27 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// migrationFiles embeds the whole directory, not only *.sql, so a stray or
-// misnamed file fails loadMigrations instead of being skipped silently.
+// migrationFiles embeds the whole directory, so a misnamed file fails
+// instead of being skipped.
 //
 //go:embed migrations
 var migrationFiles embed.FS
 
-// migrateLockKey is the pg_advisory_xact_lock key that serializes the
-// migration runs of several processes, for example serve and migrate started
-// together. The value is arbitrary: "crdtsim" in ASCII.
 const migrateLockKey int64 = 0x006372647473696d
 
-// migrationName is the file name rule of tech.md §22.6.
 var migrationName = regexp.MustCompile(`^([0-9]{4})_[a-z0-9_]+\.sql$`)
 
-// createSchemaMigrations is run by every Migrate before reading the applied
-// versions, so the first migration file does not have to bootstrap the table
-// that records it.
 const createSchemaMigrations = `create table if not exists schema_migrations (
     version int primary key,
     applied_at timestamptz not null
 )`
 
-// migration is one numbered SQL file.
 type migration struct {
 	version int
 	name    string
 	sql     string
 }
 
-// embeddedMigrations returns the migrations built into the binary.
 func embeddedMigrations() ([]migration, error) {
 	sub, err := fs.Sub(migrationFiles, "migrations")
 	if err != nil {
@@ -51,9 +42,6 @@ func embeddedMigrations() ([]migration, error) {
 	return loadMigrations(sub)
 }
 
-// loadMigrations reads the migration files at the root of fsys in version
-// order. Versions must be 1, 2, … without gaps, so a misnamed or missing file
-// fails a unit test rather than a deploy.
 func loadMigrations(fsys fs.FS) ([]migration, error) {
 	entries, err := fs.ReadDir(fsys, ".")
 	if err != nil {
@@ -81,11 +69,6 @@ func loadMigrations(fsys fs.FS) ([]migration, error) {
 	return ms, nil
 }
 
-// Migrate applies the pending migrations and returns the versions this call
-// applied (tech.md §22.5, §22.6). Everything runs in one transaction under an
-// advisory lock, so a failed migration leaves no trace and a concurrent run
-// waits and then finds nothing to do. A database version this binary does not
-// know is an error: an older binary never runs on a newer schema.
 func (s *Store) Migrate(ctx context.Context) ([]int, error) {
 	ms, err := embeddedMigrations()
 	if err != nil {
@@ -99,8 +82,8 @@ func migrate(ctx context.Context, pool *pgxpool.Pool, ms []migration) ([]int, er
 	if err != nil {
 		return nil, fmt.Errorf("store: migrate: %w", err)
 	}
-	// After a commit Rollback is a no-op; on an early return it undoes
-	// every migration of this call.
+	// after a commit Rollback is a no-op; on an early return it undoes every
+	// migration of this call
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	if _, err := tx.Exec(ctx, "select pg_advisory_xact_lock($1)", migrateLockKey); err != nil {
@@ -125,14 +108,14 @@ func migrate(ctx context.Context, pool *pgxpool.Pool, ms []migration) ([]int, er
 		have[v] = true
 	}
 
-	// Empty rather than nil, so the startup log shows [] and not null.
+	// empty rather than nil, so the startup log shows [] and not null
 	applied := []int{}
 	for _, m := range ms {
 		if have[m.version] {
 			continue
 		}
-		// Without arguments pgx uses the simple protocol, which runs every
-		// statement of the file.
+		// without arguments pgx uses the simple protocol, which runs every statement
+		// of the file
 		if _, err := tx.Exec(ctx, m.sql); err != nil {
 			return nil, fmt.Errorf("store: migration %s: %w", m.name, err)
 		}

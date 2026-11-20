@@ -18,9 +18,6 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// T28 (tech.md §22.12) against a real PostgreSQL: make test-integration
-// starts a throwaway one and sets TEST_DATABASE_URL (§22.11).
-
 func TestMain(m *testing.M) {
 	if os.Getenv("TEST_DATABASE_URL") == "" {
 		fmt.Fprintln(os.Stderr, "TEST_DATABASE_URL is not set; run make test-integration")
@@ -29,8 +26,6 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// newDatabase creates an empty database for one test and drops it at the
-// end, so tests share nothing (tech.md §14). It returns its URL.
 func newDatabase(t *testing.T) string {
 	t.Helper()
 	ctx := context.Background()
@@ -88,13 +83,10 @@ func allVersions(t *testing.T) []int {
 	return vs
 }
 
-// column is one row of information_schema.columns.
 type column struct {
 	Table, Name, Type, Nullable, Default, Identity string
 }
 
-// wantColumns is the schema of tech.md §22.6, column by column. Identity is
-// the generation kind of an identity column, empty otherwise.
 var wantColumns = []column{
 	{"devices", "replica", "bigint", "NO", "", "ALWAYS"},
 	{"devices", "user_id", "bigint", "NO", "", ""},
@@ -129,8 +121,6 @@ var wantColumns = []column{
 	{"users", "created_at", "timestamp with time zone", "NO", "now()", ""},
 }
 
-// wantKeys lists the primary keys and unique constraints of §22.6 as
-// "table kind columns".
 var wantKeys = []string{
 	"devices PRIMARY KEY replica",
 	"grants PRIMARY KEY page_id,user_id",
@@ -181,7 +171,6 @@ func keys(t *testing.T, s *Store) []string {
 	return ks
 }
 
-// appliedRows returns schema_migrations as "version applied_at" lines.
 func appliedRows(t *testing.T, s *Store) []string {
 	t.Helper()
 	rows, err := s.pool.Query(context.Background(), "select version || ' ' || applied_at::text from schema_migrations order by version")
@@ -229,10 +218,10 @@ func TestMigrateFromEmptyDatabase(t *testing.T) {
 		t.Fatalf("applied %v, want %v", got, want)
 	}
 	if got := columns(t, s); !reflect.DeepEqual(got, wantColumns) {
-		t.Errorf("columns differ from tech.md §22.6:\n got %v\nwant %v", got, wantColumns)
+		t.Errorf("columns differ from the schema:\n got %v\nwant %v", got, wantColumns)
 	}
 	if got := keys(t, s); !slices.Equal(got, wantKeys) {
-		t.Errorf("keys differ from tech.md §22.6:\n got %v\nwant %v", got, wantKeys)
+		t.Errorf("keys differ from the schema:\n got %v\nwant %v", got, wantKeys)
 	}
 	if got := appliedRows(t, s); len(got) != len(allVersions(t)) {
 		t.Errorf("schema_migrations has %v, want one row per version", got)
@@ -257,8 +246,6 @@ func TestMigrateTwiceChangesNothing(t *testing.T) {
 	}
 }
 
-// TestMigrateConcurrent starts several runs at once, as serve and migrate
-// may be: the advisory lock lets exactly one apply each version (§22.5).
 func TestMigrateConcurrent(t *testing.T) {
 	conn := newDatabase(t)
 	const runs = 4
@@ -289,8 +276,6 @@ func TestMigrateConcurrent(t *testing.T) {
 	}
 }
 
-// TestMigrateRejectsUnknownVersion: a database migrated by a newer binary
-// must not be served by an older one, and the failed run changes nothing.
 func TestMigrateRejectsUnknownVersion(t *testing.T) {
 	s := openTest(t, newDatabase(t))
 	mustMigrate(t, s)
@@ -306,8 +291,6 @@ func TestMigrateRejectsUnknownVersion(t *testing.T) {
 	}
 }
 
-// TestFailedMigrationLeavesNothing runs a broken second migration: the whole
-// run rolls back, including the first one (§22.5, one transaction).
 func TestFailedMigrationLeavesNothing(t *testing.T) {
 	s := openTest(t, newDatabase(t))
 	ms := []migration{
@@ -322,9 +305,6 @@ func TestFailedMigrationLeavesNothing(t *testing.T) {
 	}
 }
 
-// TestReplicaNeverReused: a ReplicaID is issued once, also after its device
-// and its user are deleted, starts at 1 (0 is the relay) and stops at
-// MaxUint32 instead of wrapping (§22.6, §5.1).
 func TestReplicaNeverReused(t *testing.T) {
 	s := openTest(t, newDatabase(t))
 	mustMigrate(t, s)
@@ -381,8 +361,6 @@ func TestReplicaNeverReused(t *testing.T) {
 	}
 }
 
-// TestSchemaRules checks the remaining §22.6 rules: defaults, the access
-// check, unique logins and the cascades of a deleted page or user.
 func TestSchemaRules(t *testing.T) {
 	s := openTest(t, newDatabase(t))
 	mustMigrate(t, s)
@@ -427,8 +405,6 @@ func TestSchemaRules(t *testing.T) {
 	}
 }
 
-// TestOpenErrorsHideThePassword: a failed login must not put the secret into
-// an error that reaches the logs (§14).
 func TestOpenErrorsHideThePassword(t *testing.T) {
 	u, err := url.Parse(newDatabase(t))
 	if err != nil {

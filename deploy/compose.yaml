@@ -1,25 +1,21 @@
-# Production stack of the shared lists server (tech.md §22.3): PostgreSQL, the
-# server and Caddy for HTTPS on one host. Run it through the deploy-* targets of
-# the Makefile, which pass --env-file deploy/.env.
 name: crdtlist
 
 services:
   db:
     image: postgres:${POSTGRES_VERSION:?set POSTGRES_VERSION in deploy/.env}
-    # Small settings for a 1 GB host; 20 connections cover the server pool,
-    # backups and psql.
+    # small settings for a 1 GB host
     command: postgres -c shared_buffers=32MB -c max_connections=20 -c work_mem=2MB
     environment:
       POSTGRES_DB: crdt
       POSTGRES_USER: crdt
       POSTGRES_PASSWORD_FILE: /run/secrets/db_password
     secrets: [db_password]
-    # The data directory of the image for PostgreSQL 18 and later.
+    # data dir of the image for postgres 18+
     volumes:
       - pgdata:/var/lib/postgresql
     networks: [backend]
-    # TCP, as the server connects: during the first init the image runs a
-    # temporary server on the socket only, which must not count as ready.
+    # tcp like the server: during the first init the image runs a socket-only
+    # server that must not count as ready
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "crdt", "-h", "127.0.0.1"]
       interval: 10s
@@ -32,7 +28,7 @@ services:
 
   server:
     image: crdtserver:${VCS_REF:-latest}
-    # crdtserver is built on this host by make deploy-image, never pulled.
+    # built on this host by make deploy-image, never pulled
     pull_policy: never
     command: serve
     environment:
@@ -67,7 +63,7 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     networks: [frontend]
-    # The admin endpoint listens only inside the container.
+    # the admin endpoint listens only inside the container
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
       interval: 10s
@@ -79,7 +75,6 @@ services:
     restart: unless-stopped
 
 networks:
-  # Internal: the database is reachable only from the server.
   backend:
     internal: true
   frontend:
@@ -89,9 +84,8 @@ volumes:
   caddy_data:
   caddy_config:
 
-# Created by make deploy-secret. Compose bind-mounts the file with its host
-# owner and mode and ignores uid, gid and mode, so the file is world-readable
-# for the nonroot server and its directory has mode 700 (tech.md §22.3).
+# compose mounts the file with its host owner and mode, so it is
+# world-readable for the nonroot server and its dir has mode 700
 secrets:
   db_password:
     file: ./secrets/db_password

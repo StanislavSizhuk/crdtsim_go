@@ -10,11 +10,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/sim"
 )
 
-// M4 from its definition (tech.md §10): tombstones, tombstone_bytes and
-// tombstone_ratio are means over the devices, every sample and at the end;
-// the ratio is the mean of the device ratios, not the ratio of the sums,
-// and a device with neither live elements nor tombstones has ratio 0. The
-// relay is not a device.
 func TestM4Tombstones(t *testing.T) {
 	stats := []crdt.Stats{
 		{Live: 1, Tombstones: 3, TombstoneBytes: 30},
@@ -66,11 +61,6 @@ func TestM4Tombstones(t *testing.T) {
 	}
 }
 
-// M3 from its definition (tech.md §10): t_back is the end of the long
-// offline period, or t_heal if the heal phase brings the device back
-// earlier; catchup_ms runs from t_back to convergence, and catchup_bytes
-// counts every message created from t_back on to or from the device,
-// lost ones once and duplicates twice.
 func TestM3Catchup(t *testing.T) {
 	const n, heal, sample = 5, 195_500, 10_000
 	tests := []struct {
@@ -88,7 +78,7 @@ func TestM3Catchup(t *testing.T) {
 					cfg := probeCfg
 					cfg.Topology, cfg.SampleInterval = topo, sample
 					cfg.Loss, cfg.Dup = f.loss, f.dup
-					cfg.LongOfflineFraction = 0.2 // one of five devices
+					cfg.LongOfflineFraction = 0.2
 					cfg.LongOfflineStart, cfg.LongOfflineDuration = tt.start, tt.duration
 					devices, log := newProbes(n, 1<<50)
 					if topo == sim.Star {
@@ -127,7 +117,6 @@ func TestM3Catchup(t *testing.T) {
 	}
 }
 
-// M3 needs a device that was long-offline and a run that converged.
 func TestM3OnlyAfterLongOffline(t *testing.T) {
 	const heal = 25_500
 	run := func(t *testing.T, cfg sim.Config, oracle repl.Oracle) sim.Result {
@@ -143,7 +132,7 @@ func TestM3OnlyAfterLongOffline(t *testing.T) {
 	offline := probeCfg
 	offline.LongOfflineFraction, offline.LongOfflineStart, offline.LongOfflineDuration = 0.2, 5_000, 10_000
 	late := offline
-	late.LongOfflineStart = heal // starts in the heal phase: never offline
+	late.LongOfflineStart = heal
 	none := offline
 	none.LongOfflineFraction = 0.05 // round(0.05 × 5) = 0 devices
 	cases := []struct {

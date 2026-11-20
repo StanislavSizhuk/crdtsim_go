@@ -33,14 +33,10 @@ type setup struct {
 	trace   []workload.Op
 }
 
-// gcounterSetup builds G-Counter devices 1..replicas in state mode and their
-// oracle; withRelay adds the relay of a star run.
 func gcounterSetup(t interface{ Fatalf(string, ...any) }, replicas, opsPerReplica int, seed uint64) setup {
 	return counterSetup(t, crdt.KindGCounter, map[workload.OpKind]float64{workload.OpInc: 1}, replicas, opsPerReplica, seed)
 }
 
-// counterSetup builds devices 1..replicas of a counter kind in state mode,
-// their oracle and a trace of the op mix.
 func counterSetup(t interface{ Fatalf(string, ...any) }, kind crdt.Kind, mix map[workload.OpKind]float64, replicas, opsPerReplica int, seed uint64) setup {
 	s := setup{kind: kind}
 	for id := 1; id <= replicas; id++ {
@@ -62,7 +58,6 @@ func counterSetup(t interface{ Fatalf(string, ...any) }, kind crdt.Kind, mix map
 	return s
 }
 
-// nodeIDs returns the IDs 0..replicas: the relay and the devices.
 func nodeIDs(replicas int) []clock.ReplicaID {
 	ids := make([]clock.ReplicaID, replicas+1)
 	for i := range ids {
@@ -71,7 +66,6 @@ func nodeIDs(replicas int) []clock.ReplicaID {
 	return ids
 }
 
-// withRelay returns the devices of s and the relay of a star run.
 func (s setup) withRelay(t interface{ Fatalf(string, ...any) }) []repl.Replica {
 	r, err := repl.NewRelay(s.kind, repl.ModeState, repl.Config{})
 	if err != nil {
@@ -89,8 +83,6 @@ func decodeCounter(t interface{ Fatalf(string, ...any) }, b []byte) uint64 {
 	return v
 }
 
-// counterValue decodes the value of a counter kind: a uvarint for the
-// G-Counter, a varint for the PN-Counter (tech.md §5.4).
 func counterValue(t interface{ Fatalf(string, ...any) }, kind crdt.Kind, b []byte) int64 {
 	if kind == crdt.KindGCounter {
 		return int64(decodeCounter(t, b))
@@ -103,12 +95,7 @@ func counterValue(t interface{ Fatalf(string, ...any) }, kind crdt.Kind, b []byt
 	return v
 }
 
-// T20: for the G-Counter and the PN-Counter, the oracle value equals the
-// exact sum of all Inc minus all Dec in the trace, and every replica matches
-// the oracle when the run ends (D13), also when the network loses,
-// duplicates and reorders messages and devices go offline or get
-// partitioned: the heal phase lets them catch up, in both topologies.
-func TestT20CounterMatchesTraceSum(t *testing.T) {
+func TestCounterMatchesTraceSum(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		replicas := rapid.IntRange(1, 8).Draw(t, "replicas")
 		ops, seed := rapid.IntRange(0, 30).Draw(t, "ops"), rapid.Uint64().Draw(t, "seed")
@@ -167,8 +154,6 @@ func TestT20CounterMatchesTraceSum(t *testing.T) {
 	})
 }
 
-// Determinism at the simulator level (D10, T16): the same inputs and seed
-// give the same result.
 func TestRunDeterministic(t *testing.T) {
 	a := gcounterSetup(t, 6, 20, 7)
 	b := gcounterSetup(t, 6, 20, 7)
@@ -199,8 +184,6 @@ func summaryValue(t *testing.T, res sim.Result, metric string) float64 {
 	return 0
 }
 
-// M2 counts every message: in state mode all of them are StateMsg, and a
-// gossip round sends Fanout of them.
 func TestTrafficIsCounted(t *testing.T) {
 	s := gcounterSetup(t, 4, 10, 1)
 	res, err := sim.Run(baseCfg, s.devices, s.oracle, s.trace, 1)
@@ -228,8 +211,6 @@ func TestTrafficIsCounted(t *testing.T) {
 	}
 }
 
-// Without anti-entropy before the deadline the replicas cannot match the
-// oracle, and the run reports it instead of claiming convergence.
 func TestNoConvergenceBeforeDeadline(t *testing.T) {
 	s := gcounterSetup(t, 3, 5, 1)
 	cfg := baseCfg
@@ -279,8 +260,6 @@ func TestRunRejectsBadInput(t *testing.T) {
 	}
 }
 
-// Streams are reproducible per (seed, name) and differ between names and
-// seeds.
 func TestStreams(t *testing.T) {
 	draw := func(seed uint64, name string) [4]uint64 {
 		r := sim.Stream(seed, name)

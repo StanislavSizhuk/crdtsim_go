@@ -15,21 +15,13 @@ import (
 
 var _ crdt.Lattice[*LWWDoc] = (*LWWDoc)(nil)
 
-// Granularity is the unit the baseline resolves conflicts on.
 type Granularity uint8
 
-// Granularities of tech.md §9.
 const (
-	// Document makes the whole list one LWW value: any two concurrent
-	// changes conflict.
 	Document Granularity = iota + 1
-	// Record makes every record, all its fields and its order key, one LWW
-	// value: concurrent changes of one record conflict.
 	Record
 )
 
-// ParseGranularity returns the granularity with the config name "document"
-// or "record".
 func ParseGranularity(name string) (Granularity, error) {
 	switch name {
 	case "document":
@@ -40,7 +32,6 @@ func ParseGranularity(name string) (Granularity, error) {
 	return 0, fmt.Errorf("baseline: unknown granularity %q", name)
 }
 
-// String returns the config name of g.
 func (g Granularity) String() string {
 	switch g {
 	case Document:
@@ -51,18 +42,11 @@ func (g Granularity) String() string {
 	return "Granularity(" + strconv.Itoa(int(g)) + ")"
 }
 
-// TS is the physical timestamp of a write: the reading of the writing
-// device's skewed clock, then the dot of the write. The dot orders the
-// writes of one device in one millisecond, the later one last, and makes
-// every TS unique. A TS with a zero dot counter is the bottom.
 type TS struct {
-	Phys int64     // op.At plus the device's clock skew, ms; may be negative
-	Dot  clock.Dot // Counter 0 only in the bottom state
+	Phys int64
+	Dot  clock.Dot
 }
 
-// Less orders timestamps: the bottom timestamp (a zero dot counter) before
-// every write, which a skewed clock may stamp with a negative Phys; writes
-// by Phys, then by Dot.Replica, then Dot.Counter.
 func (a TS) Less(b TS) bool {
 	if a.Dot.Counter == 0 || b.Dot.Counter == 0 {
 		return a.Dot.Counter == 0 && b.Dot.Counter != 0
@@ -74,21 +58,15 @@ func (a TS) Less(b TS) bool {
 	) < 0
 }
 
-// fieldNames is the closed set of record fields of ListDoc (tech.md §5.4)
-// in ascending order, the order of the fields in the encoding and the value.
 var fieldNames = []string{"name", "note", "qty", "status"}
 
-// fields maps field names to values.
 type fields = map[string][]byte
 
-// docRecord is one record of a Document list.
 type docRecord struct {
 	id     string
 	fields fields
 }
 
-// entry is the LWW value of one record in Record granularity. A deleted
-// entry is a tombstone and has no key and no fields.
 type entry struct {
 	ts      TS
 	deleted bool
@@ -96,23 +74,13 @@ type entry struct {
 	fields  fields
 }
 
-// LWWDoc is the naive last-writer-wins list of records (tech.md §9): the
-// same records and fields as ListDoc, but every conflict is resolved by
-// the larger physical timestamp, at the granularity chosen by New. It is a
-// lattice, so it converges, but a write whose timestamp is below the value
-// it replaces is lost, also on the device that made it. Use New: the zero
-// value has no granularity.
 type LWWDoc struct {
-	gran Granularity
-	// Document: the timestamp of the last write and the list.
-	ts   TS
-	recs []docRecord
-	// Record: one LWW entry per record ever added.
+	gran    Granularity
+	ts      TS
+	recs    []docRecord
 	entries map[string]entry
 }
 
-// New returns the empty list of granularity g. It panics on an unknown
-// granularity.
 func New(g Granularity) *LWWDoc {
 	switch g {
 	case Document:
@@ -123,13 +91,10 @@ func New(g Granularity) *LWWDoc {
 	panic(fmt.Sprintf("baseline: unknown granularity %d", g))
 }
 
-// Granularity returns the granularity of d.
 func (d *LWWDoc) Granularity() Granularity {
 	return d.gran
 }
 
-// recordID returns the ID of the record created by the write with dot dt,
-// in the ListDoc form "r<replica>.<counter>".
 func recordID(dt clock.Dot) string {
 	return "r" + strconv.FormatUint(uint64(dt.Replica), 10) + "." + strconv.FormatUint(dt.Counter, 10)
 }
@@ -146,10 +111,6 @@ func checkIndex(op string, i, n int) {
 	}
 }
 
-// AddRecord creates a record that becomes visible record pos and sets its
-// name field to v, and returns the delta. The record ID comes from ts.Dot.
-// It panics if pos is outside [0, len(Records())] or ts has a zero dot
-// counter.
 func (d *LWWDoc) AddRecord(pos int, v []byte, ts TS) *LWWDoc {
 	checkTS(ts)
 	ids := d.Records()
@@ -161,8 +122,6 @@ func (d *LWWDoc) AddRecord(pos int, v []byte, ts TS) *LWWDoc {
 	return d.apply(d.entryDelta(id, entry{ts: ts, key: d.keyAt(ids, pos), fields: f}))
 }
 
-// DeleteRecord deletes visible record pos and returns the delta. It panics
-// if pos is outside [0, len(Records())) or ts has a zero dot counter.
 func (d *LWWDoc) DeleteRecord(pos int, ts TS) *LWWDoc {
 	checkTS(ts)
 	ids := d.Records()
@@ -173,11 +132,6 @@ func (d *LWWDoc) DeleteRecord(pos int, ts TS) *LWWDoc {
 	return d.apply(d.entryDelta(ids[pos], entry{ts: ts, deleted: true}))
 }
 
-// EditField writes v to the field of record recID and returns the delta,
-// which rewrites the whole list (Document) or the whole record (Record). A
-// field outside the closed set is an error; a record that is not visible
-// returns an error wrapping crdt.ErrNoop. On error d is unchanged. It
-// panics if ts has a zero dot counter.
 func (d *LWWDoc) EditField(recID, field string, v []byte, ts TS) (*LWWDoc, error) {
 	checkTS(ts)
 	if !slices.Contains(fieldNames, field) {
@@ -201,10 +155,6 @@ func (d *LWWDoc) EditField(recID, field string, v []byte, ts TS) (*LWWDoc, error
 	return d.apply(d.entryDelta(recID, e)), nil
 }
 
-// MoveRecord moves visible record from so that it becomes visible record
-// to, and returns the delta. In Record granularity the move gives the
-// record a new order key, which rewrites the whole record. It panics if
-// from or to is outside [0, len(Records())) or ts has a zero dot counter.
 func (d *LWWDoc) MoveRecord(from, to int, ts TS) *LWWDoc {
 	checkTS(ts)
 	ids := d.Records()
@@ -222,8 +172,6 @@ func (d *LWWDoc) MoveRecord(from, to int, ts TS) *LWWDoc {
 	return d.apply(d.entryDelta(id, e))
 }
 
-// apply joins delta into d and returns it, so a mutator's result is
-// d ⊔ delta (T5) and never below d (T4).
 func (d *LWWDoc) apply(delta *LWWDoc) *LWWDoc {
 	d.Join(delta)
 	return delta
@@ -233,9 +181,8 @@ func (d *LWWDoc) entryDelta(id string, e entry) *LWWDoc {
 	return &LWWDoc{gran: Record, entries: map[string]entry{id: e}}
 }
 
-// keyAt returns the order key of a record placed at index i of the visible
-// list ids, which does not hold it: between its neighbours, or one past
-// the end. Halving can run out of precision; ties then go by ID.
+// keyAt halves the gap between neighbours; when that runs out of precision,
+// ties go by ID.
 func (d *LWWDoc) keyAt(ids []string, i int) float64 {
 	switch {
 	case len(ids) == 0:
@@ -248,7 +195,6 @@ func (d *LWWDoc) keyAt(ids []string, i int) float64 {
 	return (d.entries[ids[i-1]].key + d.entries[ids[i]].key) / 2
 }
 
-// Records returns the IDs of the visible records in list order.
 func (d *LWWDoc) Records() []string {
 	if d.gran == Document {
 		ids := make([]string, len(d.recs))
@@ -269,7 +215,6 @@ func (d *LWWDoc) Records() []string {
 	return ids
 }
 
-// visibleFields returns the fields of a visible record, or nil.
 func (d *LWWDoc) visibleFields(recID string) fields {
 	if d.gran == Document {
 		if i := slices.IndexFunc(d.recs, func(r docRecord) bool { return r.id == recID }); i >= 0 {
@@ -283,16 +228,11 @@ func (d *LWWDoc) visibleFields(recID string) fields {
 	return nil
 }
 
-// Field returns a copy of the value of a field of a visible record and
-// whether it is set.
 func (d *LWWDoc) Field(recID, field string) ([]byte, bool) {
 	v, ok := d.visibleFields(recID)[field]
 	return bytes.Clone(v), ok
 }
 
-// Join merges other into d: the larger timestamp wins, for the whole list
-// (Document) or per record (Record). It panics if the granularities differ
-// or two different writes carry one timestamp, which unique dots rule out.
 func (d *LWWDoc) Join(other *LWWDoc) {
 	if d.gran != other.gran {
 		panic(fmt.Sprintf("baseline: join of %v and %v", d.gran, other.gran))
@@ -317,8 +257,6 @@ func (d *LWWDoc) Join(other *LWWDoc) {
 	}
 }
 
-// Leq reports whether d ⊑ other: an older list (Document), or every record
-// of d in other with a timestamp at least as large (Record).
 func (d *LWWDoc) Leq(other *LWWDoc) bool {
 	if d.gran != other.gran {
 		panic(fmt.Sprintf("baseline: order of %v and %v", d.gran, other.gran))
@@ -335,7 +273,6 @@ func (d *LWWDoc) Leq(other *LWWDoc) bool {
 	return true
 }
 
-// Clone returns a deep copy of d.
 func (d *LWWDoc) Clone() *LWWDoc {
 	c := &LWWDoc{gran: d.gran, ts: d.ts, recs: d.cloneRecs()}
 	if d.entries != nil {
@@ -386,9 +323,6 @@ func equalRecs(a, b []docRecord) bool {
 	return slices.EqualFunc(a, b, func(x, y docRecord) bool { return x.id == y.id && equalFields(x.fields, y.fields) })
 }
 
-// ValueBytes returns the visible records in list order, each with its set
-// fields by ascending name: the ListDoc layout of tech.md §5.4, so the
-// oracle check and metrics M7 and M8 read the baseline as they read ListDoc.
 func (d *LWWDoc) ValueBytes() []byte {
 	ids := d.Records()
 	var w codec.Writer
@@ -400,9 +334,6 @@ func (d *LWWDoc) ValueBytes() []byte {
 	return w.Data()
 }
 
-// Stats reports the sizes of d. A live element is a visible record, its
-// field values are the payload; record IDs, timestamps and keys are
-// metadata. In Record granularity every deleted record is a tombstone.
 func (d *LWWDoc) Stats() crdt.Stats {
 	b, _ := d.MarshalBinary()
 	ids := d.Records()

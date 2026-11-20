@@ -12,15 +12,10 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/workload"
 )
 
-// healAt returns a trace whose only op runs at the given time, which makes
-// it t_heal (tech.md §8.5).
 func healAt(at int64) []workload.Op {
 	return []workload.Op{{ID: 1, At: at, Replica: 1, Kind: workload.OpInc, N: 1}}
 }
 
-// faultRun runs n probes, plus a relay probe in a star run, that send to
-// their peers every second until the deadline. neverOracle keeps the run
-// going until heal + cfg.HealMax.
 func faultRun(t *testing.T, cfg sim.Config, n int, heal int64, seed uint64) *ledger {
 	t.Helper()
 	devices, log := newProbes(n, 1<<50)
@@ -33,7 +28,6 @@ func faultRun(t *testing.T, cfg sim.Config, n int, heal int64, seed uint64) *led
 	return log
 }
 
-// rounds counts the rounds of replica id in [from, to).
 func (l *ledger) roundsIn(id clock.ReplicaID, from, to int64) int {
 	n := 0
 	for _, at := range l.rounds[id] {
@@ -44,7 +38,6 @@ func (l *ledger) roundsIn(id clock.ReplicaID, from, to int64) int {
 	return n
 }
 
-// sentIn counts the messages replica id created in [from, to).
 func (l *ledger) sentIn(id clock.ReplicaID, from, to int64) int {
 	n := 0
 	for _, m := range l.sent {
@@ -55,7 +48,6 @@ func (l *ledger) sentIn(id clock.ReplicaID, from, to int64) int {
 	return n
 }
 
-// receivedIn counts the copies that reached replica id in [from, to).
 func (l *ledger) receivedIn(id clock.ReplicaID, from, to int64) int {
 	n := 0
 	for i, m := range l.sent {
@@ -71,7 +63,6 @@ func (l *ledger) receivedIn(id clock.ReplicaID, from, to int64) int {
 	return n
 }
 
-// silentIn returns the replicas of 1..n that ran no round in [from, to).
 func (l *ledger) silentIn(n int, from, to int64) []clock.ReplicaID {
 	var ids []clock.ReplicaID
 	for id := clock.ReplicaID(1); int(id) <= n; id++ {
@@ -82,9 +73,6 @@ func (l *ledger) silentIn(n int, from, to int64) []clock.ReplicaID {
 	return ids
 }
 
-// An offline device neither sends nor receives; a device offline for the
-// whole work phase receives 0 bytes in it. From t_heal on it is online
-// again (T1.3).
 func TestLongOfflineDeviceIsSilent(t *testing.T) {
 	const n, heal, end = 5, 200_000, 250_000
 	tests := []struct {
@@ -101,7 +89,7 @@ func TestLongOfflineDeviceIsSilent(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/seed=%d", tt.name, seed), func(t *testing.T) {
 				cfg := probeCfg
 				cfg.HealMax = end - heal
-				cfg.LongOfflineFraction = 0.2 // one of five devices
+				cfg.LongOfflineFraction = 0.2
 				cfg.LongOfflineStart, cfg.LongOfflineDuration = tt.start, tt.duration
 				log := faultRun(t, cfg, n, heal, seed)
 
@@ -118,8 +106,6 @@ func TestLongOfflineDeviceIsSilent(t *testing.T) {
 				if got := log.sentIn(x, from, to); got != 0 {
 					t.Errorf("offline device %d sent %d messages", x, got)
 				}
-				// Around the offline period and in the heal phase the device
-				// runs its rounds and receives.
 				for _, w := range [][2]int64{{0, from}, {to, heal}, {heal, end}} {
 					if w[1]-w[0] >= 10_000 && (log.roundsIn(x, w[0], w[1]) == 0 || log.receivedIn(x, w[0], w[1]) == 0) {
 						t.Errorf("device %d is silent in [%d, %d), outside its offline period", x, w[0], w[1])
@@ -133,7 +119,6 @@ func TestLongOfflineDeviceIsSilent(t *testing.T) {
 	}
 }
 
-// Long offline takes round(fraction × devices) devices (tech.md §8.3).
 func TestLongOfflineCount(t *testing.T) {
 	const n, heal = 5, 50_000
 	for _, tt := range []struct {
@@ -150,9 +135,6 @@ func TestLongOfflineCount(t *testing.T) {
 	}
 }
 
-// Flaps only take rounds away: the timer schedule of every device is the
-// one of a run without flaps, an online share of on/(on+off) of the rounds
-// survives, and the heal phase has every round (tech.md §8.3, §8.5).
 func TestFlapsSkipRounds(t *testing.T) {
 	const n, heal, end = 10, 5_000_000, 5_100_000
 	const on, off = 20_000, 5_000
@@ -176,9 +158,9 @@ func TestFlapsSkipRounds(t *testing.T) {
 			t.Errorf("device %d ran %d rounds in the heal phase, want %d", id, a, b)
 		}
 	}
-	// The online share of an alternating renewal process over c cycles has
-	// variance ((1-p)²σ_on² + p²σ_off²) / (c·m²) with m = on+off; 4σ is
-	// about 0.02 here.
+	// the online share of an alternating renewal process over c cycles has
+	// variance ((1-p)²σ_on² + p²σ_off²) / (c·m²) with m = on+off; 4σ is about
+	// 0.02 here
 	p := float64(on) / (on + off)
 	if share := float64(kept) / float64(all); math.Abs(share-p) > 0.03 {
 		t.Errorf("%.4f of the rounds ran, want %.2f ± 0.03", share, p)
@@ -188,11 +170,6 @@ func TestFlapsSkipRounds(t *testing.T) {
 	}
 }
 
-// A message created during a partition reaches its receiver only inside the
-// sender's group; unlisted nodes, the relay included, share one implicit
-// group, and the heal phase removes a partition that is still on
-// (tech.md §8.3, §8.5). The relay of a star run sends to every online
-// device, so it creates messages across groups.
 func TestPartitionGroups(t *testing.T) {
 	const n, heal, end = 6, 100_000, 150_000
 	cfg := probeCfg
@@ -203,8 +180,6 @@ func TestPartitionGroups(t *testing.T) {
 		{From: 40_000, To: 60_000, Groups: [][]clock.ReplicaID{{0, 6}}},
 		{From: 90_000, To: 300_000, Groups: [][]clock.ReplicaID{{1}, {2}}},
 	}
-	// group returns the group of a node at time t, read off the definition:
-	// the index of its group plus one, or 0 for the unlisted nodes.
 	group := func(id clock.ReplicaID, t int64) (int, bool) {
 		for _, p := range cfg.Partitions {
 			if t < p.From || t >= p.To || t >= heal {
@@ -220,7 +195,7 @@ func TestPartitionGroups(t *testing.T) {
 		return 0, false
 	}
 	log := faultRun(t, cfg, n, heal, 1)
-	cut := map[int]int{} // partition start → messages lost to it
+	cut := map[int]int{}
 	for i, m := range log.sent {
 		want := 1
 		if gf, on := group(m.From, m.At); on {
@@ -233,7 +208,7 @@ func TestPartitionGroups(t *testing.T) {
 				}
 			}
 		}
-		// The last messages may still be in flight at the deadline.
+		// the last messages may still be in flight at the deadline
 		if got := len(log.arrived[i]); got != want && m.At < end-5_000 {
 			t.Fatalf("message %d %+v arrived %d times, want %d", i, m, got, want)
 		}
@@ -245,14 +220,12 @@ func TestPartitionGroups(t *testing.T) {
 	}
 }
 
-// With heal.clean the heal phase has no loss and no duplication; without it
-// both stay (tech.md §8.5).
 func TestHealClean(t *testing.T) {
 	const n, heal, end = 4, 50_000, 100_000
 	tests := []struct {
 		loss, dup     float64
 		clean         bool
-		before, after int // copies of every message created before and after t_heal
+		before, after int
 	}{
 		{1, 0, true, 0, 1},
 		{1, 0, false, 0, 0},
@@ -270,8 +243,7 @@ func TestHealClean(t *testing.T) {
 				if m.At >= heal {
 					want = tt.after
 				}
-				// Copies of the last messages may still be in flight at
-				// the deadline.
+				// copies of the last messages may still be in flight at the deadline
 				if got := len(log.arrived[i]); got != want && m.At < end-5_000 {
 					t.Fatalf("message %d %+v arrived %d times, want %d", i, m, got, want)
 				}
@@ -317,7 +289,6 @@ func TestRunRejectsBadFaults(t *testing.T) {
 	}
 }
 
-// faultyCfg turns on every fault of tech.md §8.2–8.3.
 func faultyCfg(c sim.Config) sim.Config {
 	c.Loss, c.Dup = 0.2, 0.1
 	c.FlapOnlineMean, c.FlapOfflineMean = 20_000, 5_000
@@ -326,7 +297,6 @@ func faultyCfg(c sim.Config) sim.Config {
 	return c
 }
 
-// D10 with every fault on: the same inputs and seed give the same result.
 func TestRunDeterministicWithFaults(t *testing.T) {
 	cfg := faultyCfg(baseCfg)
 	a := gcounterSetup(t, 6, 20, 7)

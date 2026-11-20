@@ -11,13 +11,11 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/workload"
 )
 
-// roundKey identifies one anti-entropy round: its node and time.
 type roundKey struct {
 	from clock.ReplicaID
 	at   int64
 }
 
-// roundPeers returns the receivers of every round that sent something.
 func (l *ledger) roundPeers() map[roundKey][]clock.ReplicaID {
 	peers := map[roundKey][]clock.ReplicaID{}
 	for _, m := range l.sent {
@@ -27,8 +25,6 @@ func (l *ledger) roundPeers() map[roundKey][]clock.ReplicaID {
 	return peers
 }
 
-// offlineWindow is the long-offline setup of the topology tests: one device
-// of six is offline in [20 s, 80 s), and t_heal is 100 s.
 func offlineWindow(c sim.Config) sim.Config {
 	c.LongOfflineFraction, c.LongOfflineStart, c.LongOfflineDuration = 1.0/6, 20_000, 60_000
 	c.HealMax = 20_000
@@ -37,8 +33,6 @@ func offlineWindow(c sim.Config) sim.Config {
 
 const topoDevices, topoHeal = 6, 100_000
 
-// In star, devices talk only to the relay, and the relay to the devices
-// that are online at that moment (tech.md §8.4).
 func TestStarTalksOnlyToRelay(t *testing.T) {
 	cfg := offlineWindow(probeCfg)
 	cfg.Topology = sim.Star
@@ -76,9 +70,6 @@ func TestStarTalksOnlyToRelay(t *testing.T) {
 	}
 }
 
-// In gossip there is no relay, and a round goes to Fanout distinct devices
-// that are online and in the sender's partition group, or to all of them if
-// there are fewer (tech.md §8.4).
 func TestGossipPicksOnlinePeersOfItsGroup(t *testing.T) {
 	for _, fanout := range []int{2, topoDevices - 1} {
 		cfg := offlineWindow(probeCfg)
@@ -118,8 +109,6 @@ func TestGossipPicksOnlinePeersOfItsGroup(t *testing.T) {
 	}
 }
 
-// The relay is not a device: it takes no ops, its value is not checked
-// against the oracle and it is left out of the M1 means (tech.md §8.1).
 func TestRelayIsNotADevice(t *testing.T) {
 	cfg := probeCfg
 	cfg.Topology = sim.Star
@@ -144,9 +133,6 @@ func TestRelayIsNotADevice(t *testing.T) {
 	}
 }
 
-// The relay is always online (tech.md §8.3): it never flaps, is never one of
-// the long-offline devices, and runs every round of its timer schedule while
-// all devices are offline. Long offline counts devices only.
 func TestRelayAlwaysOnline(t *testing.T) {
 	cfg := probeCfg
 	cfg.Topology = sim.Star
@@ -168,8 +154,6 @@ func TestRelayAlwaysOnline(t *testing.T) {
 	}
 }
 
-// A star run needs exactly the relay with ID 0, a gossip run none, and no op
-// of the trace may target the relay.
 func TestRunRejectsTopologyMismatch(t *testing.T) {
 	devices, log := newProbes(2, 0)
 	relay := newRelayProbe(log)

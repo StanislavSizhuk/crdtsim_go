@@ -13,8 +13,6 @@ import (
 
 var bottom = encState(listdoc.New())
 
-// must returns the push of a client edit that must succeed:
-// must(t)(c.AddRecord(0, v)).
 func must(t tb) func(hub.Push, error) hub.Push {
 	return func(p hub.Push, err error) hub.Push {
 		t.Helper()
@@ -25,7 +23,6 @@ func must(t tb) func(hub.Push, error) hub.Push {
 	}
 }
 
-// commit pushes m of device r at time now and expects a commit.
 func commit(t *testing.T, p *hub.Page, now int64, r clock.ReplicaID, m hub.Push) *hub.Commit {
 	t.Helper()
 	ack, c, err := p.Push(now, r, m)
@@ -61,9 +58,6 @@ func TestNewPage(t *testing.T) {
 	hub.NewPage(0, roomy)
 }
 
-// The cases of Hello{r, e, a} in tech.md §22.9, on a log of three entries
-// from replicas 1, 2 and 1. A non-full reply joins the entries after a
-// that did not come from r (BP, T23).
 func TestHello(t *testing.T) {
 	a, b := hub.NewClient(1), hub.NewClient(2)
 	p := hub.NewPage(testEpoch, roomy)
@@ -100,9 +94,6 @@ func TestHello(t *testing.T) {
 	}
 }
 
-// The steps of a push (tech.md §22.9): a new delta becomes log entry c+1
-// and goes to the others as an Update; a known one is acknowledged with 0
-// and commits nothing (T22); only the new part of a delta is logged.
 func TestPush(t *testing.T) {
 	a := hub.NewClient(1)
 	p := hub.NewPage(testEpoch, roomy)
@@ -142,7 +133,6 @@ func TestPush(t *testing.T) {
 	}
 }
 
-// A push that fails changes nothing, the log included.
 func checkRejected(t *testing.T, p *hub.Page, r clock.ReplicaID, delta []byte, target error) {
 	t.Helper()
 	before := p.Snapshot()
@@ -163,13 +153,10 @@ func TestPushRejectsCorruptDelta(t *testing.T) {
 	}
 }
 
-// T25: a push with elements of another replica is stored without them, so
-// the real author's later elements with the same IDs and dots are not
-// taken for known ones, and both clients converge.
 func TestPushRestrict(t *testing.T) {
 	a, b := hub.NewClient(1), hub.NewClient(2)
 	p := hub.NewPage(testEpoch, roomy)
-	// b forges the next record of a: a's first dot and Lamport time.
+	// b forges the next record of a: a's first dot and Lamport time
 	forged := listdoc.New()
 	forged.AddRecord(0, []byte("forged"), clock.Dot{Replica: 1, Counter: 1}, clock.Lamport{Time: 1, Replica: 1})
 	if ack, c, err := p.Push(1, 2, hub.Push{ID: 1, Delta: encState(forged)}); err != nil || c != nil || ack.Seq != 0 {
@@ -192,12 +179,10 @@ func TestPushRestrict(t *testing.T) {
 	w.checkConverged()
 }
 
-// T25: a push whose Lamport time is more than MaxClockJump past the page's
-// is corrupt; one exactly MaxClockJump past it is accepted.
 func TestPushClockJump(t *testing.T) {
 	p := hub.NewPage(testEpoch, roomy)
 	c := hub.NewClient(1)
-	commit(t, p, 1, 1, must(t)(c.AddRecord(0, []byte("milk")))) // page time 1
+	commit(t, p, 1, 1, must(t)(c.AddRecord(0, []byte("milk"))))
 	jump := func(counter, time uint64) []byte {
 		d := listdoc.New()
 		d.AddRecord(0, []byte("late"), clock.Dot{Replica: 2, Counter: counter}, clock.Lamport{Time: time, Replica: 2})
@@ -205,15 +190,13 @@ func TestPushClockJump(t *testing.T) {
 	}
 	checkRejected(t, p, 2, jump(1, 1+hub.MaxClockJump+1), codec.ErrCorrupt)
 	commit(t, p, 2, 2, hub.Push{ID: 2, Delta: jump(2, 1+hub.MaxClockJump)})
-	// A tombstone with a far time is a jump too: it moves every client's clock.
+	// a tombstone with a far time is a jump too: it moves every client's clock
 	far := listdoc.New()
 	far.AddRecord(0, nil, clock.Dot{Replica: 3, Counter: 1}, clock.Lamport{Time: 3 * hub.MaxClockJump, Replica: 3})
 	far.DeleteRecord(0)
 	checkRejected(t, p, 2, encState(far.Restrict(0)), codec.ErrCorrupt)
 }
 
-// A push that would make the state larger than MaxPageBytes is rejected
-// with ErrTooLarge; one that reaches the limit exactly is accepted.
 func TestPushTooLarge(t *testing.T) {
 	c := hub.NewClient(1)
 	first := must(t)(c.AddRecord(0, []byte("milk")))
@@ -227,12 +210,9 @@ func TestPushTooLarge(t *testing.T) {
 	commit(t, p, 2, 1, second)
 }
 
-// A device can put its own dot under a second key: Diff compares dots per
-// key, and the Join would leave a state the OR-Map decoder rejects, so the
-// page could never be loaded again. Push rejects it as corrupt (v27).
 func TestPushRejectsDotOnTwoKeys(t *testing.T) {
 	p := hub.NewPage(testEpoch, roomy)
-	commit(t, p, 1, 1, must(t)(hub.NewClient(1).AddRecord(0, []byte("milk")))) // dot (1, 1) on r1.1/name
+	commit(t, p, 1, 1, must(t)(hub.NewClient(1).AddRecord(0, []byte("milk"))))
 	d := listdoc.New()
 	d.AddRecord(0, []byte("tea"), clock.Dot{Replica: 1, Counter: 2}, clock.Lamport{Time: 10, Replica: 1})
 	if _, err := d.EditField("r1.2", "qty", []byte("2"), clock.Dot{Replica: 1, Counter: 1}, clock.Lamport{Time: 11, Replica: 1}); err != nil {
@@ -244,12 +224,9 @@ func TestPushRejectsDotOnTwoKeys(t *testing.T) {
 	}
 }
 
-// Truncation (tech.md §22.9): after every commit the oldest entries go while
-// the log is over LogKeepBytes or its oldest entry is over LogKeepMs old;
-// Floor is the oldest kept position, or c+1.
 func TestTruncation(t *testing.T) {
 	c := hub.NewClient(1)
-	// Names of one length give entries of one size.
+	// names of one length give entries of one size
 	pushes := []hub.Push{
 		must(t)(c.AddRecord(0, []byte("one"))),
 		must(t)(c.AddRecord(1, []byte("two"))),
@@ -263,7 +240,7 @@ func TestTruncation(t *testing.T) {
 		name   string
 		l      hub.Limits
 		at     []int64
-		floors []uint64 // Commit.Floor after each push
+		floors []uint64
 	}{
 		{"keep everything", roomy, []int64{0, 1, 2}, []uint64{1, 1, 1}},
 		{"keep nothing", hub.Limits{MaxPageBytes: 1 << 20, LogKeepMs: 1 << 40}, []int64{0, 1, 2}, []uint64{2, 3, 4}},
@@ -292,9 +269,7 @@ func TestTruncation(t *testing.T) {
 	}
 }
 
-// T24: a client whose position is below Floor receives the full state and
-// converges; one at Floor-1 still gets the log.
-func TestT24ClientBelowFloor(t *testing.T) {
+func TestClientBelowFloor(t *testing.T) {
 	a, b := hub.NewClient(1), hub.NewClient(2)
 	p := hub.NewPage(testEpoch, hub.Limits{MaxPageBytes: 1 << 20, LogKeepBytes: 1 << 20, LogKeepMs: 10})
 	commit(t, p, 0, 1, must(t)(a.AddRecord(0, []byte("milk"))))
@@ -316,8 +291,6 @@ func TestT24ClientBelowFloor(t *testing.T) {
 	}
 }
 
-// LoadPage restores exactly what Snapshot stored: the same snapshot, value
-// and replies, and the same commits for the same pushes.
 func TestLoadPage(t *testing.T) {
 	a, b := hub.NewClient(1), hub.NewClient(2)
 	l := hub.Limits{MaxPageBytes: 1 << 20, LogKeepBytes: 1 << 20, LogKeepMs: 10}
@@ -386,7 +359,6 @@ func TestLoadPageRejects(t *testing.T) {
 	}
 }
 
-// Snapshots, commits and replies share no bytes with the page.
 func TestPageSharesNothing(t *testing.T) {
 	a := hub.NewClient(1)
 	p := hub.NewPage(testEpoch, roomy)

@@ -38,20 +38,15 @@ func mustApply(t fataler, m *ormap.OpMap, body []byte) {
 	}
 }
 
-// replica runs one history in both variants side by side: the lattice and
-// the op map with its log of applied ops, one clock and one dot sequence.
 type replica struct {
 	st    *ormap.State
 	op    *ormap.OpMap
 	clock *clock.LamportClock
 	dots  uint64
-	log   []int // indices into the history's ops, in apply order
+	log   []int
 	has   map[int]bool
 }
 
-// history is a run of puts, deletes and merges on several replicas. A
-// merge of j into i joins the states and delivers to i the ops of j's log
-// it has not applied, in j's log order, which is causal delivery.
 type history struct {
 	reps []*replica
 	ops  [][]byte
@@ -80,8 +75,6 @@ func (h *history) merge(t fataler, i, j int) {
 	}
 }
 
-// genHistory runs a random history and checks after every local op that
-// both variants agree on whether it applies (D3).
 func genHistory(t *rapid.T) *history {
 	h := &history{}
 	for i := range rapid.IntRange(1, maxReplicas).Draw(t, "replicas") {
@@ -114,10 +107,7 @@ func genHistory(t *rapid.T) *history {
 	return h
 }
 
-// T9: concurrent ops generated from the same state commute: puts with
-// fresh dots and concurrent timestamps, and deletes of observed writes, of
-// the same key or not.
-func TestT9ConcurrentOpsCommute(t *testing.T) {
+func TestConcurrentOpsCommute(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		h := genHistory(t)
 		s := h.reps[rapid.IntRange(0, len(h.reps)-1).Draw(t, "state")].op
@@ -142,8 +132,6 @@ func TestT9ConcurrentOpsCommute(t *testing.T) {
 	})
 }
 
-// D3 on the type level: every replica of a history shows the same value
-// and live sizes in both variants; the op variant keeps no tombstones (D4).
 func TestOpAndStateAgree(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		h := genHistory(t)
@@ -162,10 +150,8 @@ func TestOpAndStateAgree(t *testing.T) {
 			if os.Live != ss.Live || os.PayloadBytes != ss.PayloadBytes || os.Tombstones != 0 || os.TombstoneBytes != 0 || os.StateBytes != len(opEnc(t, r.op)) {
 				t.Fatalf("replica %d: op stats %+v, state stats %+v", i, os, ss)
 			}
-			// The op variant holds exactly the live writes, encoded as the
-			// entries part of the state (tech.md §5.4), so the state without
-			// its tombstones is the op encoding plus an empty removed set:
-			// one count byte (TombstoneBytes, §5.3).
+			// the op variant holds only live writes, so the state without tombstones is
+			// the op encoding plus an empty removed set (one count byte)
 			if want := ss.StateBytes - os.StateBytes - 1; ss.TombstoneBytes != want || (want == 0) != (ss.Tombstones == 0) {
 				t.Fatalf("replica %d: TombstoneBytes %d, want %d (%d tombstones)", i, ss.TombstoneBytes, want, ss.Tombstones)
 			}
@@ -173,9 +159,6 @@ func TestOpAndStateAgree(t *testing.T) {
 	})
 }
 
-// Put ∥ Delete in the op variant (T10, D5): the key stays with the value of
-// the put, in either order; of two concurrent puts the larger timestamp
-// wins.
 func TestOpSemantics(t *testing.T) {
 	m := ormap.NewOpMap()
 	mustApply(t, m, m.Put("k", []byte("a"), clock.Dot{Replica: 1, Counter: 1}, clock.Lamport{Time: 1, Replica: 1}))
@@ -212,8 +195,6 @@ func TestOpSemantics(t *testing.T) {
 	}
 }
 
-// A mutator of the op variant only produces the op (tech.md §5.3); Put
-// copies the value.
 func TestOpMutatorsDoNotApply(t *testing.T) {
 	m := ormap.NewOpMap()
 	v := []byte("a")
@@ -231,7 +212,6 @@ func TestOpMutatorsDoNotApply(t *testing.T) {
 	}
 }
 
-// A put whose dot carries another write is corrupt and changes nothing.
 func TestApplyOpDotConflict(t *testing.T) {
 	m := ormap.NewOpMap()
 	d := clock.Dot{Replica: 1, Counter: 1}
@@ -250,7 +230,6 @@ func TestApplyOpDotConflict(t *testing.T) {
 	}
 }
 
-// T7 for the op bodies of tech.md §5.4.
 func TestOpEncoding(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		k, v := genKey(t, "key"), genValue(t, "value")
@@ -321,8 +300,6 @@ func TestApplyOpRejectsCorruptBody(t *testing.T) {
 	}
 }
 
-// T8 for the op variant: any input is an error or applies, and a decoded
-// op state re-encodes to the input; never a panic.
 func FuzzOpDecode(f *testing.F) {
 	m := ormap.NewOpMap()
 	put := m.Put("a", []byte("v"), clock.Dot{Replica: 1, Counter: 1}, clock.Lamport{Time: 1, Replica: 1})

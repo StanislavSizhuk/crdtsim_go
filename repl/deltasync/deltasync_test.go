@@ -21,8 +21,6 @@ func newSet(id clock.ReplicaID, maxBytes int) *setReplica {
 	return deltasync.New(id, orset.New, clock.NewLamportClock(id), maxBytes)
 }
 
-// add adds e with the next dot of replica id and records the delta, as a
-// local op does.
 func add(t testing.TB, r *setReplica, id clock.ReplicaID, counter uint64, e string) []byte {
 	t.Helper()
 	b, err := r.Record(r.State().Add(e, clock.Dot{Replica: id, Counter: counter}))
@@ -41,7 +39,6 @@ func encode(t testing.TB, s interface{ MarshalBinary() ([]byte, error) }) []byte
 	return b
 }
 
-// round returns the single message of a round of r towards peer, or fails.
 func round(t testing.TB, r *setReplica, peer clock.ReplicaID) deltasync.Msg {
 	t.Helper()
 	sends, err := r.Round([]clock.ReplicaID{peer})
@@ -65,7 +62,6 @@ func silent(t testing.TB, r *setReplica, peers ...clock.ReplicaID) {
 	}
 }
 
-// deliver merges m into r and passes the ack back to the sender.
 func deliver(t testing.TB, m deltasync.Msg, from *setReplica, fromID clock.ReplicaID, to *setReplica, toID clock.ReplicaID) {
 	t.Helper()
 	ack, err := to.Merge(fromID, m)
@@ -80,8 +76,6 @@ func deliver(t testing.TB, m deltasync.Msg, from *setReplica, fromID clock.Repli
 	}
 }
 
-// A replica at the bottom state has nothing to send. A peer that has
-// acknowledged nothing gets the full state with the counter c (tech.md §6.3).
 func TestRoundToUnknownPeerSendsFullState(t *testing.T) {
 	a := newSet(1, 0)
 	silent(t, a, 2, 3)
@@ -102,8 +96,6 @@ func TestRoundToUnknownPeerSendsFullState(t *testing.T) {
 	}
 }
 
-// After an ack of c the peer gets nothing; after more ops it gets the join
-// of exactly the deltas buffered since its ack, not the full state.
 func TestRoundSendsDeltasSinceAck(t *testing.T) {
 	a, b := newSet(1, 0), newSet(2, 0)
 	add(t, a, 1, 1, "x")
@@ -133,8 +125,6 @@ func TestRoundSendsDeltasSinceAck(t *testing.T) {
 	silent(t, a, 2)
 }
 
-// T12 for the protocol: a delta already below the state changes nothing
-// and is not buffered, but is still acknowledged.
 func TestMergeDuplicateChangesNothing(t *testing.T) {
 	a, b := newSet(1, 0), newSet(2, 0)
 	add(t, a, 1, 1, "x")
@@ -154,8 +144,6 @@ func TestMergeDuplicateChangesNothing(t *testing.T) {
 	}
 }
 
-// A received delta that inflates the state is buffered, so it reaches the
-// replica's other peers (transitive propagation, tech.md §6.3).
 func TestMergeForwardsToOtherPeers(t *testing.T) {
 	a, b, c := newSet(1, 0), newSet(2, 0), newSet(3, 0)
 	add(t, b, 2, 1, "b")
@@ -173,8 +161,6 @@ func TestMergeForwardsToOtherPeers(t *testing.T) {
 	}
 }
 
-// Buffered deltas below the smallest ack of all known peers are dropped;
-// once every known peer acknowledged c the buffer is empty.
 func TestAckDropsDeltasEveryPeerHas(t *testing.T) {
 	a, b, c := newSet(1, 0), newSet(2, 0), newSet(3, 0)
 	add(t, a, 1, 1, "x")
@@ -186,14 +172,14 @@ func TestAckDropsDeltasEveryPeerHas(t *testing.T) {
 		t.Fatalf("buffer %d bytes after the only known peer acknowledged c", a.BufferBytes())
 	}
 	add(t, a, 1, 2, "y")
-	deliver(t, round(t, a, 3), a, 1, c, 3) // c knows y, b does not
+	deliver(t, round(t, a, 3), a, 1, c, 3)
 	if a.BufferBytes() == 0 {
 		t.Fatal("the delta b has not acknowledged was dropped")
 	}
 	if m := round(t, a, 2); m.Full {
 		t.Fatal("b got the full state although its deltas are buffered")
 	}
-	if err := a.Ack(2, 1); err != nil { // stale ack: A[j] only grows
+	if err := a.Ack(2, 1); err != nil {
 		t.Fatal(err)
 	}
 	deliver(t, round(t, a, 2), a, 1, b, 2)
@@ -205,15 +191,12 @@ func TestAckDropsDeltasEveryPeerHas(t *testing.T) {
 	}
 }
 
-// T14 for the protocol: with a buffer limit the oldest deltas are dropped,
-// a peer that misses some of them gets the full state and converges, and a
-// peer that is up to date still gets deltas.
 func TestBufferLimitSendsFullToLaggingPeer(t *testing.T) {
 	a, b, c := newSet(1, 64), newSet(2, 0), newSet(3, 0)
 	add(t, a, 1, 1, "first")
 	deliver(t, round(t, a, 2), a, 1, b, 2)
 	deliver(t, round(t, a, 3), a, 1, c, 3)
-	for i := uint64(2); i <= 20; i++ { // c is offline meanwhile
+	for i := uint64(2); i <= 20; i++ {
 		add(t, a, 1, i, string(rune('a'+i)))
 		deliver(t, round(t, a, 2), a, 1, b, 2)
 		if a.BufferBytes() > 64 {
@@ -235,8 +218,6 @@ func TestBufferLimitSendsFullToLaggingPeer(t *testing.T) {
 	}
 }
 
-// A single delta larger than the limit leaves the buffer empty: every peer
-// that missed it gets the full state.
 func TestBufferLimitBelowOneDelta(t *testing.T) {
 	a := newSet(1, 1)
 	add(t, a, 1, 1, "x")
@@ -248,10 +229,6 @@ func TestBufferLimitBelowOneDelta(t *testing.T) {
 	}
 }
 
-// A peer in first contact holds the buffer at the counter of its first full
-// state (tech.md §6.3, table F). Its first ack, however late, then finds
-// every delta after it buffered, and it never needs the full state twice,
-// even when other peers acknowledged newer counters meanwhile.
 func TestLateFirstAckGetsDeltas(t *testing.T) {
 	a, b, c := newSet(1, 0), newSet(2, 0), newSet(3, 0)
 	add(t, a, 1, 1, "x")
@@ -263,12 +240,12 @@ func TestLateFirstAckGetsDeltas(t *testing.T) {
 		t.Fatalf("ClockBytes() = %d, want an empty A and F with two peers", a.ClockBytes())
 	}
 	deliver(t, sends[0].Msg, a, 1, b, 2)
-	lateAck, err := c.Merge(1, sends[1].Msg) // its ack is delayed
+	lateAck, err := c.Merge(1, sends[1].Msg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	add(t, a, 1, 2, "y")
-	deliver(t, round(t, a, 2), a, 1, b, 2) // b acknowledges counter 2
+	deliver(t, round(t, a, 2), a, 1, b, 2)
 	if a.BufferBytes() == 0 {
 		t.Fatal("the delta c still needs was dropped while c was in first contact")
 	}
@@ -285,8 +262,6 @@ func TestLateFirstAckGetsDeltas(t *testing.T) {
 	}
 }
 
-// Merge moves the clock past every merged timestamp, so the next local
-// timestamp is larger (tech.md §5.1).
 func TestMergeObservesClock(t *testing.T) {
 	c := clock.NewLamportClock(1)
 	r := deltasync.New(1, lwwreg.New, c, 0)
@@ -299,9 +274,6 @@ func TestMergeObservesClock(t *testing.T) {
 	}
 }
 
-// Corrupt input is an error wrapping codec.ErrCorrupt and changes nothing:
-// a delta that does not decode, a message with counter 0 (no replica sends
-// one) and an ack of a counter the replica has not reached.
 func TestCorruptInputChangesNothing(t *testing.T) {
 	a := newSet(1, 0)
 	add(t, a, 1, 1, "x")
@@ -322,17 +294,12 @@ func TestCorruptInputChangesNothing(t *testing.T) {
 	}
 }
 
-// flight is one message in the network of the property test.
 type flight struct {
 	from, to int
 	ack      bool
 	msg      deltasync.Msg
 }
 
-// The T3.1 criterion: with an unlimited buffer, a replica never sends the
-// full state to a peer whose ack it has received, whatever the network
-// loses, duplicates and reorders. A final fault-free exchange makes every
-// replica equal to the join of all local deltas and empties every buffer.
 func TestNoFullStateAfterFirstAck(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		n := rapid.IntRange(2, 4).Draw(t, "replicas")
@@ -405,7 +372,7 @@ func TestNoFullStateAfterFirstAck(t *testing.T) {
 				}
 				k := rapid.IntRange(0, len(net)-1).Draw(t, "message")
 				f := net[k]
-				if rapid.IntRange(0, 2).Draw(t, "fate") > 0 { // else lost
+				if rapid.IntRange(0, 2).Draw(t, "fate") > 0 {
 					receive(f)
 				}
 				if !rapid.Bool().Draw(t, "duplicate") {
@@ -413,7 +380,6 @@ func TestNoFullStateAfterFirstAck(t *testing.T) {
 				}
 			}
 		}
-		// Fault-free exchange until no replica has anything to send.
 		for pass := 0; ; pass++ {
 			if pass == 10 {
 				t.Fatal("the fault-free exchange does not quiesce")
@@ -448,9 +414,6 @@ func TestNoFullStateAfterFirstAck(t *testing.T) {
 	})
 }
 
-// On a fault-free network that delivers every message before the next
-// round, each replica sends each peer the full state exactly once, on first
-// contact, and deltas from then on (the T3.1 criterion).
 func TestFaultFreeExchangeSendsOneFullPerPeer(t *testing.T) {
 	const n = 4
 	rs := make([]*setReplica, n)
@@ -459,7 +422,7 @@ func TestFaultFreeExchangeSendsOneFullPerPeer(t *testing.T) {
 	}
 	fulls := map[[2]int]int{}
 	counter := make([]uint64, n)
-	for step := range 40 + n { // the last n steps only send
+	for step := range 40 + n {
 		if step < 40 {
 			i := step % n
 			counter[i]++
@@ -497,9 +460,6 @@ func TestFaultFreeExchangeSendsOneFullPerPeer(t *testing.T) {
 	}
 }
 
-// BP (tech.md §6.3): a delta received from j reaches the other peers but
-// never goes back to j, which has it, and the sender's ack of it is implied:
-// a peer that sent everything the replica has new gets no message.
 func TestReceivedDeltaIsNotSentBack(t *testing.T) {
 	a, b, c := newSet(1, 0), newSet(2, 0), newSet(3, 0)
 	add(t, a, 1, 1, "a0")
@@ -513,8 +473,8 @@ func TestReceivedDeltaIsNotSentBack(t *testing.T) {
 	}{{a, 1, b, 2}, {b, 2, a, 1}, {b, 2, c, 3}, {c, 3, b, 2}} {
 		deliver(t, round(t, p.r, p.pid), p.r, p.id, p.peer, p.pid)
 	}
-	// b owes a the delta of c0. It owes c nothing: the only delta after c's
-	// ack came from c.
+	// b owes a the delta of c0. it owes c nothing: the only delta after c's ack
+	// came from c
 	deliver(t, round(t, b, 1), b, 2, a, 1)
 	silent(t, b, 1, 3)
 
@@ -531,7 +491,7 @@ func TestReceivedDeltaIsNotSentBack(t *testing.T) {
 		t.Fatalf("buffer %d bytes after both peers have x", b.BufferBytes())
 	}
 
-	// One interval with a delta of each: a gets only c's, c only a's.
+	// one interval with a delta of each: a gets only c's, c only a's
 	add(t, c, 3, 2, "y")
 	deliver(t, round(t, c, 2), c, 3, b, 2)
 	add(t, a, 1, 3, "z")
@@ -549,8 +509,6 @@ func TestReceivedDeltaIsNotSentBack(t *testing.T) {
 	}
 }
 
-// A peer whose ack arrives after its own next delta is past that delta
-// too: it gets nothing more, and the buffer can drop it.
 func TestAckSkipsThePeersOwnDeltas(t *testing.T) {
 	a, b := newSet(1, 0), newSet(2, 0)
 	add(t, a, 1, 1, "a0")
@@ -560,9 +518,9 @@ func TestAckSkipsThePeersOwnDeltas(t *testing.T) {
 	silent(t, a, 2)
 
 	add(t, a, 1, 2, "a1")
-	m := round(t, a, 2) // in flight
+	m := round(t, a, 2)
 	add(t, b, 2, 2, "b1")
-	ack, err := a.Merge(2, round(t, b, 1)) // b's delta arrives first
+	ack, err := a.Merge(2, round(t, b, 1))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -585,9 +543,6 @@ func TestAckSkipsThePeersOwnDeltas(t *testing.T) {
 	}
 }
 
-// RR (tech.md §6.3): of a received delta only the part the state lacked is
-// buffered and forwarded; a full state that repeats what the replica has
-// adds just its new tags.
 func TestOnlyTheNewPartIsBuffered(t *testing.T) {
 	a, b := newSet(1, 0), newSet(2, 0)
 	add(t, a, 1, 1, "shared")

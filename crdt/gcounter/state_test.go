@@ -16,17 +16,15 @@ func uvarint(v uint64) []byte {
 	return w.Data()
 }
 
-// Examples from the definition in tech.md §5.4: the value is the sum of the
-// entries and Join is the pointwise maximum.
 func TestValueExamples(t *testing.T) {
 	type inc struct {
-		replica int // index into the replicas of the example
+		replica int
 		n       uint64
 	}
 	tests := []struct {
 		name  string
 		incs  []inc
-		syncs bool // join all replicas into replica 0 at the end
+		syncs bool
 		want  uint64
 	}{
 		{name: "empty", want: 0},
@@ -56,8 +54,6 @@ func TestValueExamples(t *testing.T) {
 	}
 }
 
-// The delta of Inc is {r: new value}: it carries the replica's total, not the
-// increment, so joining it twice or late is harmless.
 func TestIncDelta(t *testing.T) {
 	s := gcounter.New()
 	s.Inc(1, 2)
@@ -72,8 +68,6 @@ func TestIncDelta(t *testing.T) {
 	}
 }
 
-// Join is the maximum per replica, not a sum: merging a copy that already
-// contains an increment does not count it twice.
 func TestJoinTakesMaximum(t *testing.T) {
 	a := gcounter.New()
 	a.Inc(1, 3)

@@ -13,8 +13,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/metrics"
 )
 
-// benchOutput imitates make bench: every M6 benchmark of every kind at
-// every size, runs times, with the names of the bench_test.go files.
 func benchOutput(runs int) string {
 	var b strings.Builder
 	benches := []string{"JoinFull", "JoinDelta", "ApplyOp", "MarshalBinary", "UnmarshalBinary"}
@@ -42,8 +40,6 @@ func benchOutput(runs int) string {
 	return b.String()
 }
 
-// benchDir writes a results directory with e6/bench.csv of benchOutput and
-// a copy of experiments/e6.yaml, as make exp-final does.
 func benchDir(t *testing.T) string {
 	t.Helper()
 	rows, err := metrics.ParseBench(strings.NewReader(benchOutput(3)), "e6")
@@ -68,9 +64,6 @@ func benchDir(t *testing.T) string {
 	return root
 }
 
-// T5.3: bench.csv is a report section like summary.csv: experiments/e6.yaml
-// draws every chart from the benchmarks of make bench, and the table holds
-// ns_op, b_op and allocs_op of every kind, benchmark and size.
 func TestReportBench(t *testing.T) {
 	root := benchDir(t)
 	htmlPath, figs := filepath.Join(root, "report.html"), filepath.Join(root, "fig")
@@ -100,8 +93,6 @@ func TestReportBench(t *testing.T) {
 	}
 }
 
-// A benchmark config has only name, description and report; a directory
-// with both rows files is ambiguous.
 func TestLoadBenchRejects(t *testing.T) {
 	for name, src := range map[string]string{
 		"run key":     "name: e6\nkind: [orset]\n",

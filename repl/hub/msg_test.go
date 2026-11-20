@@ -10,9 +10,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/repl/hub"
 )
 
-// The wire format of tech.md §22.9: one kind byte, then the fields as
-// uvarints, bools, bytes and text of §5.2. The expected bytes are written
-// out by hand from the table, not by the encoder.
 func TestMsgEncoding(t *testing.T) {
 	tests := []struct {
 		name string
@@ -80,7 +77,6 @@ func TestDecodeMsgRejects(t *testing.T) {
 	}
 }
 
-// A decoded Delta never aliases the frame: the server reuses read buffers.
 func TestDecodeMsgCopiesDelta(t *testing.T) {
 	for _, in := range [][]byte{{2, 1, 2, 0xaa, 0xbb}, {4, 1, 1, 0, 2, 0xaa, 0xbb}} {
 		m, err := hub.DecodeMsg(in)
@@ -116,7 +112,7 @@ func TestNames(t *testing.T) {
 	}
 	for c, want := range map[hub.ErrCode]uint8{hub.Corrupt: 1, hub.Forbidden: 2, hub.PageGone: 3, hub.TooLarge: 4, hub.Auth: 5, hub.Internal: 6, hub.Protocol: 7} {
 		if uint8(c) != want {
-			t.Errorf("%v = %d, want %d (tech.md §22.9 order)", c, uint8(c), want)
+			t.Errorf("%v = %d, want %d", c, uint8(c), want)
 		}
 	}
 	if hub.MaxClockJump != 1<<32 {

@@ -8,12 +8,8 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt/orset"
 )
 
-// Benchmarks for metric M6 (tech.md §10). n is the number of elements ever
-// added; every tenth one is removed again, so the state also carries
-// tombstones, as it does under a workload with removals.
 var benchSizes = []int{100, 1_000, 10_000, 100_000}
 
-// set returns a state with n added elements, tagged by replica r.
 func set(b *testing.B, n int, r clock.ReplicaID) *orset.State {
 	s := orset.New()
 	for i := range n {
@@ -34,10 +30,6 @@ func forSizes(b *testing.B, fn func(b *testing.B, n int)) {
 	}
 }
 
-// Join(full, full) of two replicas that added the same elements with tags
-// of their own. After the first iteration the receiver already contains the
-// argument; Join still visits every tag, so the cost per iteration stays
-// the same.
 func BenchmarkJoinFull(b *testing.B) {
 	forSizes(b, func(b *testing.B, n int) {
 		dst, src := set(b, n, 1), set(b, n, 2)
@@ -47,7 +39,6 @@ func BenchmarkJoinFull(b *testing.B) {
 	})
 }
 
-// Join(state, delta): one Add delta into a full state.
 func BenchmarkJoinDelta(b *testing.B) {
 	forSizes(b, func(b *testing.B, n int) {
 		dst := set(b, n, 1)
@@ -81,8 +72,6 @@ func BenchmarkUnmarshalBinary(b *testing.B) {
 	})
 }
 
-// ApplyOp of an add of a new element and the remove of it into a set of n
-// added elements, every tenth removed; the pair leaves the set as it was.
 func BenchmarkApplyOp(b *testing.B) {
 	forSizes(b, func(b *testing.B, n int) {
 		s := orset.NewOpSet()

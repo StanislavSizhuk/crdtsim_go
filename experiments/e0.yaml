@@ -27,7 +27,7 @@ sync:
 workload:
   ops_per_replica: 100
   duration: 10m
-  # Each kind runs the ops it accepts (tech.md §12.1).
+  # each kind runs the ops it accepts
   mix:
     inc: 1
     dec: 1

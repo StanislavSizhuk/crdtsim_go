@@ -12,43 +12,34 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
 )
 
-// Version is the format version written as the second byte of every encoded
-// state, right after its kind.
 const Version uint8 = 1
 
-// ErrCorrupt is wrapped by every decoding error: truncated, malformed or
-// non-canonical input. Callers compare with errors.Is.
 var ErrCorrupt = errors.New("corrupt encoding")
 
-// SortedKeys returns the keys of m in ascending order. Encoders iterate maps
-// through it so that map iteration order never reaches the output.
+// SortedKeys is how encoders walk maps, so map order never reaches the
+// output.
 func SortedKeys[K cmp.Ordered, V any](m map[K]V) []K {
 	return slices.Sorted(maps.Keys(m))
 }
 
-// Writer appends values in the canonical encoding. The zero value is ready to
-// use.
 type Writer struct {
 	buf []byte
 }
 
-// Data returns the encoded bytes. The writer must not be used afterwards,
-// because the result shares its buffer.
+// Data shares the writer's buffer, so the writer must not be used
+// afterwards.
 func (w *Writer) Data() []byte {
 	return w.buf
 }
 
-// Header writes the two leading bytes of a state: its kind and Version.
 func (w *Writer) Header(kind uint8) {
 	w.buf = append(w.buf, kind, Version)
 }
 
-// Byte writes one raw byte, used for tags such as a message or op kind.
 func (w *Writer) Byte(b byte) {
 	w.buf = append(w.buf, b)
 }
 
-// Bool writes 1 for true and 0 for false.
 func (w *Writer) Bool(b bool) {
 	if b {
 		w.buf = append(w.buf, 1)
@@ -57,48 +48,39 @@ func (w *Writer) Bool(b bool) {
 	}
 }
 
-// Uvarint writes an unsigned integer in the minimal uvarint form.
 func (w *Writer) Uvarint(x uint64) {
 	w.buf = binary.AppendUvarint(w.buf, x)
 }
 
-// Varint writes a signed integer in the minimal zig-zag varint form.
 func (w *Writer) Varint(x int64) {
 	w.buf = binary.AppendVarint(w.buf, x)
 }
 
-// Count writes the number of elements of a collection that follows.
 func (w *Writer) Count(n int) {
 	w.Uvarint(uint64(n))
 }
 
-// Bytes writes b as a uvarint length followed by the data.
 func (w *Writer) Bytes(b []byte) {
 	w.Uvarint(uint64(len(b)))
 	w.buf = append(w.buf, b...)
 }
 
-// Text writes s as a uvarint length followed by its bytes.
 func (w *Writer) Text(s string) {
 	w.Uvarint(uint64(len(s)))
 	w.buf = append(w.buf, s...)
 }
 
-// Dot writes the replica and then the counter.
 func (w *Writer) Dot(d clock.Dot) {
 	w.Uvarint(uint64(d.Replica))
 	w.Uvarint(d.Counter)
 }
 
-// Lamport writes the time and then the replica.
 func (w *Writer) Lamport(t clock.Lamport) {
 	w.Uvarint(t.Time)
 	w.Uvarint(uint64(t.Replica))
 }
 
-// VersionVector writes the non-zero entries of v sorted by replica. Zero
-// entries mean the same as missing ones, so they are dropped to keep equal
-// vectors byte-identical.
+// VersionVector skips zero entries, so equal vectors encode to equal bytes.
 func (w *Writer) VersionVector(v clock.VersionVector) {
 	n := 0
 	for _, c := range v {
@@ -115,36 +97,28 @@ func (w *Writer) VersionVector(v clock.VersionVector) {
 	}
 }
 
-// Reader decodes values written by Writer. The first error sticks: later
-// reads return zero values, and Err and Finish report it. This keeps decoders
-// free of an error check after every field.
-//
-// The Reader accepts only the canonical form, so whenever decoding succeeds,
-// re-encoding the result reproduces the input bytes exactly.
+// Reader keeps the first error: later reads return zero values, so a decoder
+// checks Err once at the end.
 type Reader struct {
 	buf []byte
 	off int
 	err error
 }
 
-// NewReader returns a reader over b. The reader never retains b in returned
-// values: Bytes and Text copy.
 func NewReader(b []byte) *Reader {
 	return &Reader{buf: b}
 }
 
-// Err returns the first decoding error, or nil.
 func (r *Reader) Err() error {
 	return r.err
 }
 
-// Len returns the number of unread bytes.
 func (r *Reader) Len() int {
 	return len(r.buf) - r.off
 }
 
-// Finish returns the first decoding error, or an error if unread bytes
-// remain: trailing garbage would make two encodings decode to one value.
+// Finish also fails on unread bytes: trailing garbage would give one value
+// two encodings.
 func (r *Reader) Finish() error {
 	if r.err == nil && r.off != len(r.buf) {
 		r.failf("%d trailing bytes", len(r.buf)-r.off)
@@ -152,8 +126,6 @@ func (r *Reader) Finish() error {
 	return r.err
 }
 
-// Fail records a semantic decoding error found by the caller, such as an
-// invalid field value, so that it sticks like a malformed-byte error.
 func (r *Reader) Fail(format string, args ...any) {
 	r.failf(format, args...)
 }
@@ -164,8 +136,6 @@ func (r *Reader) failf(format string, args ...any) {
 	}
 }
 
-// Header reads the two leading bytes of a state and checks that they are
-// kind and Version.
 func (r *Reader) Header(kind uint8) {
 	k, v := r.Byte(), r.Byte()
 	if r.err != nil {
@@ -178,7 +148,6 @@ func (r *Reader) Header(kind uint8) {
 	}
 }
 
-// Byte reads one raw byte.
 func (r *Reader) Byte() byte {
 	if r.err != nil {
 		return 0
@@ -192,7 +161,6 @@ func (r *Reader) Byte() byte {
 	return b
 }
 
-// Bool reads a byte that must be 0 or 1.
 func (r *Reader) Bool() bool {
 	b := r.Byte()
 	if b > 1 {
@@ -203,8 +171,8 @@ func (r *Reader) Bool() bool {
 	return b == 1
 }
 
-// Uvarint reads an unsigned integer and rejects non-minimal forms, which
-// would give one value two encodings.
+// Uvarint rejects non-minimal forms, which would give one value two
+// encodings.
 func (r *Reader) Uvarint() uint64 {
 	if r.err != nil {
 		return 0
@@ -225,7 +193,6 @@ func (r *Reader) Uvarint() uint64 {
 	return x
 }
 
-// Varint reads a signed integer and rejects non-minimal forms.
 func (r *Reader) Varint() int64 {
 	if r.err != nil {
 		return 0
@@ -246,9 +213,8 @@ func (r *Reader) Varint() int64 {
 	return x
 }
 
-// Count reads the number of elements of a collection. Every element takes at
-// least minSize bytes, so a count that cannot fit in the unread input is
-// rejected before the caller allocates for it.
+// Count rejects a count that cannot fit in the unread input, before the
+// caller allocates for it.
 func (r *Reader) Count(minSize int) int {
 	n := r.Uvarint()
 	if r.err != nil {
@@ -261,8 +227,6 @@ func (r *Reader) Count(minSize int) int {
 	return int(n)
 }
 
-// Bytes reads a length-prefixed byte string and returns a copy, so the
-// decoded value does not alias the input.
 func (r *Reader) Bytes() []byte {
 	b := r.raw()
 	if r.err != nil {
@@ -271,12 +235,10 @@ func (r *Reader) Bytes() []byte {
 	return append([]byte{}, b...)
 }
 
-// Text reads a length-prefixed string.
 func (r *Reader) Text() string {
 	return string(r.raw())
 }
 
-// raw reads a length prefix and returns the data in place.
 func (r *Reader) raw() []byte {
 	n := r.Uvarint()
 	if r.err != nil {
@@ -291,7 +253,6 @@ func (r *Reader) raw() []byte {
 	return b
 }
 
-// ReplicaID reads a uvarint that must fit in a ReplicaID.
 func (r *Reader) ReplicaID() clock.ReplicaID {
 	x := r.Uvarint()
 	if x > math.MaxUint32 {
@@ -301,21 +262,16 @@ func (r *Reader) ReplicaID() clock.ReplicaID {
 	return clock.ReplicaID(x)
 }
 
-// Dot reads a dot written by Writer.Dot.
 func (r *Reader) Dot() clock.Dot {
 	rep := r.ReplicaID()
 	return clock.Dot{Replica: rep, Counter: r.Uvarint()}
 }
 
-// Lamport reads a timestamp written by Writer.Lamport.
 func (r *Reader) Lamport() clock.Lamport {
 	t := r.Uvarint()
 	return clock.Lamport{Time: t, Replica: r.ReplicaID()}
 }
 
-// VersionVector reads a vector written by Writer.VersionVector. Replicas must
-// be strictly ascending and counters non-zero: anything else is a second
-// encoding of some vector. The result is non-nil.
 func (r *Reader) VersionVector() clock.VersionVector {
 	n := r.Count(2)
 	v := make(clock.VersionVector, n)

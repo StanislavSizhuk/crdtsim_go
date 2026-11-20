@@ -32,8 +32,6 @@ func inc(t *testing.T, r repl.Replica, id uint64) repl.Effect {
 	return e
 }
 
-// sendAll delivers every envelope of a timer round of from to the replicas
-// it addresses.
 func sendAll(t *testing.T, from repl.Replica, byID map[clock.ReplicaID]repl.Replica) {
 	t.Helper()
 	peers := []clock.ReplicaID{}
@@ -73,8 +71,6 @@ func TestNewRejectsUnsupported(t *testing.T) {
 	if _, err := repl.NewOracle(crdt.KindBaselineLWW, repl.ModeOp, repl.Config{}); !errors.Is(err, repl.ErrUnsupported) {
 		t.Errorf("NewOracle(baseline, op) = %v, want ErrUnsupported", err)
 	}
-	// The baseline runs in state mode only, and needs its granularity
-	// (tech.md §9).
 	for _, g := range []string{"", "page"} {
 		if _, err := repl.New(crdt.KindBaselineLWW, repl.ModeState, 1, repl.Config{BaselineGranularity: g}); err == nil {
 			t.Errorf("baseline with granularity %q accepted", g)
@@ -102,8 +98,6 @@ func TestLocalRejectsWrongKind(t *testing.T) {
 	}
 }
 
-// Replicas that exchange full states converge to the oracle that absorbed
-// every local effect (6.3, 6.5).
 func TestStateReplicasConvergeToOracle(t *testing.T) {
 	oracle, err := repl.NewOracle(crdt.KindGCounter, repl.ModeState, repl.Config{})
 	if err != nil {
@@ -138,8 +132,6 @@ func TestStateReplicasConvergeToOracle(t *testing.T) {
 	}
 }
 
-// PN-Counter replicas that exchange full states converge to the oracle,
-// whose value is the number of increments minus decrements (6.3, 6.5).
 func TestPNCounterReplicasConvergeToOracle(t *testing.T) {
 	oracle, err := repl.NewOracle(crdt.KindPNCounter, repl.ModeState, repl.Config{})
 	if err != nil {
@@ -184,9 +176,6 @@ func TestPNCounterReplicasConvergeToOracle(t *testing.T) {
 	}
 }
 
-// The state replica moves its clock past every merged timestamp (tech.md
-// §5.1), so an LWW write made after receiving another one wins over it,
-// even from a smaller replica ID, and the oracle agrees (6.5).
 func TestLWWWriteAfterMergeWins(t *testing.T) {
 	oracle, err := repl.NewOracle(crdt.KindLWWRegister, repl.ModeState, repl.Config{})
 	if err != nil {
@@ -225,9 +214,6 @@ func TestLWWWriteAfterMergeWins(t *testing.T) {
 	}
 }
 
-// OR-Set replicas converge to the oracle with add-wins semantics: a remove
-// on one replica does not cancel an add it has not seen (5.4, 6.5). A remove
-// from an empty view is skipped as ErrNoop.
 func TestORSetReplicasConvergeAddWins(t *testing.T) {
 	oracle, err := repl.NewOracle(crdt.KindORSet, repl.ModeState, repl.Config{})
 	if err != nil {
@@ -262,10 +248,10 @@ func TestORSetReplicasConvergeAddWins(t *testing.T) {
 		}
 	}
 	sendAll(t, byID[1], byID)
-	if err := local(1, workload.OpAdd, "x"); err != nil { // concurrent with ...
+	if err := local(1, workload.OpAdd, "x"); err != nil {
 		t.Fatal(err)
 	}
-	if err := local(2, workload.OpRemove, ""); err != nil { // ... the remove of x, the first element
+	if err := local(2, workload.OpRemove, ""); err != nil {
 		t.Fatal(err)
 	}
 	sendAll(t, byID[1], byID)
@@ -287,10 +273,6 @@ func TestORSetReplicasConvergeAddWins(t *testing.T) {
 	}
 }
 
-// OR-Map replicas converge to the oracle (5.4, 6.5): a put concurrent with
-// a delete of the key survives it, and of two concurrent puts the larger
-// Lamport timestamp wins, here by replica ID at equal time. A delete from an
-// empty view is skipped as ErrNoop.
 func TestORMapReplicasConverge(t *testing.T) {
 	oracle, err := repl.NewOracle(crdt.KindORMap, repl.ModeState, repl.Config{})
 	if err != nil {
@@ -324,10 +306,10 @@ func TestORMapReplicasConverge(t *testing.T) {
 		kind   workload.OpKind
 		key, v string
 	}{
-		{1, workload.OpPut, "k", "v2"}, // concurrent with ...
-		{2, workload.OpDelete, "", ""}, // ... the delete of k, the only key
-		{1, workload.OpPut, "j", "y"},  // time 3 at replica 1 ...
-		{2, workload.OpPut, "j", "x"},  // ... and at replica 2, which wins
+		{1, workload.OpPut, "k", "v2"},
+		{2, workload.OpDelete, "", ""},
+		{1, workload.OpPut, "j", "y"},
+		{2, workload.OpPut, "j", "x"},
 	} {
 		if err := local(step.id, step.kind, step.key, step.v); err != nil {
 			t.Fatal(err)
@@ -354,10 +336,6 @@ func TestORMapReplicasConverge(t *testing.T) {
 	}
 }
 
-// The 5.4 Lamport rule through replicas: the state replica observes every
-// merged node ID, so an insert made after a merge lands where it was asked,
-// in front of the merged node that follows its origin; concurrent inserts
-// at one place come out in the same order everywhere and match the oracle.
 func TestRGAInsertAfterMergeLandsWhereAsked(t *testing.T) {
 	oracle, err := repl.NewOracle(crdt.KindRGA, repl.ModeState, repl.Config{})
 	if err != nil {
@@ -394,17 +372,17 @@ func TestRGAInsertAfterMergeLandsWhereAsked(t *testing.T) {
 		t.Fatal(err)
 	}
 	sendAll(t, byID[1], byID)
-	if err := local(2, workload.OpInsert, "b", 0.9); err != nil { // after a
+	if err := local(2, workload.OpInsert, "b", 0.9); err != nil {
 		t.Fatal(err)
 	}
 	sendAll(t, byID[2], byID)
-	if err := local(1, workload.OpInsert, "c", 0.5); err != nil { // between a and b
+	if err := local(1, workload.OpInsert, "c", 0.5); err != nil {
 		t.Fatal(err)
 	}
 	if got := byID[1].ValueBytes(); !bytes.Equal(got, list("a", "c", "b")) {
 		t.Fatalf("replica 1 list %x, want [a c b]: the insert after the merge jumped", got)
 	}
-	if err := local(2, workload.OpInsert, "d", 0.5); err != nil { // between a and b, concurrently
+	if err := local(2, workload.OpInsert, "d", 0.5); err != nil {
 		t.Fatal(err)
 	}
 	sendAll(t, byID[1], byID)
@@ -420,9 +398,6 @@ func TestRGAInsertAfterMergeLandsWhereAsked(t *testing.T) {
 	}
 }
 
-// ListDoc replicas converge to the oracle (5.4, 6.5): a record deleted on
-// one replica while another edits it is invisible with all its fields, and
-// two concurrent moves of one record leave two copies of it.
 func TestListDocReplicasConverge(t *testing.T) {
 	oracle, err := repl.NewOracle(crdt.KindListDoc, repl.ModeState, repl.Config{})
 	if err != nil {
@@ -448,7 +423,7 @@ func TestListDocReplicasConverge(t *testing.T) {
 	if err := local(2, workload.Op{Kind: workload.OpMoveRecord}); !errors.Is(err, repl.ErrNoop) {
 		t.Fatalf("move in an empty list = %v, want ErrNoop", err)
 	}
-	for _, v := range []string{"milk", "tea"} { // r1.1, r1.2
+	for _, v := range []string{"milk", "tea"} {
 		if err := local(1, workload.Op{Kind: workload.OpAddRecord, Value: []byte(v), Pos: 0.99}); err != nil {
 			t.Fatal(err)
 		}
@@ -458,11 +433,11 @@ func TestListDocReplicasConverge(t *testing.T) {
 		id clock.ReplicaID
 		op workload.Op
 	}{
-		{1, workload.Op{Kind: workload.OpDeleteRecord, Pos: 0}},                                   // milk, while ...
-		{2, workload.Op{Kind: workload.OpEditField, Field: "qty", Value: []byte("2"), Pos: 0}},    // ... 2 edits it
-		{1, workload.Op{Kind: workload.OpMoveRecord, Pos: 0, To: 0}},                              // tea, now first ...
-		{2, workload.Op{Kind: workload.OpMoveRecord, Pos: 0.9, To: 0}},                            // ... and moved to first by 2
-		{2, workload.Op{Kind: workload.OpEditField, Field: "note", Value: []byte("x"), Pos: 0.9}}, // milk, second at 2 now
+		{1, workload.Op{Kind: workload.OpDeleteRecord, Pos: 0}},
+		{2, workload.Op{Kind: workload.OpEditField, Field: "qty", Value: []byte("2"), Pos: 0}},
+		{1, workload.Op{Kind: workload.OpMoveRecord, Pos: 0, To: 0}},
+		{2, workload.Op{Kind: workload.OpMoveRecord, Pos: 0.9, To: 0}},
+		{2, workload.Op{Kind: workload.OpEditField, Field: "note", Value: []byte("x"), Pos: 0.9}},
 	} {
 		if err := local(step.id, step.op); err != nil {
 			t.Fatal(err)
@@ -491,10 +466,6 @@ func TestListDocReplicasConverge(t *testing.T) {
 	}
 }
 
-// Baseline replicas run in state mode and converge to the oracle (tech.md
-// §9), yet lose updates: with replica 2's clock 1 s behind, its edit of the
-// record replica 1 added, made after it received the record, is lost in
-// both granularities.
 func TestBaselineReplicasConvergeAndLose(t *testing.T) {
 	for _, g := range []string{"document", "record"} {
 		t.Run(g, func(t *testing.T) {
@@ -569,8 +540,7 @@ func TestOnTimerSendsStateMsgToEveryPeer(t *testing.T) {
 	}
 }
 
-// T12: receiving the same message again does not change the state.
-func TestT12DuplicateStateMsgIsIdempotent(t *testing.T) {
+func TestDuplicateStateMsgIsIdempotent(t *testing.T) {
 	a, b := newGCounter(t, 1), newGCounter(t, 2)
 	inc(t, a, 1)
 	inc(t, b, 2)
@@ -642,7 +612,6 @@ func TestMsgKindNames(t *testing.T) {
 	}
 }
 
-// Any payload is an error or a valid message, never a panic.
 func FuzzReceive(f *testing.F) {
 	f.Add([]byte{byte(repl.StateMsg), 3, 1, 1, 0})
 	f.Fuzz(func(t *testing.T, payload []byte) {

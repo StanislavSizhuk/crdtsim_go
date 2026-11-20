@@ -1,12 +1,10 @@
-# Services from tech.md §15.3. `make image` builds the images; compose only runs them.
-# pull_policy: never keeps compose from pulling an unrelated image of the same name
-# from a registry when the local build is missing.
+# pull_policy: never keeps compose from pulling an unrelated image of the
+# same name when the local build is missing
 name: crdtsim
 
 x-dev: &dev
   image: crdtsim-dev:${GO_VERSION:?GO_VERSION is not set; run cp .env.example .env}
   pull_policy: never
-  # Files written to the mounted source tree belong to the host user.
   user: "${UID:-1000}:${GID:-1000}"
   volumes:
     - .:/src
@@ -30,7 +28,7 @@ services:
     command: make in-bench
     environment:
       RESULTS: ${RESULTS:-results}
-    # One pinned CPU keeps E6 numbers comparable between runs (tech.md §15.6).
+    # one pinned cpu keeps benchmark numbers comparable
     cpuset: "${BENCH_CPU:-1}"
     profiles: [bench]
 
@@ -42,9 +40,8 @@ services:
       - ./experiments:/app/experiments:ro
       - ./results:/app/results
     cpus: ${SIM_CPUS:-4}
-    # A runaway run fails visibly instead of freezing the machine.
     mem_limit: 4g
-    # Proves the simulator uses no real network.
+    # proves the simulator uses no real network
     network_mode: none
 
   report-view:
@@ -55,17 +52,14 @@ services:
       - "127.0.0.1:8080:80"
     profiles: [view]
 
-  # Integration tests of the shared lists server (tech.md §22.11). make
-  # test-integration sets POSTGRES_VERSION from deploy/.env.example, so the
-  # tests run on the PostgreSQL of the deploy stack.
+  # runs on the postgres version of the deploy stack
   testdb:
     image: postgres:${POSTGRES_VERSION:-unset-run-make-test-integration}
     environment:
       POSTGRES_DB: crdt
       POSTGRES_USER: crdt
-      # A throwaway database on the compose network, never published.
       POSTGRES_PASSWORD: test
-    # The data is thrown away, so durability only costs time.
+    # the data is thrown away, so durability only costs time
     command: postgres -c fsync=off -c full_page_writes=off -c synchronous_commit=off
     tmpfs:
       - /var/lib/postgresql
@@ -86,10 +80,9 @@ services:
         condition: service_healthy
     profiles: [integration]
 
-  # The phases of make deploy-smoke (tech.md §22.11 v31). They run in the
-  # network namespace of the smoke stack's Caddy, so https://localhost is
-  # Caddy and the stack publishes no port. make deploy-smoke sets the
-  # variables; the defaults only keep the other services parsable.
+  # runs in the netns of the smoke stack's caddy, so https://localhost is
+  # caddy and nothing is published. the defaults only keep the other
+  # services parsable
   smoke:
     <<: *dev
     command: make in-smoke

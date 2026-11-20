@@ -1,7 +1,5 @@
-// app.js is the shared lists web app (tech.md §22.10): login, the list of
-// pages, a page, the account and the admin screens. The UI is Ukrainian;
-// every DOM node is built with textContent, never innerHTML, so no value
-// from the server or another user is parsed as HTML.
+// every node is built with textContent, never innerHTML, so nothing from
+// the server is parsed as html
 
 import { api, ApiError, NetworkError } from './api.js';
 import { db } from './db.js';
@@ -11,14 +9,10 @@ import { Sync } from './sync.js';
 const main = document.getElementById('main');
 const statusEl = document.getElementById('status');
 
-/**
- * TEXT is the ListDoc field that holds the text of a record (§22.10 v32).
- * The other fields of §5.4 stay in the page state, unshown and unwritten,
- * so the lattice, the simulator and the experiments keep their field set.
- */
+// a record keeps its text in the listdoc field name, the other fields stay
+// in the state unused
 const TEXT = 'name';
 
-/** TEXT_MAX bounds the text of a record, also of a new one. */
 const TEXT_MAX = 2000;
 
 const ACCESS = { read: 'перегляд', edit: 'редагування' };
@@ -43,24 +37,20 @@ const app = {
   user: null, // {id, login, admin}
   replica: 0,
   screen: null, // {kind, id?, update?()}
-  flash: '', // a one-time message for the next screen
-  notice: '', // a lasting problem, such as the device limit
+  flash: '',
+  notice: '',
   installPrompt: null,
   hideIosHint: false,
-  lastRefresh: 0, // Date.now() of the last refresh
+  lastRefresh: 0,
 };
 
-// Polling of §22.10 v30: the server has no channel for a new grant.
-// A tick every POLL_TICK_MS refreshes when POLL_MS, or POLL_IDLE_MS while no
-// connection is open, have passed: a disabled user without an open page
-// is logged out within 5 s (checklist item 6).
+// the server can't tell us about a new grant, so poll: every POLL_MS, or
+// POLL_IDLE_MS with no open connection, so a disabled user without an open
+// page is logged out within 5 s
 const POLL_MS = 30000;
 const POLL_IDLE_MS = 2000;
 const POLL_TICK_MS = 1000;
 
-// ---- helpers ---------------------------------------------------------------
-
-/** el builds an element: props set properties, attributes or listeners. */
 function el(tag, props = {}, ...children) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
@@ -83,7 +73,6 @@ function describe(err) {
   return `Помилка: ${err?.message ?? err}`;
 }
 
-/** apiCall runs a request of a screen; a 401 ends the session. */
 async function apiCall(f) {
   try {
     return await f();
@@ -97,10 +86,8 @@ function utf8Len(s) {
   return new TextEncoder().encode(s).length;
 }
 
-/**
- * fit grows a textarea to its text. The CSP forbids style attributes, not
- * CSSOM properties, so the height is set through element.style.
- */
+// the CSP forbids style attributes but not CSSOM, so the height goes
+// through element.style
 function fit(t) {
   t.style.height = 'auto';
   t.style.height = `${t.scrollHeight + t.offsetHeight - t.clientHeight}px`;
@@ -108,24 +95,19 @@ function fit(t) {
 
 let fitWidth = window.innerWidth;
 
-/**
- * fitAll refits every textarea of the screen after a width change. A phone
- * keyboard changes only the height, which leaves the wrapping as it was.
- */
+// only on width changes: a phone keyboard changes just the height
 function fitAll() {
   if (window.innerWidth === fitWidth) return;
   fitWidth = window.innerWidth;
   for (const t of main.querySelectorAll('textarea')) fit(t);
 }
 
-/** preview names a record in a dialog: its first line, shortened. */
 function preview(text) {
   const line = (text ?? '').split('\n')[0].trim();
   if (!line) return 'без тексту';
   return line.length > 60 ? `${line.slice(0, 60)}…` : line;
 }
 
-/** show replaces the screen; null and false nodes are left out. */
 function show(...nodes) {
   main.replaceChildren(...nodes.filter((n) => n !== null && n !== undefined && n !== false));
 }
@@ -142,7 +124,6 @@ function message() {
     node: p,
     set(text, ok = false) {
       p.textContent = text;
-      // Green is kept for the sync status (§22.10 v32).
       p.className = ok ? 'done' : 'error';
       p.hidden = !text;
     },
@@ -160,11 +141,6 @@ function isIos() {
 function standalone() {
   return navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
 }
-
-// ---- status line -------------------------------------------------------------
-
-// Status colors of §22.10 v32: st-ok (green) for synced and online,
-// st-bad (red) for anything not synced yet, muted gray for connecting.
 
 function updateStatus() {
   if (!app.user || !app.sync) {
@@ -188,8 +164,6 @@ function pageStatus(p) {
   if (p.state === 'online') return ['синхронізовано', 'st-ok'];
   return ['офлайн, збережено на пристрої', 'st-bad'];
 }
-
-// ---- routing -----------------------------------------------------------------
 
 function route() {
   return location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
@@ -219,8 +193,6 @@ function render() {
   go('#/');
 }
 
-// ---- sync hooks --------------------------------------------------------------
-
 function changed(ps) {
   updateStatus();
   const s = app.screen;
@@ -247,7 +219,6 @@ function notify(ps, code) {
   }
 }
 
-/** refresh reads the session and the page list (§22.10 v30). */
 async function refresh() {
   const user = app.user;
   if (!user) return;
@@ -272,7 +243,6 @@ async function refresh() {
   }
 }
 
-/** ensureDevice gets this browser profile a replica (§22.10). */
 async function ensureDevice(user) {
   try {
     const { replica } = await api.createDevice();
@@ -304,8 +274,6 @@ async function enter(user) {
   app.sync.recheck();
 }
 
-// ---- login ---------------------------------------------------------------------
-
 function renderLogin() {
   app.screen = { kind: 'login' };
   const msg = message();
@@ -336,8 +304,6 @@ function renderLogin() {
   show(el('h1', { text: 'Вхід' }), takeFlash(), form);
 }
 
-// ---- pages ---------------------------------------------------------------------
-
 function renderPages() {
   app.screen = { kind: 'pages' };
   const links = [['#/account', 'Акаунт']];
@@ -364,7 +330,7 @@ function renderPages() {
   show(nav(...links), takeFlash(), ...hints, el('h1', { text: 'Сторінки' }), list);
 }
 
-/** keyOf names the occurrence of a record: duplicates share an id (§22.13). */
+// duplicates after concurrent moves share an id, so number the occurrences
 function keysOf(recs) {
   const seen = new Map();
   return recs.map((r) => {
@@ -374,7 +340,6 @@ function keysOf(recs) {
   });
 }
 
-/** indexOfKey finds a record occurrence in the current view, or -1. */
 function indexOfKey(ps, key) {
   return keysOf(ps.view()).indexOf(key);
 }
@@ -392,7 +357,7 @@ function renderPage(id) {
   const unsynced = el('p', { class: 'notice small', hidden: true, text: 'Сторінка ще не синхронізована з сервером на цьому пристрої. Редагування стане доступним після першого підключення.' });
   const list = el('ul', { class: 'list' });
   const empty = el('p', { class: 'muted', text: 'Записів поки немає.', hidden: true });
-  const items = new Map(); // key → item
+  const items = new Map();
 
   const run = async (mutate) => {
     msg.set('');
@@ -418,8 +383,8 @@ function renderPage(id) {
   }, newText, el('button', { type: 'submit', text: 'Додати' }));
 
   function makeItem(editable) {
-    // fitted: the textarea height matches its text; fill clears it when the
-    // text changes, and update fits the item once it is in the document.
+    // fitted: the height matches the text. fill clears it on change, update
+    // fits the item once it is in the document
     const it = { key: '', rec: null, index: 0, editable, fitted: false };
     const li = el('li', { class: 'record' });
     it.li = li;
@@ -526,7 +491,7 @@ function renderPage(id) {
       const at = list.children[i];
       if (at !== it.li) list.insertBefore(it.li, at ?? null);
     });
-    // Measured only in the document, where a textarea has a scroll height.
+    // only measurable in the document
     for (const it of items.values()) {
       if (it.editable && !it.fitted) {
         fit(it.text);
@@ -540,8 +505,6 @@ function renderPage(id) {
   show(nav(['#/', '← Сторінки']), takeFlash(), title, info, unsynced, msg.node, list, empty, addForm);
   update();
 }
-
-// ---- account -------------------------------------------------------------------
 
 function renderAccount() {
   app.screen = { kind: 'account' };
@@ -618,13 +581,11 @@ async function doLogout(msg) {
   app.sync.close();
   app.user = null;
   app.replica = 0;
-  // The replica stays in devices: it belongs to this browser profile.
+  // the replica stays in devices, it belongs to this browser profile
   await db.deleteUserPages(user.id).catch((err) => console.warn(err));
   await db.deleteUser().catch((err) => console.warn(err));
   go('#/');
 }
-
-// ---- admin: users ----------------------------------------------------------------
 
 function renderUsers() {
   app.screen = { kind: 'users' };
@@ -725,8 +686,6 @@ function renderUsers() {
   show(nav(['#/', '← Сторінки'], ['#/admin/pages', 'Керування сторінками']), el('h1', { text: 'Користувачі' }), msg.node, create, el('h2', { text: 'Усі користувачі' }), list);
   load();
 }
-
-// ---- admin: pages and access ----------------------------------------------------------
 
 function renderAdminPages() {
   app.screen = { kind: 'admin-pages' };
@@ -865,8 +824,6 @@ function renderAccess(pageId) {
   load();
 }
 
-// ---- start -----------------------------------------------------------------------
-
 function fatal(text) {
   app.screen = null;
   show(el('p', { class: 'notice error', text }));
@@ -907,15 +864,15 @@ async function start() {
     await db.putUser(me);
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
-      // The session ended while the app was closed: log in again; the
-      // stored pages stay for the next login (§22.10 v30).
+      // session ended while the app was closed: log in again, the stored
+      // pages stay for the next login
       if (user) app.flash = 'Сесія завершилась. Увійдіть знову.';
       user = undefined;
       await db.deleteUser().catch(() => {});
     } else if (!(err instanceof NetworkError)) {
       console.warn('GET /api/me failed', err);
     }
-    // Offline: start with the stored user and pages.
+    // offline: start with the stored user and pages
   }
   if (!user) {
     render();
@@ -924,7 +881,6 @@ async function start() {
   await enter(user);
 }
 
-/** poll refreshes every POLL_MS, or every POLL_IDLE_MS without a connection. */
 function poll() {
   if (!app.user || document.visibilityState !== 'visible' || !app.sync.online) return;
   const open = app.sync.list().some((p) => p.state === 'online');
@@ -945,8 +901,8 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch((err) => console.warn('service worker', err));
 }
 
-// One tab per browser profile (§22.10 v30): two tabs would share the
-// replica and issue the same dots. The lock is held while the page lives.
+// one tab per browser profile: two tabs would share the replica and issue
+// the same dots
 if (navigator.locks && navigator.locks.request) {
   navigator.locks.request('crdtlist', { ifAvailable: true }, (lock) => {
     if (!lock) {

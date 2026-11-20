@@ -13,15 +13,10 @@ import (
 
 const recordMix = "add_record: 3, delete_record: 1, edit_field: 4, move_record: 1"
 
-// withBaseline adds the baseline section to a config source.
 func withBaseline(src, granularity, maxSkew string) string {
 	return src + fmt.Sprintf("baseline:\n  granularity: %s\n  max_skew: %s\n", granularity, maxSkew)
 }
 
-// sparseConfig is a fault-free config of the given kinds with ops far
-// apart compared with the time a change needs to reach every device: 4
-// devices issue 15 ops each in 4 hours, one op every 4 minutes on average,
-// and sync every 2 s.
 func sparseConfig(t *testing.T, kinds, granularity, maxSkew string) *experiment.Config {
 	t.Helper()
 	src := withKind(t, string(mustRead(t, smokePath)), kinds, recordMix)
@@ -46,8 +41,6 @@ func sparseConfig(t *testing.T, kinds, granularity, maxSkew string) *experiment.
 	return c
 }
 
-// lostUpdateRate returns the mean lost_update_rate of the baseline rows of
-// seeds 1..seeds and checks where the metric and the skew_ms column appear.
 func lostUpdateRate(t *testing.T, c *experiment.Config, seeds uint64) float64 {
 	t.Helper()
 	var sum float64
@@ -84,8 +77,6 @@ func lostUpdateRate(t *testing.T, c *experiment.Config, seeds uint64) float64 {
 	return sum / float64(n)
 }
 
-// T4.3 criteria (tech.md §19): with max_skew = 0 and no offline periods
-// the baseline loses almost nothing, and its losses grow with the skew.
 func TestLostUpdateRateGrowsWithSkew(t *testing.T) {
 	seeds, topos := uint64(3), []string{"star", "gossip"}
 	if testing.Short() {
@@ -111,10 +102,6 @@ func TestLostUpdateRateGrowsWithSkew(t *testing.T) {
 	}
 }
 
-// E0 for the baseline (tech.md §19, T4.3; short in go test -short, T18):
-// with loss, duplication, flaps, a long-offline device, a partition and a
-// skewed clock, every baseline run converges to its oracle, in both
-// granularities and topologies.
 func TestE0Baseline(t *testing.T) {
 	seeds := uint64(10)
 	if testing.Short() {
@@ -147,8 +134,6 @@ func TestE0Baseline(t *testing.T) {
 	}
 }
 
-// Config rules of the baseline (tech.md §12.1): state mode in the mode
-// list, a granularity, and no baseline settings without the baseline.
 func TestLoadBaseline(t *testing.T) {
 	smoke := string(mustRead(t, smokePath))
 	src := withKind(t, smoke, "listdoc, baseline", recordMix)
@@ -172,9 +157,7 @@ func TestLoadBaseline(t *testing.T) {
 	}
 }
 
-// T16 with the baseline: the clock skews come from their own stream, so the
-// same seed gives the same CSV. Only baseline rows carry skew_ms.
-func TestT16DeterminismBaseline(t *testing.T) {
+func TestDeterminismBaseline(t *testing.T) {
 	c := sparseConfig(t, "listdoc, baseline", "record", "1h")
 	c.Workload.Duration = experiment.Duration(3_600_000)
 	a, err := experiment.RunSeed(c, 1)

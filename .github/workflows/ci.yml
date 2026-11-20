@@ -1,4 +1,3 @@
-# CI from tech.md §15.5: the same images and GO_VERSION as a local `make image`.
 name: ci
 
 on:
@@ -14,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # tech.md §15.6: GO_VERSION in .env and the Dockerfile ARG default match.
+      # GO_VERSION in .env.example and the Dockerfile ARG default must match
       - name: Dockerfile ARG defaults match .env.example
         run: |
           for v in GO_VERSION STATICCHECK_VERSION BENCHSTAT_VERSION; do
@@ -32,8 +31,8 @@ jobs:
           echo "VCS_REF=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
           docker build --target runtime --build-arg VCS_REF="$(git rev-parse --short HEAD)" -t crdtsim:ci .
 
-      # The exported root filesystem is measured because `docker image inspect .Size`
-      # reports the compressed size under the containerd image store.
+      # docker image inspect .Size is the compressed size under containerd,
+      # so measure the exported filesystem
       - name: Runtime image is at most 20 MiB
         run: |
           cid=$(docker create crdtsim:ci)
@@ -50,7 +49,6 @@ jobs:
           grep -q "commit=${VCS_REF} " <<<"${out}"
           grep -q "go=go${go_version} " <<<"${out}"
 
-      # tech.md §22.3, §22.11: the server image builds from the same Dockerfile.
       - name: Build server image
         run: docker build --target server-runtime --build-arg VCS_REF="${VCS_REF}" -t crdtserver:ci .
 
@@ -68,16 +66,14 @@ jobs:
           echo "${out}"
           grep -q "^crdtserver commit=${VCS_REF} " <<<"${out}"
 
-      # tech.md §22.11 v31: T30 and T26 against a throwaway stack of the
-      # server image, PostgreSQL and Caddy, through the real deploy targets.
-      # The phases run in the dev image as the runner's user, which owns the
-      # smoke directory.
+      # throwaway stack through the real deploy targets. the phases run as the
+      # runner's user, which owns the smoke dir
       - name: Deploy smoke (T30, T26)
         run: |
           sed -e "s/^UID=.*/UID=$(id -u)/" -e "s/^GID=.*/GID=$(id -g)/" .env.example > .env
           make deploy-smoke
 
-      # tech.md §15.5 step 3: the smoke run needs no network and exits with 0.
+      # the smoke run needs no network and exits with 0
       - name: Smoke
         run: |
           mkdir -p out
@@ -85,7 +81,7 @@ jobs:
             crdtsim:ci run -config experiments/e0-smoke.yaml -seed 1 -out /out
           test -s out/summary.csv && test -s out/series.csv && test -s out/traffic.png
 
-      # T16: the same config and seed give byte-identical CSV files.
+      # same config and seed must give byte-identical csv
       - name: Determinism (T16)
         run: |
           mkdir -p out2

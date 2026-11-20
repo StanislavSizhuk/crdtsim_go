@@ -24,12 +24,8 @@ The password is the first line of stdin. Only the DB_* variables are read,
 and no migration runs: the commands work on the database serve migrated.
 `
 
-// maxPasswordLine bounds the read of stdin; the longest valid password has
-// 128 bytes (tech.md §22.7), so a longer line fails the rule anyway.
 const maxPasswordLine = 4096
 
-// adminStore is the part of the store the admin commands use, so tests run
-// them without PostgreSQL.
 type adminStore interface {
 	CreateUser(ctx context.Context, login, hash string, admin bool) (int64, error)
 	UserByLogin(ctx context.Context, login string) (store.User, error)
@@ -37,11 +33,8 @@ type adminStore interface {
 	Close()
 }
 
-// adminOpener connects to the database of c.
 type adminOpener func(ctx context.Context, c store.Config) (adminStore, error)
 
-// openAdminStore opens the real store. It returns a nil interface, not a
-// nil *store.Store, on failure.
 func openAdminStore(ctx context.Context, c store.Config) (adminStore, error) {
 	st, err := store.Open(ctx, c)
 	if err != nil {
@@ -50,8 +43,6 @@ func openAdminStore(ctx context.Context, c store.Config) (adminStore, error) {
 	return st, nil
 }
 
-// readPasswordLine returns the first line of r without its "\n" or "\r\n"
-// (tech.md §22.5). Nothing else is trimmed: spaces are part of a password.
 func readPasswordLine(r io.Reader) (string, error) {
 	line, err := bufio.NewReader(io.LimitReader(r, maxPasswordLine)).ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
@@ -64,10 +55,6 @@ func readPasswordLine(r io.Reader) (string, error) {
 	return line, nil
 }
 
-// runAdmin runs admin create and admin password (tech.md §22.5): exit 2 for
-// any invalid input, checked before the database is opened, and 1 for a
-// database error, an existing login (create) or an unknown one (password).
-// No message contains the password.
 func runAdmin(ctx context.Context, args []string, lookup lookupFunc, stdin io.Reader, stdout, stderr io.Writer, open adminOpener) int {
 	if len(args) == 0 {
 		fmt.Fprint(stderr, adminUsage)

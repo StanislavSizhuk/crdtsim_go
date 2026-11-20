@@ -8,27 +8,20 @@ import (
 	"time"
 )
 
-// Login rate limit of tech.md §22.7.
 const (
 	loginWindow      = 15 * time.Minute
 	loginMaxFailures = 10
 )
 
-// limiter counts failed logins per key in a sliding window, in memory: a
-// restart clears it, which is acceptable for one instance (§22.7). A key
-// never holds more than loginMaxFailures times, since a blocked key is not
-// counted, so the memory per key is bounded.
 type limiter struct {
 	mu    sync.Mutex
-	fails map[string][]time.Time // ascending failure times within the window
+	fails map[string][]time.Time
 }
 
 func newLimiter() *limiter {
 	return &limiter{fails: make(map[string][]time.Time)}
 }
 
-// expire drops the failures of key that left the window at now and deletes
-// an empty key. The caller holds mu.
 func (l *limiter) expire(now time.Time, key string) []time.Time {
 	ts := l.fails[key]
 	i := 0
@@ -44,8 +37,6 @@ func (l *limiter) expire(now time.Time, key string) []time.Time {
 	return ts
 }
 
-// blocked reports whether any key has loginMaxFailures failures within the
-// window at now.
 func (l *limiter) blocked(now time.Time, keys []string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -57,7 +48,6 @@ func (l *limiter) blocked(now time.Time, keys []string) bool {
 	return false
 }
 
-// fail records a failed login at now under every key.
 func (l *limiter) fail(now time.Time, keys []string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -66,8 +56,6 @@ func (l *limiter) fail(now time.Time, keys []string) {
 	}
 }
 
-// prune deletes the keys whose failures have all left the window; the hourly
-// job calls it, so keys that are never tried again do not stay forever.
 func (l *limiter) prune(now time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -76,16 +64,14 @@ func (l *limiter) prune(now time.Time) {
 	}
 }
 
-// size is the number of keys, for tests.
 func (l *limiter) size() int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return len(l.fails)
 }
 
-// clientIP is the last X-Forwarded-For hop, the one Caddy appended, or the
-// host of the remote address when the header is missing (§22.7). The server
-// port is reachable only from Caddy, so the last hop cannot be forged.
+// clientIP takes the last X-Forwarded-For hop, the one Caddy appended; the
+// server port is reachable only from Caddy, so it cannot be forged.
 func clientIP(r *http.Request) string {
 	hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
 	for i := len(hops) - 1; i >= 0; i-- {

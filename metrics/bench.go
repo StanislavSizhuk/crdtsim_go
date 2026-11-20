@@ -12,11 +12,8 @@ import (
 	"unicode"
 )
 
-// benchKinds are the packages with M6 benchmarks: the kinds of the library
-// and the baseline (tech.md §10).
 var benchKinds = []string{"gcounter", "pncounter", "lwwreg", "orset", "ormap", "rga", "listdoc", "baseline"}
 
-// benchUnits maps the units of go test -benchmem to the M6 metric names.
 var benchUnits = map[string]string{"ns/op": "ns_op", "B/op": "b_op", "allocs/op": "allocs_op"}
 
 var (
@@ -24,14 +21,10 @@ var (
 	benchProcs = regexp.MustCompile(`-\d+$`)
 )
 
-// ParseBench converts the output of go test -bench -benchmem into bench.csv
-// rows (tech.md §10): one row per run and unit, the runs of a benchmark
-// numbered 1, 2, … in the seed column, so they aggregate like seeds. It is
-// strict, so a benchmark that is not M6 never enters the report unnoticed.
 func ParseBench(r io.Reader, exp string) ([]Row, error) {
 	var rows []Row
 	kind := ""
-	runs := map[string]uint64{} // runs per kind and benchmark name
+	runs := map[string]uint64{}
 	sc := bufio.NewScanner(r)
 	for line := 1; sc.Scan(); line++ {
 		text := strings.TrimSpace(sc.Text())
@@ -70,8 +63,6 @@ func ParseBench(r io.Reader, exp string) ([]Row, error) {
 	return rows, nil
 }
 
-// benchLabels reads a benchmark name such as JoinFull/n=1000 or, for the
-// baseline, JoinFull/record/n=1000.
 func benchLabels(exp, kind, name string) (Labels, error) {
 	parts := strings.Split(name, "/")
 	l := Labels{Exp: exp, Kind: kind, Bench: snakeCase(parts[0])}
@@ -98,8 +89,6 @@ func benchLabels(exp, kind, name string) (Labels, error) {
 	return l, nil
 }
 
-// benchValues reads the "<value> <unit>" pairs of a benchmark line; the
-// three units of -benchmem are required, others are ignored.
 func benchValues(text string) (map[string]float64, error) {
 	f := strings.Fields(text)
 	if len(f)%2 != 0 {
@@ -121,8 +110,6 @@ func benchValues(text string) (map[string]float64, error) {
 	return values, nil
 }
 
-// snakeCase turns a Go benchmark name into the bench column: JoinFull →
-// join_full, ApplyOp → apply_op.
 func snakeCase(name string) string {
 	var b strings.Builder
 	for i, r := range name {

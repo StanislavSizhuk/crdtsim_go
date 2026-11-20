@@ -1,18 +1,5 @@
 //go:build js && wasm
 
-// Command listwasm is the WebAssembly side of the shared lists web app
-// (tech.md §22.10): it runs hub.Client in the browser and exposes it to the
-// JavaScript of web/static. JavaScript owns the network, IndexedDB and the
-// screens; this program turns edits and server messages into the bytes of
-// the hub protocol (§22.9), so the browser runs the same lattice, Diff and
-// codec as the server and the simulator.
-//
-// Go cannot throw into JavaScript, and the page's CSP forbids eval, so the
-// global object crdtlistGo returns a JS Error instead of throwing one;
-// bridge.js wraps it into the throwing crdtlist of §22.10.
-//
-// The package is not core (§14) but keeps no global mutable state: the
-// client table lives in the bridge value that main creates.
 package main
 
 import (
@@ -24,39 +11,32 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/repl/hub"
 )
 
-// fields are the record fields of tech.md §5.4 that view returns, in the
-// order of the form.
 var fields = [...]string{"name", "qty", "status", "note"}
 
 func main() {
 	b := &bridge{clients: map[int]*hub.Client{}, next: 1}
 	js.Global().Set("crdtlistGo", b.object())
-	// The callbacks run while the page lives; a blocked main keeps the Go
-	// runtime waiting for them instead of exiting.
+	// callbacks run while the page lives; returning from main would exit the
+	// runtime
 	select {}
 }
 
-// bridge holds the clients of the page under numeric handles. JavaScript
-// calls it from one thread, so it needs no lock.
+// bridge needs no lock: JavaScript calls it from one thread.
 type bridge struct {
 	clients map[int]*hub.Client
 	next    int
 }
 
-// errArg is an argument of a wrong type or range: a bug of the JS layer.
 var errArg = errors.New("listwasm: bad argument")
 
-// errHandle is a handle that names no client, such as a freed one.
 var errHandle = errors.New("listwasm: unknown client handle")
 
-// object builds the crdtlistGo object, one function per bridge call of
-// tech.md §22.10.
 func (b *bridge) object() js.Value {
 	o := js.Global().Get("Object").New()
 	set := func(name string, f func(args []js.Value) (any, error)) {
 		o.Set(name, js.FuncOf(func(_ js.Value, args []js.Value) (result any) {
-			// A panic would end the Go program and every later call would
-			// fail until a reload; the bridge reports it as an error.
+			// a panic would kill the go program and every later call would fail until
+			// reload
 			defer func() {
 				if r := recover(); r != nil {
 					result = jsError(name+": internal error", "")
@@ -86,7 +66,6 @@ func (b *bridge) object() js.Value {
 	return o
 }
 
-// add stores c under a new handle.
 func (b *bridge) add(c *hub.Client) int {
 	h := b.next
 	b.next++
@@ -94,7 +73,6 @@ func (b *bridge) add(c *hub.Client) int {
 	return h
 }
 
-// newClient(replica): a client of a device that never synced.
 func (b *bridge) newClient(args []js.Value) (any, error) {
 	r, err := intArg(args, 0, 1, math.MaxUint32)
 	if err != nil {
@@ -103,7 +81,6 @@ func (b *bridge) newClient(args []js.Value) (any, error) {
 	return b.add(hub.NewClient(clock.ReplicaID(r))), nil
 }
 
-// loadClient(bytes): a client saved by save.
 func (b *bridge) loadClient(args []js.Value) (any, error) {
 	raw, err := bytesArg(args, 0)
 	if err != nil {
@@ -116,7 +93,6 @@ func (b *bridge) loadClient(args []js.Value) (any, error) {
 	return b.add(c), nil
 }
 
-// free(h) forgets a client, so the garbage collector can take it.
 func (b *bridge) free(args []js.Value) (any, error) {
 	h, err := intArg(args, 0, 1, math.MaxInt32)
 	if err != nil {
@@ -129,8 +105,6 @@ func (b *bridge) free(args []js.Value) (any, error) {
 	return js.Undefined(), nil
 }
 
-// withClient resolves the handle in the first argument and passes the
-// remaining arguments on.
 func (b *bridge) withClient(f func(c *hub.Client, args []js.Value) (any, error)) func([]js.Value) (any, error) {
 	return func(args []js.Value) (any, error) {
 		h, err := intArg(args, 0, 1, math.MaxInt32)
@@ -145,8 +119,6 @@ func (b *bridge) withClient(f func(c *hub.Client, args []js.Value) (any, error))
 	}
 }
 
-// receive(h, bytes) handles one server message and returns the messages to
-// send. Save the client before sending them (§22.10).
 func receive(c *hub.Client, args []js.Value) (any, error) {
 	raw, err := bytesArg(args, 0)
 	if err != nil {
@@ -207,9 +179,6 @@ func moveRecord(c *hub.Client, args []js.Value) (any, error) {
 	return pushToJS(c.MoveRecord(from, to))
 }
 
-// view returns the visible records in order as {id, name, qty, status,
-// note}, an absent field as "". A duplicate after concurrent moves appears
-// twice with the same id (tech.md §22.13).
 func view(c *hub.Client) js.Value {
 	ids := c.Records()
 	arr := js.Global().Get("Array").New(len(ids))
@@ -225,8 +194,6 @@ func view(c *hub.Client) js.Value {
 	return arr
 }
 
-// ---- conversions ----------------------------------------------------------
-
 func arg(args []js.Value, i int) (js.Value, error) {
 	if i >= len(args) {
 		return js.Undefined(), errArg
@@ -234,7 +201,6 @@ func arg(args []js.Value, i int) (js.Value, error) {
 	return args[i], nil
 }
 
-// intArg reads an integral number in [lo, hi].
 func intArg(args []js.Value, i, lo, hi int) (int, error) {
 	v, err := arg(args, i)
 	if err != nil {
@@ -261,8 +227,6 @@ func stringArg(args []js.Value, i int) (string, error) {
 	return v.String(), nil
 }
 
-// bytesArg copies a Uint8Array argument; CopyBytesToGo panics on any other
-// value.
 func bytesArg(args []js.Value, i int) ([]byte, error) {
 	v, err := arg(args, i)
 	if err != nil {
@@ -297,8 +261,6 @@ func pushToJS(p hub.Push, err error) (any, error) {
 	return bytesToJS(p.Encode()), nil
 }
 
-// toJSError turns a Go error into a JS Error; a server Error message keeps
-// its code name in the property code (§22.10).
 func toJSError(err error) js.Value {
 	var re *hub.RemoteError
 	if errors.As(err, &re) {

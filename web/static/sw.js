@@ -1,6 +1,5 @@
-// sw.js caches the app shell (tech.md §22.10), so the app opens offline.
-// The server replaces __VCS_REF__ with the commit (§22.8): every release is
-// a new worker with its own cache. /api/ and /ws/ always go to the network.
+// the server replaces __VCS_REF__ with the commit, so every release gets
+// its own cache
 
 const CACHE = 'crdtlist-__VCS_REF__';
 
@@ -24,7 +23,7 @@ const SHELL = [
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
-    // reload: the HTTP cache may still hold the files of the last release.
+    // reload: the http cache may still hold the last release
     await cache.addAll(SHELL.map((path) => new Request(path, { cache: 'reload' })));
     await self.skipWaiting();
   })());
@@ -46,12 +45,12 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws/') || url.pathname === '/healthz') return;
   if (req.mode === 'navigate') {
-    // Every path of the app is index.html; the routes live in the hash.
+    // every path of the app is index.html, routes live in the hash
     event.respondWith(cached('/index.html', req));
     return;
   }
   if (SHELL.includes(url.pathname)) event.respondWith(cached(url.pathname, req));
-  // Everything else, /api/ and /ws/ included, goes to the network untouched.
+  // everything else, /api/ and /ws/ included, goes to the network
 });
 
 async function cached(path, req) {

@@ -8,15 +8,10 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt/listdoc"
 )
 
-// Benchmarks for metric M6 (tech.md §10). n is the number of records ever
-// added, front to back, each with its name field; every tenth is deleted
-// again, so both parts carry tombstones. The setup stays clear of
-// EditField, which finds its record in O(n) and would make it quadratic.
 var benchSizes = []int{100, 1_000, 10_000, 100_000}
 
 var benchValue = make([]byte, 16)
 
-// doc returns a list of n added records, written by replica r.
 func doc(n int, r clock.ReplicaID) *listdoc.State {
 	s := listdoc.New()
 	live := 0
@@ -38,9 +33,6 @@ func forSizes(b *testing.B, fn func(b *testing.B, n int)) {
 	}
 }
 
-// Join(full, full) of two replicas that built lists of their own. After the
-// first iteration the receiver already contains the argument; Join still
-// visits every node and write, so the cost per iteration stays the same.
 func BenchmarkJoinFull(b *testing.B) {
 	forSizes(b, func(b *testing.B, n int) {
 		dst, src := doc(n, 1), doc(n, 2)
@@ -50,7 +42,6 @@ func BenchmarkJoinFull(b *testing.B) {
 	})
 }
 
-// Join(state, delta): one AddRecord delta into a full state.
 func BenchmarkJoinDelta(b *testing.B) {
 	forSizes(b, func(b *testing.B, n int) {
 		dst := doc(n, 1)
@@ -85,9 +76,6 @@ func BenchmarkUnmarshalBinary(b *testing.B) {
 	})
 }
 
-// ApplyOp of an added record at the end and the delete of it into a list
-// built as in doc. Every iteration needs a fresh dot and ID, so it also
-// encodes the two bodies; the visible list keeps its length.
 func BenchmarkApplyOp(b *testing.B) {
 	forSizes(b, func(b *testing.B, n int) {
 		d := listdoc.NewOpDoc()

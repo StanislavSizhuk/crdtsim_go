@@ -11,15 +11,11 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/metrics"
 )
 
-// Spec is the report section of an experiment config (tech.md §12.1): the
-// metrics of the summary table and the charts of the experiment.
 type Spec struct {
 	Table  []string `yaml:"table"`
 	Charts []Chart  `yaml:"charts"`
 }
 
-// Chart describes one chart of an experiment: a summary metric over a
-// numeric label column, or a series metric over model time (x = "t").
 type Chart struct {
 	ID     string            `yaml:"id"`
 	Metric string            `yaml:"metric"`
@@ -30,20 +26,16 @@ type Chart struct {
 	Title  string            `yaml:"title"`
 	XLabel string            `yaml:"x_label"`
 	YLabel string            `yaml:"y_label"`
-	// XScale and YScale divide x and y, to plot minutes or MiB; 0 means 1.
-	XScale float64 `yaml:"x_scale"`
-	YScale float64 `yaml:"y_scale"`
-	LogX   bool    `yaml:"log_x"`
-	LogY   bool    `yaml:"log_y"`
+	XScale float64           `yaml:"x_scale"`
+	YScale float64           `yaml:"y_scale"`
+	LogX   bool              `yaml:"log_x"`
+	LogY   bool              `yaml:"log_y"`
 }
 
-// TimeX is the x of a series chart: model time of the samples, in ms.
 const TimeX = "t"
 
 var chartID = regexp.MustCompile(`^[a-z0-9_-]+$`)
 
-// Validate checks the spec against the rules of tech.md §12.1, so a config
-// with a chart the report cannot draw fails before its sweep runs.
 func (s Spec) Validate() error {
 	for i, m := range s.Table {
 		if m == "" {
@@ -103,14 +95,12 @@ func (c Chart) validate() error {
 	return nil
 }
 
-// column is a label column of tech.md §10 with its Ukrainian name (§12.2).
 type column struct {
 	name, uk string
 	numeric  bool
 	get      func(metrics.Labels) string
 }
 
-// columns are the label columns without exp and seed, in CSV order.
 var columns = []column{
 	{"kind", "тип", false, func(l metrics.Labels) string { return l.Kind }},
 	{"mode", "режим", false, func(l metrics.Labels) string { return l.Mode }},
@@ -139,12 +129,10 @@ func numericColumn(name string) bool {
 	return i >= 0 && columns[i].numeric
 }
 
-// value returns the value of a label column; the column must exist.
 func value(l metrics.Labels, column string) string {
 	return columns[columnIndex(column)].get(l)
 }
 
-// valueNames are the Ukrainian names of the values of the text columns.
 var valueNames = map[string]string{
 	"gcounter": "G-Counter", "pncounter": "PN-Counter", "lwwreg": "LWW-Register",
 	"orset": "OR-Set", "ormap": "OR-Map", "rga": "RGA", "listdoc": "ListDoc",
@@ -156,9 +144,6 @@ var valueNames = map[string]string{
 	"marshal_binary": "MarshalBinary", "unmarshal_binary": "UnmarshalBinary",
 }
 
-// describe names the values of some columns of a label set as a legend or
-// panel title reads them: a text value by its name, a numeric one as
-// "<column name>: <value>"; empty values are left out.
 func describe(l metrics.Labels, cols []string) string {
 	var parts []string
 	for _, col := range cols {
@@ -174,9 +159,6 @@ func describe(l metrics.Labels, cols []string) string {
 	return strings.Join(parts, ", ")
 }
 
-// display shows a column value as people read it (tech.md §12.2): the name
-// of a text value, durations of the ms columns in their largest whole unit,
-// the delta buffer in bytes with 0 as no limit.
 func display(col, v string) string {
 	if n, ok := valueNames[v]; ok && !columns[columnIndex(col)].numeric {
 		return n

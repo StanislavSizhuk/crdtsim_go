@@ -19,7 +19,6 @@ func writeJSONL(t interface{ Fatalf(string, ...any) }, ops []workload.Op) []byte
 	return buf.Bytes()
 }
 
-// T4.1 criterion: a generated trace reads back from JSONL unchanged.
 func TestJSONLRoundtrip(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		p := genPayloadParams(t)
@@ -38,8 +37,6 @@ func TestJSONLRoundtrip(t *testing.T) {
 	})
 }
 
-// Section 7: one object per line with the listed keys, the kind by name,
-// the value in lowercase hex, zero payload fields left out.
 func TestJSONLFormat(t *testing.T) {
 	ops := []workload.Op{
 		{ID: 1, At: 0, Replica: 2, Kind: workload.OpInc, N: 1},
@@ -69,14 +66,12 @@ func TestJSONLFormat(t *testing.T) {
 	if got, err := workload.ReadJSONL(strings.NewReader("")); err != nil || len(got) != 0 {
 		t.Errorf("ReadJSONL(\"\") = %v, %v; want no ops", got, err)
 	}
-	// The last line may lack its newline.
+	// the last line may lack its newline
 	if got, err := workload.ReadJSONL(strings.NewReader(strings.TrimSuffix(want, "\n"))); err != nil || len(got) != 4 {
 		t.Errorf("without the final newline: %d ops, %v", len(got), err)
 	}
 }
 
-// ReadJSONL is strict (section 7): input that is not a valid trace is an
-// error naming the line.
 func TestReadJSONLRejects(t *testing.T) {
 	const ok = `{"id":1,"at":5,"replica":1,"kind":"inc","n":1}` + "\n"
 	tests := []struct{ name, input, line string }{
@@ -117,9 +112,6 @@ func TestReadJSONLRejects(t *testing.T) {
 	}
 }
 
-// T8-style fuzzing of the trace decoder: it returns an error or a trace,
-// never panics, and a trace it accepts writes back to a trace that reads
-// the same.
 func FuzzReadJSONL(f *testing.F) {
 	f.Add([]byte(`{"id":1,"at":0,"replica":2,"kind":"inc","n":1}` + "\n"))
 	f.Add([]byte(`{"id":2,"at":250,"replica":3,"kind":"edit_field","field":"qty","value":"0000000000000002ab","pos":0.5}`))

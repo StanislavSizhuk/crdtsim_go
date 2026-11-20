@@ -10,28 +10,16 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt/codec"
 )
 
-// Encoding of State: kind, version, then the nodes as a collection of (ID,
-// origin, value) by ascending ID, then the tombstones as a collection of
-// IDs in ascending order. IDs are in Lamport order: time, then replica.
-
-// minNodeSize is the smallest encoded node: an ID and an origin of two
-// one-byte uvarints each, and an empty value.
 const minNodeSize = 5
 
-// MarshalBinary encodes s canonically. It never fails.
 func (s *State) MarshalBinary() ([]byte, error) {
 	return s.encode(false), nil
 }
 
-// liveSize returns the length of the encoding of s without its tombstones:
-// without the deleted nodes and the tombstone set (tech.md §5.3,
-// TombstoneBytes). Children of deleted nodes stay, as orphans.
 func (s *State) liveSize() int {
 	return len(s.encode(true))
 }
 
-// encode writes s, or with liveOnly only its nodes that are not deleted
-// and no tombstones.
 func (s *State) encode(liveOnly bool) []byte {
 	ns := sortedIDs(s.nodes)
 	if liveOnly {
@@ -60,12 +48,6 @@ func (s *State) encode(liveOnly bool) []byte {
 	return w.Data()
 }
 
-// UnmarshalBinary replaces s with the decoded state. Only the canonical
-// encoding of a state that some history can reach is accepted: no ID with
-// time 0, and every origin is the head or older than its node, since an
-// insert ID is ticked after its origin was seen. That also rules out
-// cycles. Orphans and tombstones without their node are valid: delta mode
-// delivers them. On error s is unchanged.
 func (s *State) UnmarshalBinary(data []byte) error {
 	r := codec.NewReader(data)
 	r.Header(uint8(crdt.KindRGA))
@@ -114,24 +96,16 @@ func (s *State) UnmarshalBinary(data []byte) error {
 	return nil
 }
 
-// sortedIDs returns the IDs of a map in canonical order.
 func sortedIDs[V any](m map[clock.Lamport]V) []clock.Lamport {
 	return slices.SortedFunc(maps.Keys(m), compareIDs)
 }
 
-// Encoding of OpList: the encoding of State, which it holds.
-//
-// Encoding of an op body: one op tag byte, then the fields of the op.
-
-// Op tags in the order of the Op row of tech.md §5.4.
 const (
 	opInsert byte = 1
 	opDelete byte = 2
 	opMove   byte = 3
 )
 
-// MarshalBinary encodes the body of the op: tag, ID, origin, value. It
-// never fails.
 func (o InsertOp) MarshalBinary() ([]byte, error) {
 	var w codec.Writer
 	w.Byte(opInsert)
@@ -141,9 +115,6 @@ func (o InsertOp) MarshalBinary() ([]byte, error) {
 	return w.Data(), nil
 }
 
-// UnmarshalBinary replaces o with the decoded op body. An ID with time 0
-// and an origin that is neither the head nor older than the ID are
-// corrupt, as in the state encoding.
 func (o *InsertOp) UnmarshalBinary(data []byte) error {
 	r := codec.NewReader(data)
 	if tag := r.Byte(); r.Err() == nil && tag != opInsert {
@@ -159,7 +130,6 @@ func (o *InsertOp) UnmarshalBinary(data []byte) error {
 	return nil
 }
 
-// MarshalBinary encodes the body of the op: tag, ID. It never fails.
 func (o DeleteOp) MarshalBinary() ([]byte, error) {
 	var w codec.Writer
 	w.Byte(opDelete)
@@ -167,8 +137,6 @@ func (o DeleteOp) MarshalBinary() ([]byte, error) {
 	return w.Data(), nil
 }
 
-// UnmarshalBinary replaces o with the decoded op body. An ID with time 0
-// is corrupt.
 func (o *DeleteOp) UnmarshalBinary(data []byte) error {
 	r := codec.NewReader(data)
 	if tag := r.Byte(); r.Err() == nil && tag != opDelete {
@@ -185,8 +153,6 @@ func (o *DeleteOp) UnmarshalBinary(data []byte) error {
 	return nil
 }
 
-// MarshalBinary encodes the body of the op: tag, From, ID, origin, value.
-// It never fails.
 func (o MoveOp) MarshalBinary() ([]byte, error) {
 	var w codec.Writer
 	w.Byte(opMove)
@@ -197,9 +163,6 @@ func (o MoveOp) MarshalBinary() ([]byte, error) {
 	return w.Data(), nil
 }
 
-// UnmarshalBinary replaces o with the decoded op body. The new node is
-// checked as in an InsertOp; the moved node must be older than it, since
-// the move's ID was ticked after the node was seen.
 func (o *MoveOp) UnmarshalBinary(data []byte) error {
 	r := codec.NewReader(data)
 	if tag := r.Byte(); r.Err() == nil && tag != opMove {
@@ -222,8 +185,6 @@ func (o *MoveOp) UnmarshalBinary(data []byte) error {
 	return nil
 }
 
-// checkNode records an error for a node no history makes: an ID with time
-// 0, or an origin that is neither the head nor older than the node.
 func checkNode(r *codec.Reader, id, origin clock.Lamport) {
 	switch {
 	case r.Err() != nil:
@@ -236,13 +197,10 @@ func checkNode(r *codec.Reader, id, origin clock.Lamport) {
 	}
 }
 
-// MarshalBinary encodes the local state of the op variant. It never fails.
 func (l *OpList) MarshalBinary() ([]byte, error) {
 	return l.s.MarshalBinary()
 }
 
-// UnmarshalBinary replaces l with the decoded state; on error l is
-// unchanged.
 func (l *OpList) UnmarshalBinary(data []byte) error {
 	return l.s.UnmarshalBinary(data)
 }
