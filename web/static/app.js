@@ -42,6 +42,9 @@ const app = {
   installPrompt: null,
   hideIosHint: false,
   lastRefresh: 0,
+  release: null, // of the web lock
+  parked: false, // the clients are handed to the service worker
+  syncReg: null, // a service worker registration with background sync
 };
 
 // the server can't tell us about a new grant, so poll: every POLL_MS, or
@@ -50,6 +53,12 @@ const app = {
 const POLL_MS = 30000;
 const POLL_IDLE_MS = 2000;
 const POLL_TICK_MS = 1000;
+
+const LOCK = 'crdtlist';
+const PUSH_TAG = 'crdtlist-push';
+const YIELD_WAIT_MS = 5000;
+
+const PARKED = 'Застосунок відновлює зʼєднання. Спробуйте ще раз за мить.';
 
 function el(tag, props = {}, ...children) {
   const e = document.createElement(tag);
@@ -194,6 +203,7 @@ function render() {
 }
 
 function changed(ps) {
+  if (app.parked) return;
   updateStatus();
   const s = app.screen;
   if (!s) return;
@@ -221,7 +231,7 @@ function notify(ps, code) {
 
 async function refresh() {
   const user = app.user;
-  if (!user) return;
+  if (!user || app.parked) return;
   app.lastRefresh = Date.now();
   try {
     if (!app.replica) await ensureDevice(user);
@@ -361,8 +371,13 @@ function renderPage(id) {
 
   const run = async (mutate) => {
     msg.set('');
+    if (app.parked) {
+      msg.set(PARKED);
+      return;
+    }
     try {
       await ps.edit(mutate);
+      if (!ps.connected()) registerPush();
     } catch (err) {
       msg.set(err?.message?.includes('out of range') || err?.message?.includes('not applicable')
         ? 'Запис змінився або його видалено. Спробуйте ще раз.'
@@ -377,6 +392,10 @@ function renderPage(id) {
       ev.preventDefault();
       const text = newText.value.trim();
       if (!text) return;
+      if (app.parked) {
+        msg.set(PARKED);
+        return;
+      }
       newText.value = '';
       run((c, h) => c.addRecord(h, c.view(h).length, text));
     },
@@ -846,7 +865,7 @@ async function start() {
   window.addEventListener('online', () => app.sync.setOnline(true));
   window.addEventListener('offline', () => app.sync.setOnline(false));
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && app.user) app.sync.wake();
+    lockStep(document.visibilityState === 'visible' ? resume : handOver);
   });
   setInterval(poll, POLL_TICK_MS);
 
@@ -889,7 +908,103 @@ function poll() {
 }
 
 function otherTab() {
+  app.screen = null;
   show(el('p', { class: 'notice', text: 'Застосунок уже відкрито в іншій вкладці цього браузера. Закрийте цю вкладку та працюйте в тій.' }));
+}
+
+function registerPush() {
+  app.syncReg?.sync.register(PUSH_TAG).catch(() => {});
+}
+
+// one tab per browser profile, and never a tab and the service worker at
+// once: both would share the replica and issue the same dots
+
+// resolves with the release function, or null when the lock stays taken
+function requestLock(options) {
+  return new Promise((resolve, reject) => {
+    navigator.locks.request(LOCK, options, (lock) => {
+      if (!lock) {
+        resolve(null);
+        return undefined;
+      }
+      return new Promise((release) => resolve(release));
+    }).catch(reject);
+  });
+}
+
+async function takeLock() {
+  const release = await requestLock({ ifAvailable: true });
+  if (release) return release;
+  const worker = navigator.serviceWorker?.controller;
+  if (!worker) return null;
+  // a background push may hold it
+  worker.postMessage({ type: 'yield' });
+  try {
+    return await requestLock({ signal: AbortSignal.timeout(YIELD_WAIT_MS) });
+  } catch (err) {
+    if (err?.name === 'TimeoutError' || err?.name === 'AbortError') return null;
+    throw err;
+  }
+}
+
+let lockQueue = Promise.resolve();
+
+function lockStep(f) {
+  lockQueue = lockQueue.then(f).catch((err) => console.warn('web lock', err));
+}
+
+// a hidden app may be frozen while it keeps the lock, so with waiting
+// changes it hands the clients to the service worker
+async function handOver() {
+  if (document.visibilityState !== 'hidden' || app.parked || !app.release || !app.syncReg || !app.user) return;
+  if (app.sync.totalPending() === 0) return;
+  registerPush();
+  app.parked = true;
+  await app.sync.park();
+  app.release();
+  app.release = null;
+}
+
+async function resume() {
+  if (document.visibilityState !== 'visible') return;
+  if (!app.parked) {
+    if (app.user) app.sync.wake();
+    return;
+  }
+  const release = await takeLock();
+  if (!release) {
+    otherTab();
+    return;
+  }
+  app.release = release;
+  app.parked = false;
+  // the worker may have changed the stored clients
+  if (app.user) {
+    await app.sync.open(app.user, app.replica);
+    app.sync.recheck();
+  }
+  if (!app.screen) render();
+}
+
+async function boot() {
+  if (!(navigator.locks && navigator.locks.request)) {
+    start();
+    return;
+  }
+  let release;
+  try {
+    release = await takeLock();
+  } catch (err) {
+    console.warn('web lock', err);
+    start();
+    return;
+  }
+  if (!release) {
+    otherTab();
+    return;
+  }
+  app.release = release;
+  start();
 }
 
 window.addEventListener('beforeinstallprompt', (ev) => {
@@ -899,22 +1014,9 @@ window.addEventListener('beforeinstallprompt', (ev) => {
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch((err) => console.warn('service worker', err));
+  navigator.serviceWorker.ready.then((reg) => {
+    if ('sync' in reg) app.syncReg = reg;
+  });
 }
 
-// one tab per browser profile: two tabs would share the replica and issue
-// the same dots
-if (navigator.locks && navigator.locks.request) {
-  navigator.locks.request('crdtlist', { ifAvailable: true }, (lock) => {
-    if (!lock) {
-      otherTab();
-      return undefined;
-    }
-    start();
-    return new Promise(() => {});
-  }).catch((err) => {
-    console.warn('web lock', err);
-    start();
-  });
-} else {
-  start();
-}
+boot();
