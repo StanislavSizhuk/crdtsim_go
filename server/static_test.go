@@ -27,9 +27,6 @@ func webFile(t *testing.T, name string) []byte {
 	return b
 }
 
-// The static files of tech.md §22.8 (v30): each file with its type,
-// no-cache and the SHA-256 ETag; index.html for every other path; 405 for
-// other methods; the routes of /api/, /ws/ and /healthz untouched.
 func TestStaticFiles(t *testing.T) {
 	const commit = "abc1234"
 	s := New(Config{PublicOrigin: testOrigin, Commit: commit}, &fakeDB{}, quietLog())
@@ -40,8 +37,8 @@ func TestStaticFiles(t *testing.T) {
 		header             map[string]string
 		code               int
 		ctype              string
-		body               string // "" = do not compare
-		static             bool   // carries no-cache and the ETag of body
+		body               string
+		static             bool
 	}{
 		{"root", "GET", "/", nil, 200, "text/html; charset=utf-8", string(index), true},
 		{"index", "GET", "/index.html", nil, 200, "text/html; charset=utf-8", string(index), true},
@@ -97,8 +94,6 @@ func TestStaticFiles(t *testing.T) {
 	}
 }
 
-// A request with the current ETag gets 304 without a body; a stale one the
-// file. sw.js of another commit has another ETag, so a release is seen.
 func TestStaticRevalidation(t *testing.T) {
 	s := New(Config{Commit: "abc1234"}, &fakeDB{}, quietLog())
 	get := func(srv *Server, path, etag string) *httptest.ResponseRecorder {
@@ -124,8 +119,6 @@ func TestStaticRevalidation(t *testing.T) {
 	}
 }
 
-// loadStatic types every file of the app by its extension, puts the commit
-// into sw.js only and requires index.html.
 func TestLoadStatic(t *testing.T) {
 	fsys := fstest.MapFS{
 		"index.html":  {Data: []byte("<!doctype html>__VCS_REF__")},

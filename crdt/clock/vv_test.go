@@ -9,9 +9,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
 )
 
-// genVV draws vectors over few replicas with small counters, so equal,
-// ordered and concurrent pairs all occur often. Zero entries are kept on
-// purpose: they must behave like missing ones.
 func genVV() *rapid.Generator[clock.VersionVector] {
 	return rapid.Custom(func(t *rapid.T) clock.VersionVector {
 		m := rapid.MapOfN(rapid.Uint32Range(0, 3), rapid.Uint64Range(0, 3), 0, 4).Draw(t, "entries")
@@ -23,9 +20,6 @@ func genVV() *rapid.Generator[clock.VersionVector] {
 	})
 }
 
-// sameEvents is the reference equality: both vectors have seen the same
-// events, so zero entries are ignored. It does not use Compare, which is
-// under test.
 func sameEvents(a, b clock.VersionVector) bool {
 	return maps.Equal(nonZero(a), nonZero(b))
 }
@@ -74,7 +68,6 @@ func TestVVGetAndContains(t *testing.T) {
 	}
 }
 
-// Contains(d) is exactly d.Counter <= v[d.Replica] (tech.md §5.1).
 func TestVVContainsMatchesDefinition(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		v := genVV().Draw(t, "v")
@@ -88,7 +81,6 @@ func TestVVContainsMatchesDefinition(t *testing.T) {
 	})
 }
 
-// Each of the four outcomes, including zero entries and nil vectors.
 func TestVVCompareExamples(t *testing.T) {
 	tests := []struct {
 		name string
@@ -116,7 +108,6 @@ func TestVVCompareExamples(t *testing.T) {
 	}
 }
 
-// Merge is the pointwise maximum (tech.md §5.1), checked entry by entry.
 func TestVVMergeIsPointwiseMax(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		a, b := genVV().Draw(t, "a"), genVV().Draw(t, "b")
@@ -162,7 +153,6 @@ func TestVVMergeLaws(t *testing.T) {
 	})
 }
 
-// Compare agrees with Merge, the join of the lattice: a ⊑ b ⇔ a⊔b = b.
 func TestVVCompareConsistentWithMerge(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		a, b := genVV().Draw(t, "a"), genVV().Draw(t, "b")
@@ -185,7 +175,6 @@ func TestVVCompareConsistentWithMerge(t *testing.T) {
 	})
 }
 
-// Swapping the arguments mirrors the result.
 func TestVVCompareAntisymmetric(t *testing.T) {
 	mirror := map[clock.Order]clock.Order{
 		clock.Equal: clock.Equal, clock.Before: clock.After,

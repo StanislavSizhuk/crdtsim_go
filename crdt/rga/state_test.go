@@ -32,8 +32,6 @@ func wantList(t *testing.T, name string, s *rga.State, want ...string) {
 	}
 }
 
-// list returns the list of values typed front to back by replica r, with
-// IDs at times 1, 2, ...
 func list(r clock.ReplicaID, values ...string) *rga.State {
 	s := rga.New()
 	for i, v := range values {
@@ -42,14 +40,10 @@ func list(r clock.ReplicaID, values ...string) *rga.State {
 	return s
 }
 
-// next returns the ID a replica r would tick after merging s.
 func next(s *rga.State, r clock.ReplicaID) clock.Lamport {
 	return id(s.MaxTime()+1, r)
 }
 
-// T10 and the T2.5 criterion: concurrent inserts at one position are all
-// present, in the same order on every replica whatever the merge order;
-// children of one origin go by descending ID (tech.md §5.4).
 func TestConcurrentInsertsAtOnePosition(t *testing.T) {
 	base := list(1, "x", "y")
 	reps := make([]*rga.State, 3)
@@ -64,25 +58,20 @@ func TestConcurrentInsertsAtOnePosition(t *testing.T) {
 		for _, i := range order {
 			s.Join(reps[i])
 		}
-		// All three are at time 3 after x, so the larger replica comes first;
-		// y, inserted after x earlier, has the smallest ID of x's children.
+		// all three are at time 3 after x, so the larger replica comes first; y,
+		// inserted after x earlier, has the smallest ID of x's children
 		wantList(t, "merged", s, "x", "c", "b", "a", "y")
 	}
 }
 
-// The T2.5 criterion, the 5.4 Lamport rule: an insert whose ID comes from a
-// clock that observed every merged ID lands where it was asked, also after
-// concurrent inserts at the same place merged in. An ID that is not above
-// MaxTime would land after other children of its origin, so InsertAt
-// refuses it.
 func TestLamportRule(t *testing.T) {
 	a := list(1, "x")
 	b := a.Clone()
-	b.InsertAt(1, []byte("b"), next(b, 2)) // b at (2,2), after x
-	a.InsertAt(1, []byte("a"), next(a, 1)) // a at (2,1), after x, concurrently
+	b.InsertAt(1, []byte("b"), next(b, 2))
+	a.InsertAt(1, []byte("a"), next(a, 1))
 	a.Join(b)
 	wantList(t, "merged", a, "x", "b", "a")
-	a.InsertAt(1, []byte("new"), next(a, 1)) // (3,1), after x
+	a.InsertAt(1, []byte("new"), next(a, 1))
 	wantList(t, "insert after merge", a, "x", "new", "b", "a")
 	for _, stale := range []clock.Lamport{id(3, 2), id(2, 9), {}} {
 		func() {
@@ -96,8 +85,6 @@ func TestLamportRule(t *testing.T) {
 	}
 }
 
-// A node whose origin has not arrived is an orphan: it and everything after
-// it in its subtree stay invisible until the origin arrives (tech.md §5.4).
 func TestOrphanInvisibleUntilOriginArrives(t *testing.T) {
 	a := rga.New()
 	dx := a.InsertAt(0, []byte("x"), id(1, 1))
@@ -119,8 +106,6 @@ func TestOrphanInvisibleUntilOriginArrives(t *testing.T) {
 	}
 }
 
-// A deleted node stays as an anchor: an insert after it made concurrently
-// elsewhere still lands in its place (tech.md §5.4).
 func TestDeletedNodeAnchorsInserts(t *testing.T) {
 	a := list(1, "x", "y")
 	b := a.Clone()
@@ -136,9 +121,6 @@ func TestDeletedNodeAnchorsInserts(t *testing.T) {
 	}
 }
 
-// Move = delete + insert of the same value; afterwards the value is at the
-// visible index to (tech.md §5.4, D6). The expected lists come from moving
-// within a plain slice.
 func TestMove(t *testing.T) {
 	start := []string{"a", "b", "c", "d"}
 	for from := range start {
@@ -150,8 +132,6 @@ func TestMove(t *testing.T) {
 			if st := s.Stats(); st.Live != 4 || st.Tombstones != 1 {
 				t.Errorf("move %d→%d: Stats() = %+v, want 4 live and 1 tombstone", from, to, st)
 			}
-			// The delta is the deleted ID and one new node; a joined copy of
-			// the list sees the same move.
 			if st := delta.Stats(); st.Tombstones != 1 {
 				t.Errorf("move %d→%d: delta Stats() = %+v, want 1 tombstone", from, to, st)
 			}
@@ -162,8 +142,6 @@ func TestMove(t *testing.T) {
 	}
 }
 
-// D6: two concurrent moves of one element leave two copies of it; the
-// original node is deleted once.
 func TestConcurrentMovesDuplicate(t *testing.T) {
 	base := list(1, "a", "b", "c")
 	r1, r2 := base.Clone(), base.Clone()
@@ -179,8 +157,6 @@ func TestConcurrentMovesDuplicate(t *testing.T) {
 	}
 }
 
-// MaxTime covers deleted IDs whose node has not arrived, since the next
-// insert must be above every ID the replica has seen.
 func TestMaxTimeCoversTombstones(t *testing.T) {
 	a := list(1, "x")
 	b := a.Clone()
@@ -218,7 +194,6 @@ func TestValuesAndValueBytes(t *testing.T) {
 	}
 }
 
-// InsertAt copies its value, and At and Values return copies.
 func TestValuesAreCopied(t *testing.T) {
 	v := []byte("abc")
 	s := rga.New()
@@ -229,8 +204,6 @@ func TestValuesAreCopied(t *testing.T) {
 	wantList(t, "list", s, "abc")
 }
 
-// The state is the nodes by ID, each with its origin and value, then the
-// tombstones by ID (tech.md §5.4).
 func TestEncodingLayout(t *testing.T) {
 	s := rga.New()
 	s.InsertAt(0, []byte("a"), id(1, 2))
@@ -294,13 +267,11 @@ func TestIndexPanics(t *testing.T) {
 	rga.New().DeleteAt(0)
 }
 
-// One ID is one event with one node; two different nodes under one ID mean
-// a broken clock.
 func TestJoinPanicsOnTwoNodesOfOneID(t *testing.T) {
 	headV := rga.New()
-	headV.InsertAt(0, []byte("v"), id(2, 1)) // (2,1) after the head
+	headV.InsertAt(0, []byte("v"), id(2, 1))
 	afterW := list(1, "w")
-	afterW.InsertAt(1, []byte("v"), id(2, 1)) // (2,1) after w
+	afterW.InsertAt(1, []byte("v"), id(2, 1))
 	tests := []struct {
 		name string
 		a, b *rga.State
@@ -347,9 +318,6 @@ func TestCloneIsDeep(t *testing.T) {
 	}
 }
 
-// liveEncoding parses an RGA state encoding by its layout (tech.md §5.4)
-// and encodes it again without the deleted nodes and the tombstone set:
-// the state a tombstone GC would leave (§5.3).
 func liveEncoding(t interface{ Fatalf(string, ...any) }, b []byte) []byte {
 	r := codec.NewReader(b)
 	r.Header(uint8(crdt.KindRGA))
@@ -381,9 +349,6 @@ func liveEncoding(t interface{ Fatalf(string, ...any) }, b []byte) []byte {
 	return w.Data()
 }
 
-// TombstoneBytes is what a tombstone GC would free (tech.md §5.3): the
-// deleted nodes and the tombstone set. A deleted node goes even if it
-// anchors a live one, which stays as an orphan of the encoding.
 func TestTombstoneBytes(t *testing.T) {
 	s := list(1, "x", "y", "z")
 	if st := s.Stats(); st.TombstoneBytes != 0 {
@@ -393,7 +358,7 @@ func TestTombstoneBytes(t *testing.T) {
 	if st, live := s.Stats(), list(1, "x", "y"); st.TombstoneBytes != st.StateBytes-len(enc(t, live)) {
 		t.Fatalf("TombstoneBytes = %d, want %d", st.TombstoneBytes, st.StateBytes-len(enc(t, live)))
 	}
-	s.DeleteAt(0) // x anchors y
+	s.DeleteAt(0)
 	var w codec.Writer
 	w.Header(uint8(crdt.KindRGA))
 	w.Count(1)
@@ -406,8 +371,6 @@ func TestTombstoneBytes(t *testing.T) {
 	}
 }
 
-// On every reachable state TombstoneBytes matches its definition, and it
-// is 0 exactly when there are no tombstones.
 func TestTombstoneBytesOfHistories(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		for _, s := range genSnapshots(t) {

@@ -30,8 +30,6 @@ func genParams(t *rapid.T) workload.Params {
 	}
 }
 
-// Section 7: the trace is sorted by (At, ID), IDs are unique and increase in
-// generation order, every replica issues OpsPerReplica ops inside the window.
 func TestGenerateShape(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		p := genParams(t)
@@ -63,7 +61,6 @@ func TestGenerateShape(t *testing.T) {
 	})
 }
 
-// The same parameters and seed give the same trace (D10).
 func TestGenerateDeterministic(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		p := genParams(t)
@@ -75,7 +72,6 @@ func TestGenerateDeterministic(t *testing.T) {
 	})
 }
 
-// Counter ops increment by exactly 1, which T20 relies on.
 func TestCounterOps(t *testing.T) {
 	p := workload.Params{
 		Kind: crdt.KindGCounter, Replicas: 3, OpsPerReplica: 200, Duration: 60_000,
@@ -102,7 +98,6 @@ func TestGenerateRejectsEmptyMix(t *testing.T) {
 	workload.Generate(workload.Params{Replicas: 1, OpsPerReplica: 1, Duration: 10}, rng(1))
 }
 
-// allKinds is a mix of every op kind with equal weights.
 func allKinds() map[workload.OpKind]float64 {
 	mix := map[workload.OpKind]float64{}
 	for k := workload.OpInc; k <= workload.OpMoveRecord; k++ {
@@ -119,7 +114,6 @@ func genPayloadParams(t *rapid.T) workload.Params {
 	return p
 }
 
-// The names of section 12.1, which the config mix and the JSONL trace use.
 func TestOpKindNames(t *testing.T) {
 	names := []string{
 		"inc", "dec", "set", "add", "remove", "put", "delete", "insert", "delete_at", "move",
@@ -144,7 +138,6 @@ func TestOpKindNames(t *testing.T) {
 	}
 }
 
-// opFields is the table of section 7: the payload fields each op kind uses.
 var opFields = map[workload.OpKind]string{
 	workload.OpInc: "N", workload.OpDec: "N",
 	workload.OpSet:    "Value",
@@ -156,9 +149,6 @@ var opFields = map[workload.OpKind]string{
 	workload.OpMove: "Pos To", workload.OpMoveRecord: "Pos To",
 }
 
-// Section 7: every op carries exactly the fields of its kind, drawn from
-// their ranges; the value starts with the op ID and has ValueSize bytes
-// after it.
 func TestGenerateFields(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		p := genPayloadParams(t)
@@ -196,9 +186,6 @@ func TestGenerateFields(t *testing.T) {
 	})
 }
 
-// T4.1 criterion: the same seed gives the same trace, payload included.
-// Params.Kind does not change it, so all kinds of a config share one trace
-// (section 7).
 func TestGeneratePayloadDeterministic(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		p := genPayloadParams(t)
@@ -215,8 +202,6 @@ func TestGeneratePayloadDeterministic(t *testing.T) {
 	})
 }
 
-// Counter ops draw no payload (section 7), so a counter trace does not
-// depend on the key space or the value size.
 func TestCounterTraceIgnoresPayloadParams(t *testing.T) {
 	p := workload.Params{
 		Kind: crdt.KindPNCounter, Replicas: 4, OpsPerReplica: 50, Duration: 60_000,
@@ -229,8 +214,6 @@ func TestCounterTraceIgnoresPayloadParams(t *testing.T) {
 	}
 }
 
-// Over a long trace the draws cover their ranges: every field, every key of
-// a small key space, and random value bytes after the ID.
 func TestGenerateCoversRanges(t *testing.T) {
 	p := workload.Params{
 		Replicas: 4, OpsPerReplica: 500, Duration: 3_600_000, KeySpace: 5, ValueSize: 16,
@@ -255,8 +238,6 @@ func TestGenerateCoversRanges(t *testing.T) {
 	}
 }
 
-// Add and put draw from the key space, so Generate rejects an empty one
-// unless their weight is 0.
 func TestGenerateRejectsEmptyKeySpace(t *testing.T) {
 	for _, k := range []workload.OpKind{workload.OpAdd, workload.OpPut} {
 		func() {

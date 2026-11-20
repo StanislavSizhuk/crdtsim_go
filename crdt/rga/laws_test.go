@@ -13,21 +13,10 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt/rga"
 )
 
-// Laws T1–T8 of tech.md §13.2. States come from random histories of
-// inserts, deletes, moves and merges on several replicas, each with its own
-// Lamport clock that ticks for every local op and observes MaxTime after
-// every merge, as repl does. Never from arbitrary structures: an arbitrary
-// state could hold a node older than its origin, which no history produces.
-
 const maxReplicas = 4
 
-// landed checks one local insert: the value v is at visible index i.
 type landed func(t *rapid.T, s *rga.State, i int, v []byte)
 
-// genHistory runs a random history and returns a copy of every replica
-// state after every step. Picking from these gives concurrent states as well
-// as earlier and later states of one replica. check, if set, runs after
-// every insert and move.
 func genHistory(t *rapid.T, check landed) []*rga.State {
 	n := rapid.IntRange(1, maxReplicas).Draw(t, "replicas")
 	states := make([]*rga.State, n)
@@ -81,10 +70,6 @@ func pick(t *rapid.T, snaps []*rga.State, label string) *rga.State {
 	return snaps[rapid.IntRange(0, len(snaps)-1).Draw(t, label)].Clone()
 }
 
-// mutator is one random insert, delete or move, drawn once and replayable
-// on several copies of a state. Positions are fractions of the list and the
-// ID is above the state's MaxTime from a replica no history uses, so it is
-// valid in every state.
 type mutator struct {
 	kind    int
 	pos, to float64
@@ -102,8 +87,6 @@ func genMutator(t *rapid.T) mutator {
 	}
 }
 
-// apply runs the mutator on s and returns its delta, or nil for a delete or
-// move on the empty list, which does not apply.
 func (m mutator) apply(s *rga.State) *rga.State {
 	n := s.Len()
 	id := clock.Lamport{Time: s.MaxTime() + m.ahead, Replica: maxReplicas + 1}
@@ -137,7 +120,7 @@ func equalStates(t interface{ Fatalf(string, ...any) }, a, b *rga.State) bool {
 	return bytes.Equal(enc(t, a), enc(t, b))
 }
 
-func TestT1Commutativity(t *testing.T) {
+func TestCommutativity(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := genSnapshots(t)
 		a, b := pick(t, s, "a"), pick(t, s, "b")
@@ -148,7 +131,7 @@ func TestT1Commutativity(t *testing.T) {
 	})
 }
 
-func TestT2Associativity(t *testing.T) {
+func TestAssociativity(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := genSnapshots(t)
 		a, b, c := pick(t, s, "a"), pick(t, s, "b"), pick(t, s, "c")
@@ -159,7 +142,7 @@ func TestT2Associativity(t *testing.T) {
 	})
 }
 
-func TestT3Idempotence(t *testing.T) {
+func TestIdempotence(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		a := pick(t, genSnapshots(t), "a")
 		if aa := join(a, a); !equalStates(t, aa, a) || !bytes.Equal(aa.ValueBytes(), a.ValueBytes()) {
@@ -168,9 +151,6 @@ func TestT3Idempotence(t *testing.T) {
 	})
 }
 
-// The T2.5 criterion, the 5.4 Lamport rule over random histories: with IDs
-// from a clock that observes every merge, every insert and move lands at
-// the index it was asked for, whatever was merged before.
 func TestLamportRuleInsertLandsWhereAsked(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		genHistory(t, func(t *rapid.T, s *rga.State, i int, v []byte) {
@@ -181,8 +161,6 @@ func TestLamportRuleInsertLandsWhereAsked(t *testing.T) {
 	})
 }
 
-// The cached view a local op updates in place equals the view rebuilt from
-// the state, which a decoded copy has to do.
 func TestLocalViewMatchesRebuiltView(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := pick(t, genSnapshots(t), "s")
@@ -197,7 +175,6 @@ func TestLocalViewMatchesRebuiltView(t *testing.T) {
 	})
 }
 
-// Join must not change or retain its argument.
 func TestJoinLeavesArgumentAlone(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := genSnapshots(t)
@@ -214,7 +191,7 @@ func TestJoinLeavesArgumentAlone(t *testing.T) {
 	})
 }
 
-func TestT4Inflation(t *testing.T) {
+func TestInflation(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := pick(t, genSnapshots(t), "s")
 		m := s.Clone()
@@ -227,13 +204,13 @@ func TestT4Inflation(t *testing.T) {
 	})
 }
 
-func TestT5DeltaCorrectness(t *testing.T) {
+func TestDeltaCorrectness(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := pick(t, genSnapshots(t), "s")
 		full := s.Clone()
 		delta := genMutator(t).apply(full)
 		if delta == nil {
-			return // the op does not apply; T4 checks it changed nothing
+			return
 		}
 		j := join(s, delta)
 		if !equalStates(t, full, j) || !bytes.Equal(full.ValueBytes(), j.ValueBytes()) {
@@ -242,7 +219,7 @@ func TestT5DeltaCorrectness(t *testing.T) {
 	})
 }
 
-func TestT6OrderConsistency(t *testing.T) {
+func TestOrderConsistency(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := genSnapshots(t)
 		a, b := pick(t, s, "a"), pick(t, s, "b")
@@ -252,9 +229,7 @@ func TestT6OrderConsistency(t *testing.T) {
 	})
 }
 
-// T7: Decode(Encode(s)) == s, and equal states (a ⊑ b and b ⊑ a) encode to
-// equal bytes while different states do not.
-func TestT7Codec(t *testing.T) {
+func TestCodec(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := genSnapshots(t)
 		a, b := pick(t, s, "a"), pick(t, s, "b")
@@ -308,9 +283,6 @@ func TestUnmarshalRejectsCorruptInput(t *testing.T) {
 	}
 }
 
-// T8: any input decodes to an error or to a valid state, never a panic. A
-// decoded state is canonical (re-encodes to the input), behaves as a
-// lattice element and has a finite list.
 func FuzzStateUnmarshal(f *testing.F) {
 	s := rga.New()
 	f.Add(enc(f, s))
@@ -347,9 +319,6 @@ func FuzzStateUnmarshal(f *testing.F) {
 	})
 }
 
-// Diff (crdt.Differ, the RR rule of tech.md §6.3): x ⊔ diff(d, x) = x ⊔ d,
-// diff(d, x) ⊑ d, it holds nothing x has, so diffing it again changes
-// nothing, it is bottom exactly when d ⊑ x, and d and x stay unchanged.
 func TestDiff(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		snaps := genSnapshots(t)
@@ -371,17 +340,12 @@ func TestDiff(t *testing.T) {
 	})
 }
 
-// Restrict (tech.md §22.9): s.Restrict(r) ⊑ s; restricting twice changes
-// nothing; for a reachable s the join of the parts of every replica is s.
-// The part of r holds no node of another replica, so restricting it to
-// another replica leaves only the tombstones, and it holds every tombstone.
-// Restrict changes nothing in s and shares nothing with it.
 func TestRestrict(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		snaps := genSnapshots(t)
 		s := pick(t, snaps, "s")
 		before := enc(t, s)
-		tombstones := s.Restrict(0) // the relay creates no node
+		tombstones := s.Restrict(0)
 		all := rga.New()
 		for r := clock.ReplicaID(0); r <= maxReplicas+1; r++ {
 			p := s.Restrict(r)

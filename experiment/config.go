@@ -22,11 +22,8 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/workload"
 )
 
-// ErrConfig is wrapped by every error caused by the experiment config. The
-// CLI maps it to exit code 2.
 var ErrConfig = errors.New("invalid config")
 
-// Config is an experiment config (tech.md §12.1).
 type Config struct {
 	Name           string              `yaml:"name"`
 	Description    string              `yaml:"description"`
@@ -34,7 +31,7 @@ type Config struct {
 	Mode           []string            `yaml:"mode"`
 	Topology       []string            `yaml:"topology"`
 	Seeds          int                 `yaml:"seeds"`
-	Sweep          map[string][]string `yaml:"sweep"` // key → values; points are the cartesian product
+	Sweep          map[string][]string `yaml:"sweep"`
 	Replicas       int                 `yaml:"replicas"`
 	Network        Network             `yaml:"network"`
 	Offline        Offline             `yaml:"offline"`
@@ -43,28 +40,18 @@ type Config struct {
 	Baseline       Baseline            `yaml:"baseline"`
 	Heal           Heal                `yaml:"heal"`
 	SampleInterval Duration            `yaml:"sample_interval"`
-	// Series lists the series metrics written to series.csv; nil means
-	// all of them (tech.md §12.1).
-	Series *[]string `yaml:"series"`
-	// Report is read only by crdtsim report (tech.md §12.2).
-	Report report.Spec `yaml:"report"`
+	Series         *[]string           `yaml:"series"`
+	Report         report.Spec         `yaml:"report"`
 
-	// Set by the sweep keys of the same names, which have no config field
-	// (tech.md §12.1).
 	deleteRatio, moveRatio ratio
-	// point names the values of a sweep point, "replicas=4 loss=0.1"; empty
-	// for a config without sweep.
-	point string
+	point                  string
 }
 
-// ratio is the share of a group of ops in each kind's mix, set by a sweep
-// point.
 type ratio struct {
 	set bool
 	v   float64
 }
 
-// label is the CSV column of the ratio: empty unless a sweep point set it.
 func (r ratio) label() string {
 	if !r.set {
 		return ""
@@ -72,7 +59,6 @@ func (r ratio) label() string {
 	return metrics.FormatValue(r.v)
 }
 
-// Network is the network model of section 8.2.
 type Network struct {
 	Latency    Latency     `yaml:"latency"`
 	Loss       float64     `yaml:"loss"`
@@ -80,21 +66,17 @@ type Network struct {
 	Partitions []Partition `yaml:"partitions"`
 }
 
-// Latency is base + Exp(jitter) per message.
 type Latency struct {
 	Base   Duration `yaml:"base"`
 	Jitter Duration `yaml:"jitter"`
 }
 
-// Partition splits the nodes into groups during [From, To). Groups list node
-// IDs, 0 being the relay; the unlisted nodes form one more group (§8.3).
 type Partition struct {
 	From   Duration `yaml:"from"`
 	To     Duration `yaml:"to"`
 	Groups [][]int  `yaml:"groups"`
 }
 
-// Offline holds the disconnect model of section 8.3.
 type Offline struct {
 	FlapOnlineMean      Duration `yaml:"flap_online_mean"`
 	FlapOfflineMean     Duration `yaml:"flap_offline_mean"`
@@ -103,45 +85,34 @@ type Offline struct {
 	LongOfflineDuration Duration `yaml:"long_offline_duration"`
 }
 
-// Sync holds the anti-entropy parameters.
 type Sync struct {
 	Interval            Duration `yaml:"interval"`
 	Fanout              int      `yaml:"fanout"`
 	DeltaBufferMaxBytes int      `yaml:"delta_buffer_max_bytes"`
 }
 
-// Workload holds the trace parameters of section 7.
 type Workload struct {
-	OpsPerReplica int `yaml:"ops_per_replica"`
-	// OpsPerHour, if positive, replaces OpsPerReplica by a constant rate
-	// over the window (tech.md §12.1).
-	OpsPerHour float64  `yaml:"ops_per_hour"`
-	Duration   Duration `yaml:"duration"`
-	// UntilBack ends the window when the long-offline devices return.
-	UntilBack bool               `yaml:"until_back"`
-	Mix       map[string]float64 `yaml:"mix"`
-	KeySpace  int                `yaml:"key_space"`
-	ValueSize int                `yaml:"value_size"`
+	OpsPerReplica int                `yaml:"ops_per_replica"`
+	OpsPerHour    float64            `yaml:"ops_per_hour"`
+	Duration      Duration           `yaml:"duration"`
+	UntilBack     bool               `yaml:"until_back"`
+	Mix           map[string]float64 `yaml:"mix"`
+	KeySpace      int                `yaml:"key_space"`
+	ValueSize     int                `yaml:"value_size"`
 }
 
-// Baseline holds the parameters of the naive LWW baseline (section 9).
 type Baseline struct {
-	Granularity string   `yaml:"granularity"` // document | record
+	Granularity string   `yaml:"granularity"`
 	MaxSkew     Duration `yaml:"max_skew"`
 }
 
-// Heal holds the heal phase parameters of section 8.5.
 type Heal struct {
 	Clean bool     `yaml:"clean"`
 	Max   Duration `yaml:"max"`
 }
 
-// Duration is a non-negative model duration in milliseconds, written as a Go
-// duration string with an optional leading day count: "90s", "72h", "3d",
-// "1d12h", or "0".
 type Duration int64
 
-// UnmarshalYAML parses a duration scalar.
 func (d *Duration) UnmarshalYAML(n *yaml.Node) error {
 	if n.Kind != yaml.ScalarNode {
 		return fmt.Errorf("line %d: duration must be a scalar", n.Line)
@@ -154,7 +125,6 @@ func (d *Duration) UnmarshalYAML(n *yaml.Node) error {
 	return nil
 }
 
-// ParseDuration parses a duration as in Duration and returns milliseconds.
 func ParseDuration(s string) (int64, error) {
 	var days int64
 	rest := s
@@ -178,7 +148,6 @@ func ParseDuration(s string) (int64, error) {
 	return days*24*3_600_000 + d.Milliseconds(), nil
 }
 
-// LoadFile reads and validates the config at path.
 func LoadFile(path string) (*Config, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -192,8 +161,6 @@ func LoadFile(path string) (*Config, error) {
 	return c, nil
 }
 
-// Load reads and validates a config. Unknown keys are errors, so a typo
-// cannot silently fall back to a default.
 func Load(r io.Reader) (*Config, error) {
 	dec := yaml.NewDecoder(r)
 	dec.KnownFields(true)
@@ -207,8 +174,6 @@ func Load(r io.Reader) (*Config, error) {
 	return &c, nil
 }
 
-// Names of kinds, modes, topologies and op kinds as written in configs and
-// in the CSV columns.
 var (
 	kindNames = map[string]crdt.Kind{
 		"gcounter": crdt.KindGCounter, "pncounter": crdt.KindPNCounter, "lwwreg": crdt.KindLWWRegister,
@@ -217,8 +182,7 @@ var (
 	}
 	modeNames = map[string]repl.Mode{"state": repl.ModeState, "delta": repl.ModeDelta, "op": repl.ModeOp}
 	topoNames = map[string]sim.Topology{"star": sim.Star, "gossip": sim.Gossip}
-	// kindOps lists the op kinds each implemented CRDT kind accepts.
-	kindOps = map[crdt.Kind][]workload.OpKind{
+	kindOps   = map[crdt.Kind][]workload.OpKind{
 		crdt.KindGCounter:    {workload.OpInc},
 		crdt.KindPNCounter:   {workload.OpInc, workload.OpDec},
 		crdt.KindLWWRegister: {workload.OpSet},
@@ -230,15 +194,11 @@ var (
 	}
 )
 
-// Implemented so far; the rest of the schema is parsed and rejected with a
-// clear message until the simulator supports it.
 var (
 	supportedModes = []string{"state", "delta", "op"}
 	supportedTopos = []string{"star", "gossip"}
 )
 
-// validate checks every sweep point of c against every config rule, so a
-// sweep never starts a run that a config error would stop halfway.
 func (c *Config) validate() error {
 	if err := c.Report.Validate(); err != nil {
 		return err
@@ -270,16 +230,12 @@ func (c *Config) validate() error {
 	return nil
 }
 
-// sweepKey is one key of the sweep table of tech.md §12.1: how a value is
-// parsed and which part of the config it sets.
 type sweepKey struct {
 	name  string
 	parse func(string) (any, error)
 	apply func(*Config, any)
 }
 
-// sweepKeys is in the order of the table, which is the order points are
-// enumerated in.
 var sweepKeys = []sweepKey{
 	{"replicas", parseInt, func(c *Config, v any) { c.Replicas = v.(int) }},
 	{"ops_per_replica", parseInt, func(c *Config, v any) { c.Workload.OpsPerReplica = v.(int) }},
@@ -300,10 +256,6 @@ func parseDuration(s string) (any, error) {
 	return Duration(ms), err
 }
 
-// points returns the sweep points of c: the cartesian product of the sweep
-// lists, keys in table order, values in the listed order. Each point is a
-// copy of c with its values applied and no sweep. It is computed from the
-// current fields, so a config changed after Load sweeps its new values.
 func (c *Config) points() ([]*Config, error) {
 	for _, name := range slices.Sorted(maps.Keys(c.Sweep)) {
 		if !slices.ContainsFunc(sweepKeys, func(k sweepKey) bool { return k.name == name }) {
@@ -349,11 +301,8 @@ func (c *Config) points() ([]*Config, error) {
 	return pts, nil
 }
 
-// seriesMetrics are the series of tech.md §10 that the simulator samples.
 var seriesMetrics = []string{"overhead_per_elem", "tombstone_bytes", "tombstone_ratio", "tombstones", "traffic_bytes", "traffic_msgs"}
 
-// checkSeries requires known, distinct series metrics, and every chart over
-// model time to draw a metric that is written.
 func (c *Config) checkSeries() error {
 	if c.Series != nil {
 		for i, m := range *c.Series {
@@ -373,13 +322,10 @@ func (c *Config) checkSeries() error {
 	return nil
 }
 
-// keepsSeries reports whether series.csv gets the series metric m.
 func (c *Config) keepsSeries(m string) bool {
 	return c.Series == nil || slices.Contains(*c.Series, m)
 }
 
-// resolveWorkload sets the window and the op count of a sweep point from
-// until_back and ops_per_hour, after its sweep values are applied.
 func (c *Config) resolveWorkload() {
 	if c.Workload.UntilBack {
 		c.Workload.Duration = c.Offline.LongOfflineStart + c.Offline.LongOfflineDuration
@@ -389,7 +335,6 @@ func (c *Config) resolveWorkload() {
 	}
 }
 
-// validatePoint checks one sweep point, or a config without sweep.
 func (c *Config) validatePoint() error {
 	if c.Name == "" {
 		return errors.New("name is empty")
@@ -451,9 +396,6 @@ func (c *Config) validatePoint() error {
 	return c.checkMix()
 }
 
-// checkBaseline requires the baseline (tech.md §9) to have state mode in
-// the mode list, its only mode, and a granularity, and its settings to have
-// a baseline to apply to. Its combinations with other modes are skipped.
 func (c *Config) checkBaseline() error {
 	has := slices.Contains(c.Kind, "baseline")
 	switch {
@@ -469,9 +411,6 @@ func (c *Config) checkBaseline() error {
 	return nil
 }
 
-// checkOffline validates the disconnect model of §8.3. A parameter that
-// would have no effect is an error too, so a config never runs with a
-// setting silently ignored.
 func (c *Config) checkOffline() error {
 	o := c.Offline
 	switch {
@@ -489,9 +428,6 @@ func (c *Config) checkOffline() error {
 	return nil
 }
 
-// checkPartitions requires non-empty intervals in ascending order without
-// overlaps, and groups of node IDs 0..replicas (0 is the relay) with no ID
-// listed twice in one partition (§8.3).
 func (c *Config) checkPartitions() error {
 	for i, p := range c.Network.Partitions {
 		if p.From >= p.To {
@@ -516,10 +452,6 @@ func (c *Config) checkPartitions() error {
 	return nil
 }
 
-// checkMix requires known op names, finite non-negative weights with a
-// positive total, a configured kind for every op with a positive weight, an
-// op for every kind, the groups the ratios of the point rescale, and a key
-// space for the ops that draw an element or key from it (tech.md §7, §12.1).
 func (c *Config) checkMix() error {
 	var total float64
 	for _, name := range slices.Sorted(maps.Keys(c.Workload.Mix)) {
@@ -554,7 +486,6 @@ func (c *Config) checkMix() error {
 	return nil
 }
 
-// Op groups whose share in a kind's mix a sweep point can set (§12.1).
 const (
 	restOps = iota
 	removingOps
@@ -571,12 +502,6 @@ func opGroup(op workload.OpKind) int {
 	return restOps
 }
 
-// kindMix returns the mix a kind runs: the ops of workload.mix with a
-// positive weight that the kind accepts. If the point sets delete_ratio or
-// move_ratio, the removing or move ops get that total weight and the ops of
-// no set group the rest, each group keeping its relative weights (§12.1).
-// Without a ratio the weights stay as written, so a kind that accepts every
-// op of the mix runs the trace of the whole mix.
 func (c *Config) kindMix(kind string) (map[workload.OpKind]float64, error) {
 	accepts := kindOps[kindNames[kind]]
 	mix := map[workload.OpKind]float64{}
@@ -596,14 +521,13 @@ func (c *Config) kindMix(kind string) (map[workload.OpKind]float64, error) {
 		}
 		return restOps
 	}
-	// An unset ratio is 0, and the rest is computed like the sum that
-	// validatePoint bounds by 1, so it is never negative.
+	// an unset ratio is 0, and the rest is computed like the sum that
+	// validatePoint bounds by 1, so it is never negative
 	share := [3]float64{
 		restOps:     1 - (c.deleteRatio.v + c.moveRatio.v),
 		removingOps: c.deleteRatio.v,
 		moveOps:     c.moveRatio.v,
 	}
-	// Summed in op order: a float sum must not depend on map iteration.
 	var weight [3]float64
 	for _, op := range slices.Sorted(maps.Keys(mix)) {
 		weight[group(op)] += mix[op]

@@ -11,7 +11,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/server/store"
 )
 
-// fakeAdminStore keeps users in memory and counts the calls.
 type fakeAdminStore struct {
 	users   map[string]store.User
 	updates []store.UserPatch
@@ -65,7 +64,6 @@ func (f *fakeAdminStore) UpdateUser(_ context.Context, id int64, p store.UserPat
 
 func (f *fakeAdminStore) Close() { f.closed++ }
 
-// phcPrefix is the start of the PHC string of tech.md §22.7.
 var phcPrefix = regexp.MustCompile(`^\$argon2id\$v=19\$m=19456,t=2,p=1\$`)
 
 func runAdminWith(t *testing.T, st *fakeAdminStore, env map[string]string, stdin string, args ...string) (int, string, string) {
@@ -78,8 +76,6 @@ func runAdminWith(t *testing.T, st *fakeAdminStore, env map[string]string, stdin
 	return code, stdout.String(), stderr.String()
 }
 
-// TestAdminInvalidInput: every invalid input is exit 2, never opens the
-// database and never prints the password (tech.md §22.5).
 func TestAdminInvalidInput(t *testing.T) {
 	const pw = "s3cret-password"
 	tests := []struct {
@@ -173,7 +169,6 @@ func TestAdminPassword(t *testing.T) {
 	if len(st.updates) != 1 || st.updates[0].PasswordHash == nil || st.updates[0].Admin != nil || st.updates[0].Disabled != nil {
 		t.Fatalf("updates %+v, want one password change", st.updates)
 	}
-	// keep = nil: the command keeps no session of the user.
 	if st.keeps[0] != nil {
 		t.Error("admin password keeps a session")
 	}
@@ -198,8 +193,6 @@ func TestAdminDatabaseUnreachable(t *testing.T) {
 	}
 }
 
-// TestAdminRealStoreUnreachable runs admin through run and the real store:
-// a refused connection is exit 1 and no password leaks.
 func TestAdminRealStoreUnreachable(t *testing.T) {
 	const dbSecret, userSecret = "pw-31c5", "user-pw-8e1f"
 	env := map[string]string{"DB_HOST": "127.0.0.1", "DB_PASSWORD_FILE": writeFile(t, dbSecret)}

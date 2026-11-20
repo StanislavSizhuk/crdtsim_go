@@ -16,18 +16,16 @@ func varint(v int64) []byte {
 	return w.Data()
 }
 
-// T10, examples from the definition in tech.md §5.4: the value is
-// sum(P) − sum(N), and Join is componentwise.
 func TestValueExamples(t *testing.T) {
 	type step struct {
-		replica int // index into the replicas of the example
+		replica int
 		dec     bool
 		n       uint64
 	}
 	tests := []struct {
 		name  string
 		steps []step
-		syncs bool // join all replicas into replica 0 at the end
+		syncs bool
 		want  int64
 	}{
 		{name: "empty", want: 0},
@@ -62,8 +60,6 @@ func TestValueExamples(t *testing.T) {
 	}
 }
 
-// A delta carries the replica's new total of P or N, not the step, so
-// joining it twice or late is harmless.
 func TestDeltas(t *testing.T) {
 	s := pncounter.New()
 	s.Inc(1, 2)
@@ -80,9 +76,6 @@ func TestDeltas(t *testing.T) {
 	}
 }
 
-// Join is the maximum per replica in each component, not a sum: merging a
-// copy that already holds an update does not count it twice, and a
-// decrement is not cancelled by an increment of the same replica.
 func TestJoinIsComponentwiseMaximum(t *testing.T) {
 	a := pncounter.New()
 	a.Inc(1, 3)
@@ -96,7 +89,6 @@ func TestJoinIsComponentwiseMaximum(t *testing.T) {
 	}
 }
 
-// The value is int64(sum(P) − sum(N)) modulo 2^64 (tech.md §5.4).
 func TestValueWraps(t *testing.T) {
 	s := pncounter.New()
 	s.Inc(1, math.MaxInt64)
@@ -140,7 +132,6 @@ func TestCloneIsDeep(t *testing.T) {
 	}
 }
 
-// The state is P, then N, each as a version vector (tech.md §5.4).
 func TestEncodingLayout(t *testing.T) {
 	s := pncounter.New()
 	s.Inc(2, 3)
@@ -171,8 +162,6 @@ func TestStats(t *testing.T) {
 	}
 }
 
-// An update that wraps the replica's own entry would make the mutator
-// deflationary, so it is an invariant violation.
 func TestOverflowPanics(t *testing.T) {
 	for name, mut := range map[string]func(*pncounter.State, uint64){
 		"Inc": func(s *pncounter.State, n uint64) { s.Inc(1, n) },

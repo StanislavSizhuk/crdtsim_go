@@ -22,9 +22,6 @@ func genGranularity(t *rapid.T) baseline.Granularity {
 	return rapid.SampledFrom([]baseline.Granularity{baseline.Document, baseline.Record}).Draw(t, "granularity")
 }
 
-// device issues writes the way the baseline adapter does: every write is
-// stamped with the model time plus the device's fixed clock skew, and the
-// device's next dot.
 type device struct {
 	d    *baseline.LWWDoc
 	id   clock.ReplicaID
@@ -37,8 +34,6 @@ func (v *device) next(now int64) baseline.TS {
 	return baseline.TS{Phys: now + v.skew, Dot: clock.Dot{Replica: v.id, Counter: v.dots}}
 }
 
-// genSnapshots runs a random history of devices with skewed clocks in one
-// granularity and returns a copy of every device state after every step.
 func genSnapshots(t *rapid.T) []*baseline.LWWDoc {
 	g := genGranularity(t)
 	n := rapid.IntRange(1, maxReplicas).Draw(t, "replicas")
@@ -83,9 +78,6 @@ func pick(t *rapid.T, snaps []*baseline.LWWDoc, label string) *baseline.LWWDoc {
 	return snaps[rapid.IntRange(0, len(snaps)-1).Draw(t, label)].Clone()
 }
 
-// mutator is one random op, drawn once and replayable on several copies of
-// a state. Its dot is from a device no history uses, so it is fresh in
-// every state; its clock reading may lie below the state's timestamps.
 type mutator struct {
 	kind    int
 	pos, to float64
@@ -108,8 +100,6 @@ func genMutator(t *rapid.T) mutator {
 	}
 }
 
-// apply runs the mutator on s and returns its delta, or nil for an op on
-// the empty list, which does not apply.
 func (m mutator) apply(t *rapid.T, s *baseline.LWWDoc) *baseline.LWWDoc {
 	recs := s.Records()
 	n := len(recs)
@@ -148,7 +138,7 @@ func equalStates(t interface{ Fatalf(string, ...any) }, a, b *baseline.LWWDoc) b
 	return bytes.Equal(enc(t, a), enc(t, b))
 }
 
-func TestT1Commutativity(t *testing.T) {
+func TestCommutativity(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := genSnapshots(t)
 		a, b := pick(t, s, "a"), pick(t, s, "b")
@@ -158,7 +148,7 @@ func TestT1Commutativity(t *testing.T) {
 	})
 }
 
-func TestT2Associativity(t *testing.T) {
+func TestAssociativity(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := genSnapshots(t)
 		a, b, c := pick(t, s, "a"), pick(t, s, "b"), pick(t, s, "c")
@@ -168,7 +158,7 @@ func TestT2Associativity(t *testing.T) {
 	})
 }
 
-func TestT3Idempotence(t *testing.T) {
+func TestIdempotence(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		a := pick(t, genSnapshots(t), "a")
 		if !equalStates(t, join(a, a), a) {
@@ -177,7 +167,6 @@ func TestT3Idempotence(t *testing.T) {
 	})
 }
 
-// Join must not change or retain its argument.
 func TestJoinLeavesArgumentAlone(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := genSnapshots(t)
@@ -185,7 +174,7 @@ func TestJoinLeavesArgumentAlone(t *testing.T) {
 		before := enc(t, b)
 		a.Join(b)
 		m := genMutator(t)
-		m.ts.Phys = math.MaxInt64 // later than everything, so it changes a
+		m.ts.Phys = math.MaxInt64
 		m.apply(t, a)
 		for i := uint64(1); len(a.Records()) > 0; i++ {
 			a.DeleteRecord(0, baseline.TS{Phys: math.MaxInt64, Dot: clock.Dot{Replica: maxReplicas + 2, Counter: i}})
@@ -196,7 +185,7 @@ func TestJoinLeavesArgumentAlone(t *testing.T) {
 	})
 }
 
-func TestT4Inflation(t *testing.T) {
+func TestInflation(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := pick(t, genSnapshots(t), "s")
 		m := s.Clone()
@@ -209,13 +198,13 @@ func TestT4Inflation(t *testing.T) {
 	})
 }
 
-func TestT5DeltaCorrectness(t *testing.T) {
+func TestDeltaCorrectness(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := pick(t, genSnapshots(t), "s")
 		full := s.Clone()
 		delta := genMutator(t).apply(t, full)
 		if delta == nil {
-			return // the op does not apply; T4 checks it changed nothing
+			return
 		}
 		j := join(s, delta)
 		if !equalStates(t, full, j) || !bytes.Equal(full.ValueBytes(), j.ValueBytes()) {
@@ -224,7 +213,7 @@ func TestT5DeltaCorrectness(t *testing.T) {
 	})
 }
 
-func TestT6OrderConsistency(t *testing.T) {
+func TestOrderConsistency(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := genSnapshots(t)
 		a, b := pick(t, s, "a"), pick(t, s, "b")
@@ -234,9 +223,7 @@ func TestT6OrderConsistency(t *testing.T) {
 	})
 }
 
-// T7: Decode(Encode(s)) == s, and equal states (a ⊑ b and b ⊑ a) encode to
-// equal bytes while different states do not.
-func TestT7Codec(t *testing.T) {
+func TestCodec(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := genSnapshots(t)
 		a, b := pick(t, s, "a"), pick(t, s, "b")
@@ -254,9 +241,6 @@ func TestT7Codec(t *testing.T) {
 	})
 }
 
-// Stats on every reachable state: Live is the number of visible records,
-// and only Record granularity keeps tombstones, whose bytes are those of
-// the deleted entries (tech.md §5.3, §9).
 func TestStatsOfHistories(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		for _, s := range genSnapshots(t) {
@@ -279,7 +263,7 @@ func TestUnmarshalRejectsCorruptInput(t *testing.T) {
 	doc, rec := byte(baseline.Document), byte(baseline.Record)
 	key := func(f float64) []byte { return uvarint(math.Float64bits(f)) }
 	cat := func(parts ...[]byte) []byte { return bytes.Join(parts, nil) }
-	// An entry of record "a": ts (phys 1, dot 1.1), live, then key and fields.
+	// an entry of record "a": ts (phys 1, dot 1.1), live, then key and fields
 	entry := func(id string, k []byte, fields ...byte) []byte {
 		return cat([]byte{byte(len(id))}, []byte(id), []byte{2, 1, 1, 0}, k, fields)
 	}
@@ -324,16 +308,12 @@ func TestUnmarshalRejectsCorruptInput(t *testing.T) {
 	}
 }
 
-// uvarint returns the uvarint encoding of x.
 func uvarint(x uint64) []byte {
 	var w codec.Writer
 	w.Uvarint(x)
 	return w.Data()
 }
 
-// T8: any input decodes to an error or to a valid state, never a panic. A
-// decoded state is canonical (re-encodes to the input) and behaves as a
-// lattice element.
 func FuzzStateUnmarshal(f *testing.F) {
 	for _, g := range []baseline.Granularity{baseline.Document, baseline.Record} {
 		f.Add(enc(f, baseline.New(g)))

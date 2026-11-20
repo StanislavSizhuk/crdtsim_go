@@ -8,8 +8,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
 )
 
-// validateFaults checks the offline and partition parameters that do not
-// depend on the devices.
 func (c Config) validateFaults() error {
 	switch {
 	case c.FlapOnlineMean < 0, c.FlapOfflineMean < 0:
@@ -32,18 +30,11 @@ func (c Config) validateFaults() error {
 	return nil
 }
 
-// scheduleFaults sets up the offline model of tech.md §8.3. It chooses the
-// long-offline devices and then draws the first flap of every device, both
-// from the offline stream and in this order, so the offline schedule depends
-// only on the seed and these parameters. Nothing starts at or after t_heal:
-// the heal phase has every device online and no partition.
 func (s *run) scheduleFaults() error {
 	s.flapOff = make([]bool, len(s.nodes))
 	s.longOff = make([]bool, len(s.nodes))
 	s.longDevice = make([]bool, len(s.nodes))
 
-	// A partial Fisher-Yates shuffle of the device indices picks k of them;
-	// the relay is always online.
 	var chosen []int
 	for i := range s.nodes {
 		if i != s.relay {
@@ -63,7 +54,7 @@ func (s *run) scheduleFaults() error {
 			s.queue.push(event{at: start + s.cfg.LongOfflineDuration, kind: evConn, node: i, conn: longEnd})
 			s.longDevice[i] = true
 		}
-		// The heal phase brings the devices back early (tech.md §10, M3).
+		// the heal phase brings the devices back early
 		s.catchup = k > 0
 		s.back = min(start+s.cfg.LongOfflineDuration, s.heal)
 	}
@@ -83,8 +74,8 @@ func (s *run) scheduleFaults() error {
 			return fmt.Errorf("sim: partition %d: %w", j, err)
 		}
 		s.groups[j] = g
-		// Partitions do not overlap, so the end of one is pushed before a
-		// start at the same time and pops first.
+		// partitions do not overlap, so the end of one is pushed before a start at
+		// the same time and pops first
 		if p.From < s.heal {
 			s.queue.push(event{at: p.From, kind: evPartition, part: j})
 			s.queue.push(event{at: p.To, kind: evPartition, part: -1})
@@ -93,10 +84,6 @@ func (s *run) scheduleFaults() error {
 	return nil
 }
 
-// partitionGroups returns the group of every node during p: k+1 for the
-// nodes of p.Groups[k] and 0 for the implicit group of unlisted nodes, the
-// relay included unless listed. ID 0 stands for the relay and has no effect
-// in a run without one.
 func (s *run) partitionGroups(p Partition) ([]int, error) {
 	g := make([]int, len(s.nodes))
 	seen := map[clock.ReplicaID]bool{}
@@ -116,8 +103,6 @@ func (s *run) partitionGroups(p Partition) ([]int, error) {
 	return g, nil
 }
 
-// scheduleFlap draws the length of device i's flap period that starts at
-// now and schedules its end, unless the end falls into the heal phase.
 func (s *run) scheduleFlap(i int, now, mean int64) {
 	at := now + int64(s.offline.ExpFloat64()*float64(mean))
 	if at < s.heal {
@@ -125,7 +110,6 @@ func (s *run) scheduleFlap(i int, now, mean int64) {
 	}
 }
 
-// connect applies one connection change of a device.
 func (s *run) connect(ev event) {
 	switch ev.conn {
 	case flapToggle:
@@ -143,15 +127,10 @@ func (s *run) connect(ev event) {
 	}
 }
 
-// online reports whether node i is online at now: always in the heal phase,
-// otherwise unless it is in a flap-offline or its long-offline period. The
-// relay has neither, so it is always online.
 func (s *run) online(i int, now int64) bool {
 	return now >= s.heal || !(s.flapOff[i] || s.longOff[i])
 }
 
-// apart reports whether nodes a and b are in different groups of the active
-// partition. The heal phase has no partition.
 func (s *run) apart(a, b int, now int64) bool {
 	return s.group != nil && now < s.heal && s.group[a] != s.group[b]
 }

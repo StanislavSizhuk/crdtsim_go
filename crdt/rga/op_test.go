@@ -45,20 +45,14 @@ func opValues(l *rga.OpList) []string {
 	return out
 }
 
-// opReplica runs one history in both variants side by side: the lattice and
-// the op list with its log of applied ops, and one clock.
 type opReplica struct {
 	st    *rga.State
 	op    *rga.OpList
 	clock *clock.LamportClock
-	log   []int // indices into the opHistory's ops, in apply order
+	log   []int
 	has   map[int]bool
 }
 
-// opHistory is a run of inserts, deletes, moves and merges on several
-// replicas. A merge of j into i joins the states and delivers to i the ops
-// of j's log it has not applied, in j's log order, which is causal
-// delivery.
 type opHistory struct {
 	reps []*opReplica
 	ops  [][]byte
@@ -85,10 +79,6 @@ func (h *opHistory) merge(t fataler, i, j int) {
 	to.clock.Observe(to.st.MaxTime())
 }
 
-// genOpHistory runs a random history. After every step the replica shows the
-// same list in both variants (D3): inserts land at the asked index in both,
-// and the op list's view, kept up to date as ops apply, matches a rebuilt
-// one.
 func genOpHistory(t *rapid.T) *opHistory {
 	h := &opHistory{}
 	for i := range rapid.IntRange(1, maxReplicas).Draw(t, "replicas") {
@@ -140,8 +130,6 @@ func genOpHistory(t *rapid.T) *opHistory {
 	return h
 }
 
-// genOp returns the body of a random op issued on l, which does not apply
-// it; inserts and moves get the node ID id. An empty list only inserts.
 func genOp(t *rapid.T, l *rga.OpList, label string, id clock.Lamport) []byte {
 	n := l.Len()
 	switch rapid.IntRange(0, 2).Draw(t, label+" kind") {
@@ -157,10 +145,7 @@ func genOp(t *rapid.T, l *rga.OpList, label string, id clock.Lamport) []byte {
 	return l.InsertAt(rapid.IntRange(0, n).Draw(t, label+" at"), []byte(label), id)
 }
 
-// T9: concurrent ops generated from the same state commute: inserts with
-// concurrent IDs at any position, deletes and moves, of the same element
-// or not.
-func TestT9ConcurrentOpsCommute(t *testing.T) {
+func TestConcurrentOpsCommute(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		h := genOpHistory(t)
 		s := h.reps[rapid.IntRange(0, len(h.reps)-1).Draw(t, "state")].op
@@ -178,8 +163,6 @@ func TestT9ConcurrentOpsCommute(t *testing.T) {
 	})
 }
 
-// D3 on the type level: every replica of a history holds the same nodes
-// and tombstones in both variants; tombstones stay in op mode (D4).
 func TestOpAndStateAgree(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		h := genOpHistory(t)
@@ -191,8 +174,6 @@ func TestOpAndStateAgree(t *testing.T) {
 	})
 }
 
-// A mutator of the op variant only produces the op (tech.md §5.3), and the
-// mutators keep the panics of the state variant.
 func TestOpMutators(t *testing.T) {
 	l := rga.NewOpList()
 	ins := l.InsertAt(0, []byte("a"), clock.Lamport{Time: 1, Replica: 1})
@@ -227,8 +208,6 @@ func TestOpMutators(t *testing.T) {
 	}
 }
 
-// Two concurrent moves of one element leave two copies in the op variant
-// too (D6).
 func TestOpConcurrentMovesDuplicate(t *testing.T) {
 	l := rga.NewOpList()
 	mustApply(t, l, l.InsertAt(0, []byte("a"), clock.Lamport{Time: 1, Replica: 1}))
@@ -242,7 +221,6 @@ func TestOpConcurrentMovesDuplicate(t *testing.T) {
 	}
 }
 
-// T7 for the op bodies of tech.md §5.4.
 func TestOpEncoding(t *testing.T) {
 	from, nid, origin := clock.Lamport{Time: 2, Replica: 3}, clock.Lamport{Time: 5, Replica: 1}, clock.Lamport{Time: 4, Replica: 2}
 	v := []byte("val")
@@ -290,7 +268,7 @@ func TestApplyOpRejectsCorruptBody(t *testing.T) {
 		enc(rga.InsertOp{ID: clock.Lamport{Replica: 1}}),
 		enc(rga.InsertOp{ID: clock.Lamport{Time: 2, Replica: 1}, Origin: clock.Lamport{Time: 2, Replica: 2}}),
 		enc(rga.InsertOp{ID: clock.Lamport{Time: 2, Replica: 1}, Origin: clock.Lamport{Replica: 2}}),
-		enc(rga.InsertOp{ID: clock.Lamport{Time: 1, Replica: 1}, Value: []byte("b")}), // the ID names node a
+		enc(rga.InsertOp{ID: clock.Lamport{Time: 1, Replica: 1}, Value: []byte("b")}),
 		enc(rga.DeleteOp{}),
 		enc(rga.MoveOp{From: clock.Lamport{Time: 3, Replica: 1}, ID: clock.Lamport{Time: 3, Replica: 2}}),
 		enc(rga.MoveOp{From: clock.Lamport{Time: 1, Replica: 1}, ID: clock.Lamport{Time: 1, Replica: 1}, Value: []byte("b")}),
@@ -305,7 +283,6 @@ func TestApplyOpRejectsCorruptBody(t *testing.T) {
 	}
 }
 
-// T8 for the op variant: any input is an error or applies; never a panic.
 func FuzzOpDecode(f *testing.F) {
 	l := rga.NewOpList()
 	ins := l.InsertAt(0, []byte("a"), clock.Lamport{Time: 1, Replica: 1})

@@ -12,12 +12,8 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/server/store"
 )
 
-// lookupFunc reads one environment variable, as os.LookupEnv does. Tests pass
-// a map instead of changing the process environment.
 type lookupFunc func(name string) (string, bool)
 
-// configError is an invalid or missing variable; it maps to exit code 2 and
-// names the variable (tech.md §22.4).
 type configError struct {
 	name string
 	msg  string
@@ -25,9 +21,8 @@ type configError struct {
 
 func (e *configError) Error() string { return e.name + ": " + e.msg }
 
-// env reads variables with defaults. An unset variable takes its default; a
-// set but empty one is an error, since compose passes an empty value when a
-// substitution is missing.
+// env treats a set but empty variable as an error: compose passes an empty
+// value when a substitution is missing.
 type env struct {
 	lookup lookupFunc
 }
@@ -55,7 +50,6 @@ func (e env) int(name string, def, lo, hi int) (int, error) {
 	return n, nil
 }
 
-// loadDBConfig reads the DB_* variables and the password file.
 func loadDBConfig(lookup lookupFunc) (store.Config, error) {
 	e := env{lookup}
 	var c store.Config
@@ -79,9 +73,8 @@ func loadDBConfig(lookup lookupFunc) (store.Config, error) {
 	return c, nil
 }
 
-// readPassword strips trailing newlines, as the postgres image entrypoint does
-// with POSTGRES_PASSWORD_FILE, so both sides see the same password. The
-// error never contains the file content.
+// readPassword strips trailing newlines like the postgres entrypoint does,
+// so both sides see the same password.
 func readPassword(file string) (string, error) {
 	b, err := os.ReadFile(file)
 	if err != nil {
@@ -97,8 +90,6 @@ func readPassword(file string) (string, error) {
 	return pw, nil
 }
 
-// loadServeConfig reads the serve variables of tech.md §22.4 other than the
-// database ones.
 func loadServeConfig(lookup lookupFunc) (server.Config, error) {
 	e := env{lookup}
 	var c server.Config
@@ -137,10 +128,6 @@ func validPort(p string) bool {
 	return err == nil && n >= 0 && n <= 65535
 }
 
-// parseOrigin accepts https://host[:port] with an optional trailing slash and
-// returns it in the form a browser sends in Origin: lowercase, no slash
-// (tech.md §22.4, §22.7). Anything else, such as a path, is rejected, since
-// it would never match an Origin header.
 func parseOrigin(s string) (string, error) {
 	bad := fmt.Errorf("must be https://host[:port], got %q", s)
 	u, err := url.Parse(strings.TrimSuffix(s, "/"))

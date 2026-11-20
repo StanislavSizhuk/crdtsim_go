@@ -14,28 +14,19 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/server/store"
 )
 
-// memDB is an in-memory DB with the semantics of the store API of tech.md
-// §22.6, so the HTTP tests (T27) run without PostgreSQL. T28 checks the real
-// store against the same contract.
 type memDB struct {
-	mu       sync.Mutex
-	nextUser int64
-	nextPage int64
-	users    map[int64]store.User
-	sessions map[string]memSession // key: string(token hash)
-	pages    map[int64]memPage
-	grants   map[[2]int64]string // (page, user) → access
-	devices  map[clock.ReplicaID]memDevice
-	// nextReplica is the last issued replica; like the identity column it
-	// never goes back.
-	nextReplica clock.ReplicaID
-	// fail, if set, is returned by every method but Ping.
-	fail error
-	// failCommit and failLoad, if set, are returned by CommitPage and
-	// LoadPage only.
+	mu                   sync.Mutex
+	nextUser             int64
+	nextPage             int64
+	users                map[int64]store.User
+	sessions             map[string]memSession
+	pages                map[int64]memPage
+	grants               map[[2]int64]string
+	devices              map[clock.ReplicaID]memDevice
+	nextReplica          clock.ReplicaID
+	fail                 error
 	failCommit, failLoad error
-	// loads counts the LoadPage calls.
-	loads int
+	loads                int
 }
 
 type memDevice struct {
@@ -113,8 +104,6 @@ func (m *memDB) Users(context.Context) ([]store.User, error) {
 	return us, nil
 }
 
-// enabledAdminsBut counts the enabled admins other than id. The caller
-// holds mu.
 func (m *memDB) enabledAdminsBut(id int64) int {
 	n := 0
 	for _, u := range m.users {
@@ -362,7 +351,6 @@ func (m *memDB) DeleteGrant(_ context.Context, pageID, userID int64) error {
 	return nil
 }
 
-// sessionCount is the number of sessions of user, for tests.
 func (m *memDB) sessionCount(user int64) int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -454,7 +442,6 @@ func (m *memDB) LoadPage(_ context.Context, id int64) (hub.Snapshot, error) {
 	return snap, nil
 }
 
-// errStale is the error of a commit on another epoch or position.
 var errStale = errors.New("memdb: the stored page is not where the commit starts")
 
 func (m *memDB) CommitPage(_ context.Context, id int64, c *hub.Commit) error {
@@ -482,22 +469,18 @@ func (m *memDB) CommitPage(_ context.Context, id int64, c *hub.Commit) error {
 	return nil
 }
 
-// page returns the stored page id, for tests.
 func (m *memDB) page(id int64) memPage {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.pages[id]
 }
 
-// loadCount returns how often LoadPage ran, for tests.
 func (m *memDB) loadCount() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.loads
 }
 
-// setFail makes CommitPage and LoadPage fail with commit and load; nil
-// errors heal them.
 func (m *memDB) setFail(commit, load error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

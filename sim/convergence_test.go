@@ -16,8 +16,6 @@ func hasMetric(res sim.Result, metric string) bool {
 	return slices.ContainsFunc(res.Summary, func(p metrics.Point) bool { return p.Metric == metric })
 }
 
-// m5Run runs n probes, plus a relay probe in a star run, that send to their
-// peers every second, with t_heal at heal and samples every 10 s.
 func m5Run(t *testing.T, cfg sim.Config, n int, heal int64, oracle repl.Oracle) (*ledger, sim.Result) {
 	t.Helper()
 	cfg.SampleInterval = 10_000
@@ -32,17 +30,11 @@ func m5Run(t *testing.T, cfg sim.Config, n int, heal int64, oracle repl.Oracle) 
 	return log, res
 }
 
-// M5 from its definitions (tech.md §10): the run ends at the first sample
-// after t_heal where every device matches the oracle; convergence_ms is the
-// time from t_heal to that sample, convergence_rounds the device rounds
-// from t_heal on per device, the relay's left out, and heal_msgs every
-// message created from t_heal on, the relay's, lost ones and duplicates
-// included.
 func TestM5Converged(t *testing.T) {
 	const n, heal = 4, 25_500
 	for _, topo := range []sim.Topology{sim.Gossip, sim.Star} {
-		// A lost message gets no duplicate, so the two faults are checked
-		// apart: lost messages count once, duplicated ones twice.
+		// a lost message gets no duplicate, so the two faults are checked apart:
+		// lost messages count once, duplicated ones twice
 		for _, f := range []struct{ loss, dup float64 }{{0.3, 0}, {0, 1}} {
 			dup := f.dup
 			t.Run(fmt.Sprintf("topology=%d,loss=%v,dup=%v", topo, f.loss, dup), func(t *testing.T) {
@@ -78,8 +70,6 @@ func TestM5Converged(t *testing.T) {
 	}
 }
 
-// A run that does not converge reports converged 0 and heal_msgs, but no
-// convergence time or rounds (tech.md §10).
 func TestM5NotConverged(t *testing.T) {
 	const n, heal = 4, 25_500
 	cfg := probeCfg
@@ -105,10 +95,6 @@ func TestM5NotConverged(t *testing.T) {
 	}
 }
 
-// A real run: the devices match the oracle when the run ends, and its
-// convergence time and rounds agree with the sync interval: a device runs
-// one round per SyncInterval ± 10%, so the rounds per device lie within the
-// convergence time divided by 1.1 and 0.9 intervals, give or take one.
 func TestM5GCounter(t *testing.T) {
 	s := gcounterSetup(t, 6, 20, 2)
 	cfg := faultyCfg(baseCfg)

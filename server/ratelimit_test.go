@@ -23,7 +23,7 @@ func TestLimiterWindow(t *testing.T) {
 	if l.blocked(last, []string{"other"}) {
 		t.Fatal("an unrelated key is blocked")
 	}
-	// Each failure leaves the window 15 minutes after it.
+	// each failure leaves the window 15 minutes after it
 	if !l.blocked(t0.Add(loginWindow-time.Nanosecond), keys) {
 		t.Fatal("unblocked before the first failure left the window")
 	}
@@ -51,8 +51,6 @@ func TestLimiterPrune(t *testing.T) {
 	}
 }
 
-// TestLimiterBounded: the HTTP layer counts only unblocked keys, so a key
-// never holds more than loginMaxFailures times.
 func TestLimiterBounded(t *testing.T) {
 	f := newFixture(t)
 	for range 3 * loginMaxFailures {

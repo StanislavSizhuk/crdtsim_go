@@ -1,10 +1,3 @@
-// db.js is the IndexedDB database crdtlist of tech.md §22.10:
-//   devices: user id → replica (kept at logout: the replica belongs to the
-//            browser profile);
-//   pages:   "<user id>/<page id>" → {client, title, access, pending};
-//   meta:    "user" → {id, login, admin} of the logged-in user, for an
-//            offline start.
-
 const NAME = 'crdtlist';
 const VERSION = 1;
 
@@ -31,9 +24,7 @@ function open() {
   return opened;
 }
 
-// run executes fn on the stores in one transaction and resolves with its
-// result when the transaction has committed. Writes ask for strict
-// durability: an acknowledged push must survive a crash (§22.10).
+// strict durability: an acked push must survive a crash
 async function run(stores, mode, fn) {
   const db = await open();
   return new Promise((resolve, reject) => {
@@ -51,7 +42,7 @@ async function run(stores, mode, fn) {
 
 const pageKey = (userId, pageId) => `${userId}/${pageId}`;
 
-// userRange holds every key "<userId>/<page id>"; page ids are decimal.
+// every key "<userId>/<page id>", page ids are decimal
 const userRange = (userId) => IDBKeyRange.bound(`${userId}/`, `${userId}/￿`);
 
 export const db = {
@@ -66,7 +57,6 @@ export const db = {
   deletePage: (userId, pageId) => run(['pages'], 'readwrite', (tx) => tx.objectStore('pages').delete(pageKey(userId, pageId))),
   deleteUserPages: (userId) => run(['pages'], 'readwrite', (tx) => tx.objectStore('pages').delete(userRange(userId))),
 
-  /** listPages returns [{id, client, title, access, pending}] of a user. */
   async listPages(userId) {
     const out = [];
     await run(['pages'], 'readonly', (tx) => {

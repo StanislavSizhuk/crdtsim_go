@@ -25,14 +25,12 @@ func mustRemove(t *testing.T, s *orset.State, e string) *orset.State {
 	return d
 }
 
-// T10, add-wins (tech.md §5.4): an add concurrent with a remove of the same
-// element survives the merge, in either merge order.
 func TestConcurrentAddWins(t *testing.T) {
 	a := orset.New()
 	a.Add("x", dot(1, 1))
 	b := a.Clone()
-	a.Add("x", dot(1, 2)) // a adds x again ...
-	mustRemove(t, b, "x") // ... while b removes the x it has seen
+	a.Add("x", dot(1, 2))
+	mustRemove(t, b, "x")
 	if b.Contains("x") {
 		t.Fatal("x is visible right after its remove")
 	}
@@ -49,8 +47,6 @@ func TestConcurrentAddWins(t *testing.T) {
 	}
 }
 
-// A remove that observed every add of an element removes it everywhere; a
-// later add brings it back.
 func TestObservedRemoveAndReAdd(t *testing.T) {
 	a, b := orset.New(), orset.New()
 	a.Add("x", dot(1, 1))
@@ -68,7 +64,6 @@ func TestObservedRemoveAndReAdd(t *testing.T) {
 	}
 }
 
-// Tombstones count removed tags, not removed elements (tech.md §5.4).
 func TestTombstonesCountRemovedTags(t *testing.T) {
 	s := orset.New()
 	s.Add("x", dot(1, 1))
@@ -86,8 +81,6 @@ func TestTombstonesCountRemovedTags(t *testing.T) {
 	}
 }
 
-// A remove without a live tag of the element is not applicable: it returns
-// crdt.ErrNoop and changes nothing.
 func TestRemoveWithoutLiveTagIsNoop(t *testing.T) {
 	s := orset.New()
 	s.Add("x", dot(1, 1))
@@ -104,7 +97,6 @@ func TestRemoveWithoutLiveTagIsNoop(t *testing.T) {
 	}
 }
 
-// The deltas are {Adds: {e: {dot}}} and {Removed: live tags of e}.
 func TestDeltas(t *testing.T) {
 	s := orset.New()
 	add := s.Add("x", dot(3, 1))
@@ -121,8 +113,6 @@ func TestDeltas(t *testing.T) {
 	}
 }
 
-// In delta mode a remove delta can arrive before the add it removes. The
-// tombstone then masks the add when it arrives.
 func TestTombstoneBeforeAdd(t *testing.T) {
 	a := orset.New()
 	add := a.Add("x", dot(1, 1))
@@ -163,8 +153,6 @@ func TestElemsAreSorted(t *testing.T) {
 	}
 }
 
-// The state is the adds by element, each with its dots, then the
-// tombstones; dots in (replica, counter) order (tech.md §5.4).
 func TestEncodingLayout(t *testing.T) {
 	s := orset.New()
 	s.Add("y", dot(2, 1))
@@ -226,9 +214,6 @@ func TestAddZeroDotPanics(t *testing.T) {
 	orset.New().Add("x", clock.Dot{Replica: 1})
 }
 
-// TombstoneBytes is what a tombstone GC would free (tech.md §5.3): the
-// encoding without the removed tags, the elements left without tags and
-// the removed set is that of a state holding only the live adds.
 func TestTombstoneBytes(t *testing.T) {
 	s := orset.New()
 	s.Add("x", dot(1, 1))
@@ -248,8 +233,8 @@ func TestTombstoneBytes(t *testing.T) {
 	if want := st.StateBytes - len(enc(t, live)); st.TombstoneBytes != want || want <= 0 {
 		t.Fatalf("TombstoneBytes = %d, want %d", st.TombstoneBytes, want)
 	}
-	// A remove delta holds only tombstones: all of it is freed but the
-	// empty state.
+	// a remove delta holds only tombstones: all of it is freed but the empty
+	// state
 	d := mustRemove(t, live, "z")
 	if got, want := d.Stats().TombstoneBytes, len(enc(t, d))-len(enc(t, orset.New())); got != want {
 		t.Fatalf("TombstoneBytes of a remove delta = %d, want %d", got, want)

@@ -22,22 +22,14 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/metrics"
 )
 
-// DPI of the PNG figures that go into the report (tech.md §12.2).
 const DPI = 300
 
-// Line describes a line chart of one series metric: one line per run, that
-// is per label set with its seed.
 type Line struct {
-	Metric string
-	// Title and axis labels are in Ukrainian with units, like the report.
-	Title, X, Y string
-	// XScale and YScale divide t_ms and the value, to plot minutes or KiB.
+	Metric         string
+	Title, X, Y    string
 	XScale, YScale float64
 }
 
-// PNG draws the chart from the series rows of l.Metric and writes it as a
-// 16×10 cm PNG at DPI. Lines are ordered by name, so the image does not
-// depend on row order.
 func (l Line) PNG(w io.Writer, rows []metrics.Row) error {
 	runs := map[metrics.Labels]plotter.XYs{}
 	for _, r := range rows {
@@ -80,8 +72,7 @@ func (l Line) PNG(w io.Writer, rows []metrics.Row) error {
 	return writePNG(w, vgimg.PngCanvas{Canvas: c})
 }
 
-// writePNG encodes the canvas and adds a pHYs chunk of DPI right after the
-// header, so word processors place the figure at its size in centimetres
+// writePNG adds a pHYs chunk so word processors place the figure at its size
 // instead of assuming 72 or 96 dpi.
 func writePNG(w io.Writer, c vgimg.PngCanvas) error {
 	var buf bytes.Buffer
@@ -89,8 +80,6 @@ func writePNG(w io.Writer, c vgimg.PngCanvas) error {
 		return fmt.Errorf("report: write png: %w", err)
 	}
 	b := buf.Bytes()
-	// The signature (8 bytes) and the IHDR chunk (4 length, 4 type, 13
-	// data, 4 CRC) always come first.
 	const afterIHDR = 8 + 4 + 4 + 13 + 4
 	if len(b) < afterIHDR || string(b[12:16]) != "IHDR" {
 		return errors.New("report: png without an IHDR header")
@@ -110,9 +99,6 @@ func writePNG(w io.Writer, c vgimg.PngCanvas) error {
 	return nil
 }
 
-// legendNames names every run by kind, mode and topology, the parameter
-// columns whose values differ between the runs, and the seed, so the runs
-// of different sweep points never share a line.
 func legendNames(runs []metrics.Labels) map[metrics.Labels]string {
 	params := func(l metrics.Labels) [][2]string {
 		return [][2]string{

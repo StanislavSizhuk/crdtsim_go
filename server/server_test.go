@@ -12,9 +12,6 @@ import (
 	"time"
 )
 
-// fakeDB answers Ping with err after release is closed (immediately if
-// release is nil) and records the deadline of the last ping. The other
-// methods come from memDB; the health tests never call them.
 type fakeDB struct {
 	*memDB
 	err      error
@@ -69,8 +66,6 @@ func TestHealthz(t *testing.T) {
 	}
 }
 
-// TestHealthzBoundsThePing: a hung database must fail the check within
-// pingTimeout, so the ping gets a deadline no later than that.
 func TestHealthzBoundsThePing(t *testing.T) {
 	db := &fakeDB{}
 	s := New(Config{}, db, quietLog())
@@ -126,8 +121,6 @@ func TestRunServesUntilCancelled(t *testing.T) {
 	}
 }
 
-// TestRunFinishesRunningRequests: a request in flight at SIGTERM still gets
-// its answer (tech.md §22.5, graceful close).
 func TestRunFinishesRunningRequests(t *testing.T) {
 	ln := listen(t)
 	addr := ln.Addr().String()

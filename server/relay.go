@@ -14,17 +14,12 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/server/store"
 )
 
-// actorInbox bounds the messages waiting for an actor; a full inbox makes
-// the readers wait, which slows down the clients of a busy page only.
 const actorInbox = 64
 
-// relay is the hub side of the server, the relay of the star (tech.md D12,
-// §22.2): the page actors and every open connection. mu guards the maps and
-// the connection counts of the actors; it is never held while blocking.
+// relay holds the page actors and open connections. mu guards the maps and
+// the actors' connection counts and is never held while blocking.
 type relay struct {
-	s *Server
-	// stopCtx ends the actors at shutdown; connCtx, the base of every
-	// connection, is cancelled only when the shutdown runs out of time.
+	s          *Server
 	stopCtx    context.Context
 	stop       context.CancelFunc
 	connCtx    context.Context
@@ -34,8 +29,7 @@ type relay struct {
 	stopped bool
 	actors  map[int64]*actor
 	conns   map[*conn]struct{}
-	// wg counts the actor goroutines and the registered connections.
-	wg sync.WaitGroup
+	wg      sync.WaitGroup
 }
 
 func newRelay(s *Server) *relay {
@@ -45,8 +39,6 @@ func newRelay(s *Server) *relay {
 	return r
 }
 
-// register adds c and joins it to the actor of its page, starting one if
-// needed. It returns false after shutdown.
 func (r *relay) register(c *conn) bool {
 	r.mu.Lock()
 	if r.stopped {
@@ -72,7 +64,6 @@ func (r *relay) register(c *conn) bool {
 	return true
 }
 
-// unregister removes c after it closed and tells its actor.
 func (r *relay) unregister(c *conn) {
 	r.mu.Lock()
 	delete(r.conns, c)
@@ -82,7 +73,6 @@ func (r *relay) unregister(c *conn) {
 	r.wg.Done()
 }
 
-// each calls f for every open connection; f must not block.
 func (r *relay) each(f func(c *conn)) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -91,9 +81,6 @@ func (r *relay) each(f func(c *conn)) {
 	}
 }
 
-// closeUser closes the connections of user with auth, except those of
-// the session keep (nil keeps none): a password change, a disable or a
-// delete (§22.7).
 func (r *relay) closeUser(user int64, keep []byte) {
 	r.each(func(c *conn) {
 		if c.user == user && (keep == nil || !bytes.Equal(c.session, keep)) {
@@ -102,7 +89,6 @@ func (r *relay) closeUser(user int64, keep []byte) {
 	})
 }
 
-// closeSession closes the connections of one session with auth (logout).
 func (r *relay) closeSession(tokenHash []byte) {
 	r.each(func(c *conn) {
 		if bytes.Equal(c.session, tokenHash) {
@@ -111,9 +97,6 @@ func (r *relay) closeSession(tokenHash []byte) {
 	})
 }
 
-// reaccess closes the connections that match, whose access changed to
-// access(c) (§22.7 v29): with forbidden if the new access does not include
-// the old one, else with 1000, so the client reconnects with the new access.
 func (r *relay) reaccess(match func(c *conn) bool, access func(c *conn) string) {
 	r.each(func(c *conn) {
 		if !match(c) {
@@ -127,16 +110,11 @@ func (r *relay) reaccess(match func(c *conn) bool, access func(c *conn) string) 
 	})
 }
 
-// regrant applies a grant change of user on page; access is the new grant,
-// "" after a removal. A grant of an admin changes nothing: an admin keeps
-// edit (§22.7).
 func (r *relay) regrant(page, user int64, access string) {
 	r.reaccess(func(c *conn) bool { return c.user == user && c.page == page && !c.admin },
 		func(*conn) string { return access })
 }
 
-// pageGone closes every connection of a deleted page with page_gone
-// through its actor.
 func (r *relay) pageGone(page int64) {
 	r.mu.Lock()
 	a := r.actors[page]
@@ -146,9 +124,6 @@ func (r *relay) pageGone(page int64) {
 	}
 }
 
-// shutdown stops accepting connections and the actors; every connection
-// closes with 1001. It waits until they are gone or ctx ends, then cuts
-// the rest.
 func (r *relay) shutdown(ctx context.Context) {
 	r.mu.Lock()
 	r.stopped = true
@@ -167,13 +142,12 @@ func (r *relay) shutdown(ctx context.Context) {
 	}
 }
 
-// Messages of an actor.
 type (
 	joinMsg  struct{ c *conn }
 	leaveMsg struct{ c *conn }
 	helloMsg struct {
 		c *conn
-		h hub.Hello // the replica is a checked device of the user
+		h hub.Hello
 	}
 	pushMsg struct {
 		c *conn
@@ -182,28 +156,22 @@ type (
 	goneMsg struct{}
 )
 
-// member is what an actor knows of one of its connections.
 type member struct {
 	replica clock.ReplicaID
-	hello   bool // the Hello reply is queued: the connection gets updates
+	hello   bool
 }
 
-// actor owns the hub.Page of one page (tech.md §22.2): every Hello, Push
-// and broadcast of the page runs in its goroutine, so the core Page stays
-// single-threaded.
 type actor struct {
 	r     *relay
 	id    int64
 	inbox chan any
-	// done is closed when the actor ends; exit, set before, is how its
-	// connections close.
-	done chan struct{}
-	exit closeRequest
-	// conns counts the registered connections, under relay.mu, so an idle
-	// actor never ends while a connection is joining.
+	done  chan struct{}
+	exit  closeRequest
+	// conns is guarded by relay.mu, so an idle actor never ends while a
+	// connection is joining.
 	conns int
 
-	page    *hub.Page // owned by the actor goroutine
+	page    *hub.Page
 	members map[*conn]*member
 }
 
@@ -211,8 +179,6 @@ func newActor(r *relay, id int64) *actor {
 	return &actor{r: r, id: id, inbox: make(chan any, actorInbox), done: make(chan struct{}), members: make(map[*conn]*member)}
 }
 
-// post hands m to the actor; a message to an ended actor is dropped, since
-// its connections close by its exit.
 func (a *actor) post(m any) {
 	select {
 	case a.inbox <- m:
@@ -225,8 +191,6 @@ func (a *actor) limits() hub.Limits {
 	return hub.Limits{MaxPageBytes: c.MaxPageBytes, LogKeepBytes: c.LogKeepBytes, LogKeepMs: int64(c.LogKeepDays) * 86_400_000}
 }
 
-// load reads the page from the database. It returns the close of every
-// connection when the page cannot be served.
 func (a *actor) load() (*hub.Page, *closeRequest) {
 	ctx, cancel := context.WithTimeout(a.r.connCtx, dbTimeout)
 	defer cancel()
@@ -246,8 +210,6 @@ func (a *actor) load() (*hub.Page, *closeRequest) {
 	return nil, &failed
 }
 
-// run serves the page until it is deleted, fails, stays without
-// connections for the idle time, or the server stops.
 func (a *actor) run() {
 	p, failed := a.load()
 	if failed != nil {
@@ -291,8 +253,6 @@ func (a *actor) run() {
 	}
 }
 
-// end removes the actor from the relay and closes its connections with
-// how, also those still joining: their writers watch done.
 func (a *actor) end(how closeRequest) {
 	a.r.mu.Lock()
 	if a.r.actors[a.id] == a {
@@ -303,7 +263,6 @@ func (a *actor) end(how closeRequest) {
 	close(a.done)
 }
 
-// endIfIdle ends the actor if no connection is registered or joining.
 func (a *actor) endIfIdle() bool {
 	a.r.mu.Lock()
 	idle := a.conns == 0
@@ -317,8 +276,6 @@ func (a *actor) endIfIdle() bool {
 	return idle
 }
 
-// hello answers the Hello of c with one Update and adds c to the
-// broadcast set (§22.9).
 func (a *actor) hello(c *conn, h hub.Hello) {
 	m := a.members[c]
 	if m == nil {
@@ -329,8 +286,6 @@ func (a *actor) hello(c *conn, h hub.Hello) {
 	c.send(u.Encode())
 }
 
-// push handles a Push of c (§22.9): the commit is stored before anything is
-// sent. It returns how the page ends when it can no longer be served.
 func (a *actor) push(c *conn, p hub.Push) *closeRequest {
 	m := a.members[c]
 	if m == nil || !m.hello {
@@ -354,8 +309,8 @@ func (a *actor) push(c *conn, p hub.Push) *closeRequest {
 	err = s.db.CommitPage(ctx, a.id, commit)
 	cancel()
 	if err != nil {
-		// The page in memory is ahead of the database: nobody may see the
-		// push, so the sender gets internal and the page is read again.
+		// page in memory is ahead of the db: nobody may see this push, so the sender
+		// gets internal and the page is reloaded
 		s.log.Error("commit failed", "page", a.id, "seq", commit.Entry.Seq, "err", err)
 		c.fail(hub.Internal, "commit failed")
 		if errors.Is(err, store.ErrNotFound) {

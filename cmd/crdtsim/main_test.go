@@ -13,7 +13,6 @@ import (
 
 const smokeConfig = "../../experiments/e0-smoke.yaml"
 
-// T0.1: `crdtsim version` prints the commit and the Go version of the build.
 func TestVersionPrintsCommitAndGoVersion(t *testing.T) {
 	saved := commit
 	commit = "abc1234"
@@ -31,8 +30,6 @@ func TestVersionPrintsCommitAndGoVersion(t *testing.T) {
 	}
 }
 
-// tech.md §12: exit code 0 is success and 2 is a config error, which covers
-// a malformed command line.
 func TestExitCodes(t *testing.T) {
 	tests := []struct {
 		name string
@@ -57,7 +54,6 @@ func TestExitCodes(t *testing.T) {
 	}
 }
 
-// T0.3: run writes summary.csv, series.csv and a PNG and exits with 0.
 func TestRunSmoke(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "smoke")
 	var stdout, stderr bytes.Buffer
@@ -71,21 +67,20 @@ func TestRunSmoke(t *testing.T) {
 	}
 }
 
-// tech.md §12: 1 runtime error, 2 config error, 3 no convergence.
 func TestRunExitCodes(t *testing.T) {
 	tmp := t.TempDir()
 	smoke, err := os.ReadFile(smokeConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Anti-entropy far beyond the heal timeout: replicas cannot converge.
+	// anti-entropy far beyond the heal timeout: replicas cannot converge
 	stuck := filepath.Join(tmp, "stuck.yaml")
 	src := strings.Replace(string(smoke), "interval: 10s", "interval: 1000d", 1)
 	if err := os.WriteFile(stuck, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// A network that loses everything also in the heal phase: the heal
-	// timeout ends the run.
+	// a network that loses everything also in the heal phase: the heal timeout
+	// ends the run
 	lossy := filepath.Join(tmp, "lossy.yaml")
 	src = strings.Replace(string(smoke), "loss: 0\n", "loss: 1\n", 1)
 	src = strings.Replace(src, "clean: true", "clean: false", 1)
@@ -126,8 +121,6 @@ func TestRunExitCodes(t *testing.T) {
 	}
 }
 
-// tech.md §12: trace writes the JSONL trace of a config for one seed; the
-// same seed writes the same file, and the file reads back as a trace.
 func TestTrace(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, seed string) []byte {
@@ -185,8 +178,6 @@ func TestTraceExitCodes(t *testing.T) {
 	}
 }
 
-// writeConfig writes the smoke config with the replacements and extra
-// lines into dir and returns its path.
 func writeConfig(t *testing.T, dir, name string, extra string, repl ...string) string {
 	t.Helper()
 	smoke, err := os.ReadFile(smokeConfig)
@@ -201,9 +192,6 @@ func writeConfig(t *testing.T, dir, name string, extra string, repl ...string) s
 	return path
 }
 
-// tech.md §12: sweep runs every point with the seeds 1..seeds and writes
-// summary.csv, series.csv and aggregate.csv; the files do not depend on
-// -workers.
 func TestSweepCommand(t *testing.T) {
 	tmp := t.TempDir()
 	cfg := writeConfig(t, tmp, "sweep.yaml", "sweep:\n  replicas: [4, 8]\n", "seeds: 1", "seeds: 2")
@@ -225,7 +213,7 @@ func TestSweepCommand(t *testing.T) {
 			files[name] = data
 		}
 	}
-	// Two points, one combination each, two seeds: four runs.
+	// two points, one combination each, two seeds: four runs
 	if got := strings.Count(string(files["summary.csv"]), ",converged,"); got != 4 {
 		t.Errorf("summary.csv has %d converged rows, want 4", got)
 	}
@@ -234,9 +222,6 @@ func TestSweepCommand(t *testing.T) {
 	}
 }
 
-// tech.md §12: verify runs a config with -seeds replacing its seeds and
-// writes summary.csv and aggregate.csv, whose converged rows are the
-// pass/fail table; no series.
 func TestVerifyCommand(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "e0")
 	var stdout, stderr bytes.Buffer
@@ -255,8 +240,6 @@ func TestVerifyCommand(t *testing.T) {
 	}
 }
 
-// Exit codes of sweep and verify (§12): flag and config errors give 2, a
-// run without convergence 3 with its rows written.
 func TestSweepExitCodes(t *testing.T) {
 	tmp := t.TempDir()
 	stuck := writeConfig(t, tmp, "stuck.yaml", "", "interval: 10s", "interval: 1000d")
@@ -295,8 +278,6 @@ func TestSweepExitCodes(t *testing.T) {
 	}
 }
 
-// tech.md §12: trace -kind picks the kind whose trace to write; a kind
-// outside the config is a config error.
 func TestTraceKind(t *testing.T) {
 	tmp := t.TempDir()
 	cfg := writeConfig(t, tmp, "two.yaml", "", "kind: [gcounter]", "kind: [gcounter, pncounter]", "mix: {inc: 1}", "mix: {inc: 1, dec: 1}")
@@ -322,8 +303,6 @@ func TestTraceKind(t *testing.T) {
 	}
 }
 
-// tech.md §12: report writes the HTML and the PNG charts of a results
-// directory; 2 for flag and config errors, 1 for other errors.
 func TestReportCommand(t *testing.T) {
 	tmp := t.TempDir()
 	cfg := writeConfig(t, tmp, "e.yaml", `report:
@@ -389,8 +368,6 @@ func mustReadFile(t *testing.T, path string) []byte {
 	return b
 }
 
-// tech.md §12: benchcsv turns go test -bench output into bench.csv; a parse
-// or flag error exits with 2, a file error with 1.
 func TestBenchCSVCommand(t *testing.T) {
 	tmp := t.TempDir()
 	in := filepath.Join(tmp, "bench.txt")

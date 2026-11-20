@@ -6,8 +6,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
 )
 
-// checkTopology requires at least one device, the relay in a star run and
-// no relay in a gossip run (tech.md §8.1).
 func (s *run) checkTopology() error {
 	switch {
 	case s.devices() == 0:
@@ -20,7 +18,6 @@ func (s *run) checkTopology() error {
 	return nil
 }
 
-// devices returns the number of nodes that are devices, not the relay.
 func (s *run) devices() int {
 	if s.relay >= 0 {
 		return len(s.nodes) - 1
@@ -28,19 +25,11 @@ func (s *run) devices() int {
 	return len(s.nodes)
 }
 
-// peers returns the peers of node's anti-entropy round at now
-// (tech.md §8.4). In a star run a device talks to the relay alone, and the
-// relay to every device that is online, in nodes order. In a gossip run a
-// device picks Fanout distinct devices that are online and in its partition
-// group, by a partial Fisher-Yates shuffle of the candidates in nodes order,
-// or all candidates if there are fewer.
 func (s *run) peers(node int, now int64) []clock.ReplicaID {
 	if s.cfg.Topology == Star {
 		if node != s.relay {
 			return []clock.ReplicaID{0}
 		}
-		// The relay reaches every online device; a partition loses the
-		// message on the way (§8.2) rather than hiding the device.
 		var ps []clock.ReplicaID
 		for i, d := range s.nodes {
 			if i != s.relay && s.online(i, now) {

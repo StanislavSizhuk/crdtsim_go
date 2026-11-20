@@ -14,8 +14,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt/codec"
 )
 
-// field is one value of any encodable shape; a random sequence of fields is
-// the input of the roundtrip property.
 type field struct {
 	kind int
 	u    uint64
@@ -92,7 +90,7 @@ func write(w *codec.Writer, f field) {
 	case kUvarint:
 		w.Uvarint(f.u)
 	case kCount:
-		// Count needs elements after it to be readable; zero needs none.
+		// count needs elements after it to be readable; zero needs none
 		w.Count(0)
 	case kVarint:
 		w.Varint(f.i)
@@ -115,9 +113,6 @@ func write(w *codec.Writer, f field) {
 	}
 }
 
-// read decodes one field of the given shape and reports whether it equals
-// want. Vectors compare by their non-zero entries: zero entries are not
-// encoded, by design.
 func readEqual(r *codec.Reader, want field) bool {
 	switch want.kind {
 	case kUvarint:
@@ -157,7 +152,6 @@ func nonZero(v clock.VersionVector) clock.VersionVector {
 	return m
 }
 
-// T7 for the codec: Decode(Encode(x)) == x for every sequence of values.
 func TestRoundtrip(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		fields := rapid.SliceOfN(genField(), 0, 12).Draw(t, "fields")
@@ -177,12 +171,9 @@ func TestRoundtrip(t *testing.T) {
 	})
 }
 
-// Canonical form for vectors: equal vectors (same events) encode to equal
-// bytes, whatever the insertion order and zero entries; different ones do not.
 func TestVVEncodingIsCanonical(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		a := genVV().Draw(t, "a")
-		// b holds the same events, inserted in a random order, with extra zeros.
 		keys := slices.Collect(maps.Keys(a))
 		slices.Sort(keys)
 		keys = rapid.Permutation(keys).Draw(t, "order")
@@ -229,8 +220,6 @@ func TestBytesDoNotAliasInput(t *testing.T) {
 	}
 }
 
-// Corrupt or non-canonical input is an ErrCorrupt error, never a panic and
-// never a silently accepted second encoding.
 func TestRejectsCorruptInput(t *testing.T) {
 	maxU64 := []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01}
 	tests := []struct {
@@ -274,7 +263,6 @@ func TestRejectsCorruptInput(t *testing.T) {
 	}
 }
 
-// The first error sticks: later reads return zero values and keep it.
 func TestErrorSticks(t *testing.T) {
 	r := codec.NewReader([]byte{0x80, 0x00, 5})
 	r.Uvarint()
@@ -315,9 +303,6 @@ func TestLimits(t *testing.T) {
 	}
 }
 
-// T8 for the codec: any input decodes to values or an ErrCorrupt error, never
-// a panic. When decoding succeeds, re-encoding the values reproduces the
-// consumed bytes exactly, which is the canonical-form guarantee.
 func FuzzReader(f *testing.F) {
 	var w codec.Writer
 	w.Header(1)

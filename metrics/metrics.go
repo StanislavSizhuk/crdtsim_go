@@ -11,20 +11,15 @@ import (
 	"strings"
 )
 
-// Header is the fixed column list of every CSV file (tech.md §10).
 const Header = "exp,kind,mode,topo,bench,replicas,n,loss,dup,offline_ms,delete_ratio,move_ratio,skew_ms,granularity,buffer_max,seed,t_ms,metric,value"
 
-// labelColumns is the number of label columns before seed in Header.
 const labelColumns = 15
 
-// Sizes are the per-replica sizes metrics M1 and M4 are computed from.
 type Sizes struct {
 	State, Buffer, Clock, Payload, Live int
 	Tombstones, TombstoneBytes          int
 }
 
-// TombstoneRatio is the M4 tombstone_ratio of one replica: the share of
-// tombstones among live elements and tombstones, 0 when there are neither.
 func (s Sizes) TombstoneRatio() float64 {
 	if s.Live+s.Tombstones == 0 {
 		return 0
@@ -32,26 +27,19 @@ func (s Sizes) TombstoneRatio() float64 {
 	return float64(s.Tombstones) / float64(s.Live+s.Tombstones)
 }
 
-// OverheadPerElem is M1 overhead_per_elem: all metadata bytes, protocol
-// buffers and clocks included, per live element.
 func (s Sizes) OverheadPerElem() float64 {
 	return float64(s.State+s.Buffer+s.Clock-s.Payload) / float64(max(s.Live, 1))
 }
 
-// StateOverheadPerElem is M1 state_overhead_per_elem: the metadata of the
-// CRDT state alone, per live element.
 func (s Sizes) StateOverheadPerElem() float64 {
 	return float64(s.State-s.Payload) / float64(max(s.Live, 1))
 }
 
-// Traffic accumulates metric M2 over all created messages, lost ones and
-// duplicates included. The zero value is ready to use.
 type Traffic struct {
 	bytes, msgs int64
-	byKind      map[string]*[2]int64 // kind name → {bytes, msgs}
+	byKind      map[string]*[2]int64
 }
 
-// Add records one created message of the given kind and payload size.
 func (t *Traffic) Add(kind string, size int) {
 	if t.byKind == nil {
 		t.byKind = map[string]*[2]int64{}
@@ -67,15 +55,10 @@ func (t *Traffic) Add(kind string, size int) {
 	t.msgs++
 }
 
-// Bytes returns the total payload bytes so far.
 func (t *Traffic) Bytes() int64 { return t.bytes }
 
-// Msgs returns the number of messages so far.
 func (t *Traffic) Msgs() int64 { return t.msgs }
 
-// Summary returns traffic_bytes, traffic_msgs, traffic_per_op (bytes per
-// executed op) and the per-kind traffic_bytes_<kind> and traffic_msgs_<kind>,
-// sorted by metric name.
 func (t *Traffic) Summary(ops int) []Point {
 	pts := []Point{
 		{Metric: "traffic_bytes", Value: float64(t.bytes)},
@@ -91,19 +74,15 @@ func (t *Traffic) Summary(ops int) []Point {
 	return pts
 }
 
-// Point is one metric value. T is the model time in ms of a series sample
-// and is unused in a summary.
 type Point struct {
 	Metric string
 	Value  float64
 	T      int64
 }
 
-// Labels are the parameter columns of a row. A parameter that does not apply
-// to the run stays empty.
 type Labels struct {
 	Exp, Kind, Mode, Topo string
-	Bench                 string // the benchmark of a bench.csv row
+	Bench                 string
 	Replicas              string
 	N                     string
 	Loss, Dup             string
@@ -116,7 +95,6 @@ type Labels struct {
 	Seed                  uint64
 }
 
-// columns returns the label columns before seed, in Header order.
 func (l Labels) columns() []string {
 	return []string{
 		l.Exp, l.Kind, l.Mode, l.Topo, l.Bench, l.Replicas, l.N, l.Loss, l.Dup, l.OfflineMs,
@@ -124,7 +102,6 @@ func (l Labels) columns() []string {
 	}
 }
 
-// labelsOf is the inverse of columns; the seed stays zero.
 func labelsOf(c []string) Labels {
 	return Labels{
 		Exp: c[0], Kind: c[1], Mode: c[2], Topo: c[3], Bench: c[4], Replicas: c[5], N: c[6], Loss: c[7], Dup: c[8],
@@ -132,22 +109,16 @@ func labelsOf(c []string) Labels {
 	}
 }
 
-// Row is one CSV line. t_ms is written only for series rows.
 type Row struct {
 	Labels
 	Point
 	Series bool
 }
 
-// FormatValue formats a number in plain decimal notation with the fewest
-// digits that read back exactly, so equal values always print the same.
 func FormatValue(v float64) string {
 	return strconv.FormatFloat(v, 'f', -1, 64)
 }
 
-// WriteCSV sorts a copy of rows and writes them with the header. The output
-// depends only on the set of rows, never on the order they were produced in
-// (D10).
 func WriteCSV(w io.Writer, rows []Row) error {
 	sorted := slices.Clone(rows)
 	SortRows(sorted)
@@ -172,9 +143,6 @@ func WriteCSV(w io.Writer, rows []Row) error {
 	return nil
 }
 
-// SortRows sorts rows in the order of the CSV files: by the label columns,
-// then seed, summary before series, time, metric and value. Numeric labels
-// compare as numbers, so replicas 4 < 16.
 func SortRows(rows []Row) {
 	slices.SortStableFunc(rows, compareRows)
 }
@@ -190,7 +158,6 @@ func compareRows(a, b Row) int {
 	)
 }
 
-// compareLabels compares the label columns before seed.
 func compareLabels(a, b Labels) int {
 	la, lb := a.columns(), b.columns()
 	for i := range la {
@@ -201,11 +168,6 @@ func compareLabels(a, b Labels) int {
 	return 0
 }
 
-// ReadCSV reads a file written by WriteCSV: summary.csv or series.csv. It is
-// strict, so the report computes its numbers only from well-formed data:
-// the header must be Header, every row must have every column, and seed,
-// t_ms and value must be in the form WriteCSV writes. A row with t_ms is a
-// series row.
 func ReadCSV(r io.Reader) ([]Row, error) {
 	cr := csv.NewReader(r)
 	cr.FieldsPerRecord = labelColumns + 4

@@ -10,8 +10,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/workload"
 )
 
-// stateReplica implements Replica for the state-based protocol: the protocol
-// logic is in statesync, the StateMsg framing is here.
 type stateReplica[T crdt.Lattice[T]] struct {
 	id    clock.ReplicaID
 	ctx   adapter.Ctx
@@ -24,8 +22,6 @@ func newStateReplica[T crdt.Lattice[T]](id clock.ReplicaID, bottom func() T, ada
 	return &stateReplica[T]{id: id, ctx: ctx, adapt: adapt, sync: statesync.New(bottom, ctx.Clock)}
 }
 
-// newCtx returns the adapter context of replica id: a fresh Lamport clock
-// and dots numbered from 1.
 func newCtx(id clock.ReplicaID) adapter.Ctx {
 	var dots uint64
 	return adapter.Ctx{
@@ -42,8 +38,6 @@ func (r *stateReplica[T]) ID() clock.ReplicaID {
 	return r.id
 }
 
-// Local applies op through the adapter and returns the encoded delta. The
-// relay (ID 0) refuses every op and keeps its state.
 func (r *stateReplica[T]) Local(op workload.Op) (Effect, error) {
 	if r.id == 0 {
 		return nil, ErrRelayLocal
@@ -59,15 +53,13 @@ func (r *stateReplica[T]) Local(op workload.Op) (Effect, error) {
 	return b, nil
 }
 
-// OnTimer sends the full state to every peer. All envelopes share one
-// read-only payload.
 func (r *stateReplica[T]) OnTimer(_ int64, peers []clock.ReplicaID) []Envelope {
 	if len(peers) == 0 {
 		return nil
 	}
 	state, err := r.sync.Snapshot()
 	if err != nil {
-		// Encoding a state built by the library's own mutators cannot fail.
+		// encoding a state built by the library's own mutators cannot fail
 		panic(err)
 	}
 	payload := encodeStateMsg(state)
@@ -78,7 +70,6 @@ func (r *stateReplica[T]) OnTimer(_ int64, peers []clock.ReplicaID) []Envelope {
 	return envs
 }
 
-// Receive joins the state carried by a StateMsg. The protocol has no replies.
 func (r *stateReplica[T]) Receive(_ int64, from clock.ReplicaID, payload []byte) ([]Envelope, error) {
 	state, err := decodeStateMsg(payload)
 	if err == nil {
@@ -94,7 +85,6 @@ func (r *stateReplica[T]) ValueBytes() []byte {
 	return r.sync.State().ValueBytes()
 }
 
-// Stats has no buffer or clock part: the state protocol keeps neither.
 func (r *stateReplica[T]) Stats() ReplicaStats {
 	return ReplicaStats{Stats: r.sync.State().Stats()}
 }

@@ -16,8 +16,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/repl/hub"
 )
 
-// save is the layout of Client.Save (tech.md §22.9), written field by field
-// so tests can build saves no client would write.
 type save struct {
 	version              byte
 	replica              uint64
@@ -52,8 +50,6 @@ func (s save) encode() []byte {
 	return append(w.Data(), s.trailing...)
 }
 
-// newClientWith returns client 1 with two records, milk and tea, pushed
-// and acknowledged at a page, and a third record pending.
 func newClientWith(t *testing.T) (*hub.Client, *hub.Page) {
 	t.Helper()
 	c := hub.NewClient(1)
@@ -93,9 +89,6 @@ func TestClientSaveLayout(t *testing.T) {
 	hub.NewClient(0)
 }
 
-// Each local edit ticks the clock once and takes the next push ID; AddRecord
-// and EditField also draw the next dot (tech.md §22.9). Connect sends Hello
-// with the last sync, then the pending pushes in ID order.
 func TestClientEdits(t *testing.T) {
 	c := hub.NewClient(1)
 	add := must(t)(c.AddRecord(0, []byte("milk")))
@@ -116,8 +109,8 @@ func TestClientEdits(t *testing.T) {
 			t.Fatalf("push %d has ID %d", i+1, p.ID)
 		}
 	}
-	// The same edits on a ListDoc, with dots 1 and 2 and times 1 to 4: the
-	// delete ticks too, though its delta holds no time.
+	// the same edits on a ListDoc, with dots 1 and 2 and times 1 to 4: the
+	// delete ticks too, though its delta holds no time
 	s := listdoc.New()
 	ts := func(n uint64) clock.Lamport { return clock.Lamport{Time: n, Replica: 1} }
 	want := []*listdoc.State{s.AddRecord(0, []byte("milk"), clock.Dot{Replica: 1, Counter: 1}, ts(1))}
@@ -135,7 +128,6 @@ func TestClientEdits(t *testing.T) {
 		t.Fatalf("the edit after a delete has time %d, want 5", decodeState(t, m.Delta).MaxTime())
 	}
 
-	// Connect: Hello with the last sync, then the pending pushes by ID.
 	c = hub.NewClient(1)
 	pushes := []hub.Push{must(t)(c.AddRecord(0, []byte("a"))), must(t)(c.AddRecord(0, []byte("b"))), must(t)(c.DeleteRecord(1))}
 	if c.PendingCount() != 3 || len(c.Records()) != 1 {
@@ -152,8 +144,6 @@ func TestClientEdits(t *testing.T) {
 	}
 }
 
-// A mutator that fails changes nothing: no tick, no dot, no push ID, no
-// pending push. Positions and fields come from the UI, so they are errors.
 func TestClientEditErrors(t *testing.T) {
 	c, _ := newClientWith(t)
 	rec := c.Records()[0]
@@ -186,8 +176,6 @@ func TestClientEditErrors(t *testing.T) {
 	}
 }
 
-// LoadClient(Save()) is the same client: it saves the same bytes and
-// makes the same pushes.
 func TestClientSaveLoad(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		w := newWorld(t, 3, genLimits(t))
@@ -212,8 +200,6 @@ func TestClientSaveLoad(t *testing.T) {
 }
 
 func TestLoadClientRejects(t *testing.T) {
-	// A save of client 1 at epoch 7: its record and one of client 2, its
-	// record pending.
 	other := hub.NewClient(2)
 	foreign := must(t)(other.AddRecord(0, []byte("foreign")))
 	own := must(t)(hub.NewClient(1).AddRecord(0, []byte("milk")))
@@ -261,9 +247,6 @@ func TestLoadClientRejects(t *testing.T) {
 	}
 }
 
-// A clock, dot counter or push ID at MaxUint64 makes an edit fail instead
-// of wrapping around to a used value (v27). An edit that needs no dot still
-// works with an exhausted dot counter.
 func TestClientExhausted(t *testing.T) {
 	own := must(t)(hub.NewClient(1).AddRecord(0, []byte("milk")))
 	base := save{version: 1, replica: 1, time: 1, dots: 1, next: 1, x: own.Delta}
@@ -296,9 +279,6 @@ func TestClientExhausted(t *testing.T) {
 	}
 }
 
-// An Error message is returned as a *RemoteError. forbidden, too_large and
-// corrupt reset the client; the other codes leave it for a reconnect, a
-// logout or the deletion of the page (tech.md §22.9).
 func TestClientReceiveError(t *testing.T) {
 	for code := hub.Corrupt; code <= hub.Protocol; code++ {
 		t.Run(code.String(), func(t *testing.T) {
@@ -322,7 +302,7 @@ func TestClientReceiveError(t *testing.T) {
 			if m := c.Connect(); len(m) != 1 || !bytes.Equal(m[0].Encode(), hub.Hello{Replica: 1}.Encode()) {
 				t.Fatalf("Connect after a reset = %v, want a Hello that never synced", m)
 			}
-			// The dot counter, clock and push IDs go on: no reuse.
+			// the dot counter, clock and push IDs go on: no reuse
 			p := must(t)(c.AddRecord(0, []byte("again")))
 			if d := decodeState(t, p.Delta); p.ID != 4 || d.MaxCounter(1) != 4 || d.MaxTime() != 4 {
 				t.Fatalf("push %d with dot %d and time %d after the reset, want 4, 4, 4", p.ID, d.MaxCounter(1), d.MaxTime())
@@ -336,13 +316,11 @@ func TestClientReceiveError(t *testing.T) {
 	}
 }
 
-// Updates no server sends and messages the client never receives return an
-// error wrapping codec.ErrCorrupt and change nothing.
 func TestClientReceiveRejects(t *testing.T) {
 	tests := []struct {
 		name  string
 		m     hub.Msg
-		fresh bool // a client that never synced
+		fresh bool
 	}{
 		{"nil", nil, false},
 		{"hello", hub.Hello{Replica: 1}, false},
@@ -370,10 +348,8 @@ func TestClientReceiveRejects(t *testing.T) {
 	}
 }
 
-// A PushAck drops its push from Pending and moves the position forward,
-// never back; an unknown ID is ignored.
 func TestClientPushAck(t *testing.T) {
-	c, _ := newClientWith(t) // position 2, push 3 pending
+	c, _ := newClientWith(t)
 	steps := []struct {
 		ack     hub.PushAck
 		pending int
@@ -392,7 +368,6 @@ func TestClientPushAck(t *testing.T) {
 			t.Fatalf("after %+v: %d pending, %+v; want %d pending at %d", s.ack, c.PendingCount(), c.Connect()[0], s.pending, s.seq)
 		}
 	}
-	// Without an epoch a position means nothing: it stays 0.
 	c.Reset()
 	if _, err := c.Receive(hub.PushAck{ID: 3, Seq: 9}); err != nil {
 		t.Fatal(err)
@@ -405,20 +380,17 @@ func TestClientPushAck(t *testing.T) {
 	}
 }
 
-// The rebase of tech.md §22.9: a full Update of another epoch replaces X
-// with F ⊔ P, P the client's own elements and tombstones that F lacks;
-// Pending becomes P alone, which the client pushes at once.
 func TestClientRebase(t *testing.T) {
 	a, b := hub.NewClient(1), hub.NewClient(2)
 	p := hub.NewPage(testEpoch, roomy)
-	old := p.Snapshot() // the backup: an empty page
+	old := p.Snapshot()
 	w := &world{t: t, page: p, oracle: listdoc.New(), entries: map[clock.ReplicaID][]*listdoc.State{}}
 	w.nodes = []*node{{id: 1, c: a}, {id: 2, c: b}}
 	w.edit(0, edit{kind: 0, v: []byte("milk")})
 	w.edit(1, edit{kind: 0, v: []byte("tea")})
 	w.drain()
 	w.checkConverged()
-	w.edit(1, edit{kind: 1}) // b deletes the first record, then a adds one offline
+	w.edit(1, edit{kind: 1})
 	w.drain()
 	w.edit(0, edit{kind: 0, pos: 0.99, v: []byte("jam")})
 
@@ -436,7 +408,7 @@ func TestClientRebase(t *testing.T) {
 	if !ok || a.PendingCount() != 1 || push.ID != 3 {
 		t.Fatalf("rebase returned %#v with %d pending, want push 3 alone", out[0], a.PendingCount())
 	}
-	// P holds a's own records and the tombstone of b's delete, nothing of b.
+	// P holds a's own records and the tombstone of b's delete, nothing of b
 	pd := decodeState(t, push.Delta)
 	if !pd.Leq(pd.Restrict(1)) || pd.Stats().Tombstones == 0 {
 		t.Fatalf("P = %x holds elements of b or misses the tombstones", push.Delta)
@@ -450,9 +422,6 @@ func TestClientRebase(t *testing.T) {
 	w.checkConverged()
 }
 
-// Whatever the server sends, the next local edit takes a dot and a time
-// above every one of the client's replica in X (v27): a reused dot would
-// carry two different writes.
 func TestClientObservesOwnDots(t *testing.T) {
 	c := hub.NewClient(1)
 	d := listdoc.New()
@@ -466,9 +435,6 @@ func TestClientObservesOwnDots(t *testing.T) {
 	}
 }
 
-// Synced is true exactly while the client has an epoch (tech.md §22.10
-// v30): from the first full Update until a reset, and across Save and
-// LoadClient. Edits and acks before the first Update leave it false.
 func TestClientSynced(t *testing.T) {
 	c := hub.NewClient(1)
 	check := func(step string, want bool) {

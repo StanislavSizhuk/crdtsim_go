@@ -8,8 +8,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/metrics"
 )
 
-// M4 tombstone_ratio of one replica: Tombstones / (Live + Tombstones), 0
-// when there are neither (tech.md §10).
 func TestTombstoneRatio(t *testing.T) {
 	for _, tt := range []struct {
 		s    metrics.Sizes
@@ -26,8 +24,6 @@ func TestTombstoneRatio(t *testing.T) {
 	}
 }
 
-// docValue encodes records in the ListDoc value layout (tech.md §5.4): each
-// record is its ID followed by field and value pairs.
 func docValue(recs ...[]string) []byte {
 	var w codec.Writer
 	w.Count(len(recs))
@@ -42,8 +38,6 @@ func docValue(recs ...[]string) []byte {
 	return w.Data()
 }
 
-// M8 move_duplicates: extra copies of record IDs in the final value per
-// MoveRecord op of the trace (tech.md §10).
 func TestMoveDuplicates(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -79,16 +73,11 @@ func TestMoveDuplicates(t *testing.T) {
 	}
 }
 
-// opValue is a value the trace writes: the op ID as 8 big-endian bytes,
-// then a tail.
 func opValue(id uint64, tail string) string {
 	b := []byte{byte(id >> 56), byte(id >> 48), byte(id >> 40), byte(id >> 32), byte(id >> 24), byte(id >> 16), byte(id >> 8), byte(id)}
 	return string(b) + tail
 }
 
-// M7 lost_update_rate = card(V_crdt \ V_base) / card(V_crdt), where V is
-// the set of op IDs that start a field value of a visible record; values
-// shorter than an ID are skipped (tech.md §10).
 func TestLostUpdateRate(t *testing.T) {
 	crdtValue := docValue(
 		[]string{"r1.1", "name", opValue(1, "a"), "qty", opValue(2, "")},

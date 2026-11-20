@@ -1,49 +1,32 @@
-# Two layers (tech.md §15.4):
-#   host targets wrap Docker and need only docker, git and make;
-#   in-* targets run inside the crdtsim-dev container and call Go directly.
-# deploy-* targets (tech.md §22.11) run the shared lists server on its host;
-# they need deploy/.env, not .env.
+# host targets wrap docker, in-* targets run inside the crdtsim-dev container
 
 SHELL := bash
 .SHELLFLAGS := -e -o pipefail -c
 
 -include .env
 
-# Short commit hash baked into the crdtsim image; "unknown" outside a git checkout.
 VCS_REF := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
-# Output root of runs; exp-final points it at results/final.
 RESULTS ?= results
-# Run by exp-all. E0 is verify, E6 is bench.
 EXPERIMENTS := e1 e2 e3 e4 e5 e7 e8
-# Runs of every E6 benchmark; bench.csv numbers them like seeds (tech.md §10).
 BENCH_COUNT := 10
-# tech.md §15.6: the crdtsim image is at most 20 MiB.
 IMAGE_MAX_BYTES := 20971520
-# tech.md §22.3: the crdtserver image is at most 30 MiB.
 SERVER_IMAGE_MAX_BYTES := 31457280
-# tech.md §22.10: the WebAssembly client is at most 4 MiB.
 WASM_MAX_BYTES := 4194304
 
 COMPOSE := docker compose
-# The stack of the deploy-* targets (tech.md §22.11 v31). deploy-smoke sets
-# these for its own stack; on a server host they keep their defaults.
+# deploy-smoke overrides these for its own stack
 DEPLOY_ENV := deploy/.env
 DEPLOY_FILES := -f deploy/compose.yaml
 BACKUP_DIR := deploy/backups
 DEPLOY_COMPOSE = $(COMPOSE) $(DEPLOY_FILES) --env-file $(DEPLOY_ENV)
-# deploy-backup keeps this many crdt-*.dump files.
 BACKUP_KEEP := 14
-# The smoke stack has its own project, named in every command of it, so its
-# down -v can never reach the real crdtlist stack.
+# own project for the smoke stack, so its down -v never reaches the real crdtlist stack
 SMOKE_FILES := -p crdtlist-smoke -f deploy/compose.yaml -f deploy/compose.smoke.yaml
-# Only the versions .env sets: a server host has no .env, and the Dockerfile
-# ARG defaults, which CI keeps equal to .env.example, apply there.
+# only what .env sets: a server host has no .env and uses the dockerfile defaults
 BUILD_ARGS := $(foreach v,GO_VERSION STATICCHECK_VERSION BENCHSTAT_VERSION,$(if $($(v)),--build-arg $(v)=$($(v))))
 
-# image-size fails if the unpacked root filesystem of image $(1) is larger than
-# $(2) bytes; $(3) names the limit. The exported filesystem is measured because
-# `docker image inspect .Size` reports the compressed size under the
-# containerd image store.
+# measures the exported filesystem: docker image inspect .Size is the
+# compressed size under the containerd image store
 define image-size
 	@cid=$$(docker create $(1)); trap 'docker rm "$$cid" >/dev/null' EXIT; \
 	size=$$(docker export "$$cid" | wc -c); \
@@ -51,29 +34,21 @@ define image-size
 	test "$$size" -le $(2) || { echo "$(1) exceeds $(3)" >&2; exit 1; }
 endef
 
-# dump writes the database of the running db service to the file that the
-# shell variable f names (tech.md §22.11 v31). The directory gets mode 700
-# and the dump 600, since a dump holds the password and session hashes.
-# pg_dump writes a .part file that is renamed only on success, so a failed
-# run leaves nothing that counts as a backup.
+# the dump goes to a .part file renamed only on success, so a failed run
+# leaves no backup. mode 600, it holds password and session hashes
 define dump
 umask 077; mkdir -p "$(BACKUP_DIR)"; chmod 700 "$(BACKUP_DIR)"; \
 	$(DEPLOY_COMPOSE) exec -T db pg_dump -U crdt -d crdt -Fc > "$$f.part" || { rm -f "$$f.part"; exit 1; }; \
 	mv "$$f.part" "$$f"; echo "wrote $$f"
 endef
 
-# RESTORE_SH runs in the db container with the dump on stdin (tech.md §22.11
-# v31). pg_restore first turns the whole dump into SQL: piped straight into
-# psql, a truncated dump committed the part that arrived. psql then drops the
-# schema and loads the SQL in one transaction, so the database equals the
-# dump, and tables that later migrations added go away too, or it stays as
-# it was.
+# pg_restore turns the whole dump into sql first: piped straight into psql
+# a truncated dump committed the part that arrived
 RESTORE_SH = f=$$(mktemp); trap "rm -f $$f" EXIT; pg_restore -f "$$f"; \
 	PGOPTIONS="-c client_min_messages=warning" psql -X -q -U crdt -d crdt -v ON_ERROR_STOP=1 -1 \
 	-c "drop schema public cascade" -c "create schema public authorization pg_database_owner" \
 	-c "grant usage on schema public to public" -f "$$f" > /dev/null
 
-# The bench service reads RESULTS so exp-final can redirect bench.csv.
 export RESULTS
 
 .PHONY: help host-env results-dir image check test shell smoke verify exp exp-all \
@@ -88,15 +63,12 @@ help:
 	@echo "           deploy-backup deploy-restore F=<file> deploy-update deploy-smoke"
 	@echo "container: in-check in-test in-bench in-test-integration in-web in-smoke (run by the compose services, never on the host)"
 
-# ---- host layer --------------------------------------------------------------
-
-# A UID mismatch is only a warning: on Docker Desktop for macOS it does no harm.
 host-env:
 	@test -f .env || { echo "missing .env: run cp .env.example .env" >&2; exit 2; }
 	@test "$(UID):$(GID)" = "$$(id -u):$$(id -g)" || \
 	  echo "warning: .env has UID:GID $(UID):$(GID) but you are $$(id -u):$$(id -g); files in results/ will not be yours" >&2
 
-# Created here so Docker does not create a missing bind-mount source as root.
+# created here so docker doesn't create a missing bind mount source as root
 results-dir:
 	@mkdir -p $(RESULTS)
 
@@ -104,7 +76,7 @@ image: host-env
 	docker build --target dev $(BUILD_ARGS) -t crdtsim-dev:$(GO_VERSION) .
 	docker build --target runtime $(BUILD_ARGS) --build-arg VCS_REF=$(VCS_REF) \
 	  -t crdtsim:$(VCS_REF) -t crdtsim:latest .
-	$(call image-size,crdtsim:$(VCS_REF),$(IMAGE_MAX_BYTES),20 MiB (tech.md §15.6))
+	$(call image-size,crdtsim:$(VCS_REF),$(IMAGE_MAX_BYTES),20 MiB)
 
 check: host-env
 	$(COMPOSE) run --rm check
@@ -128,7 +100,7 @@ exp: host-env results-dir
 exp-all:
 	@for e in $(EXPERIMENTS); do $(MAKE) -C "$(CURDIR)" --no-print-directory exp E=$$e; done
 
-# Other containers would compete for the CPU and skew E6 (tech.md §15.6).
+# other containers would compete for the cpu and skew the benchmarks
 bench: host-env results-dir
 	@test -z "$$(docker ps -q)" || { echo "stop all running containers before make bench" >&2; exit 1; }
 	$(COMPOSE) --profile bench run --rm bench
@@ -139,11 +111,9 @@ report: host-env results-dir
 view: host-env
 	$(COMPOSE) --profile view up report-view
 
-# Final data must be traceable to one commit and one image (tech.md §11, §15.6).
-# Every step runs from the absolute project directory: on a WSL drvfs mount the
-# shell of an hours-long run can lose its working directory, and git, which
-# needs it, then left the commit and image ID of meta.json empty. The run
-# fails if they are empty anyway.
+# every step runs from the absolute project dir: on a wsl drvfs mount the
+# shell of a long run can lose its cwd, and git then left commit and image
+# id empty in meta.json
 exp-final: host-env
 	@test -z "$$(git status --porcelain)" || { echo "exp-final refuses to run on a dirty git tree" >&2; exit 1; }
 	$(MAKE) -C "$(CURDIR)" --no-print-directory image
@@ -154,7 +124,6 @@ exp-final: host-env
 	  grep -Eq '"image_id": "sha256:[0-9a-f]{64}"' "$(CURDIR)/results/final/meta.json" || \
 	  { echo "results/final/meta.json lacks the commit or the image ID" >&2; exit 1; }
 
-# Environment of a frozen run as JSON; Linux sources first, macOS fallbacks second.
 meta:
 	@printf '{\n'
 	@printf '  "commit": "%s",\n' "$$(git -C "$(CURDIR)" rev-parse HEAD)"
@@ -168,22 +137,17 @@ meta:
 	@printf '  "date": "%s"\n' "$$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 	@printf '}\n'
 
-# The server tests that need PostgreSQL (T28), against a throwaway one of the
-# deploy stack's version (tech.md §22.11); testdb goes away even on failure.
 test-integration: export POSTGRES_VERSION := $(shell sed -n 's/^POSTGRES_VERSION=//p' deploy/.env.example)
 test-integration: host-env
 	@trap '$(COMPOSE) --profile integration rm -sfv testdb >/dev/null 2>&1' EXIT; \
 	$(COMPOSE) --profile integration run --rm test-integration
 
-# ---- deploy layer (tech.md §22.11) -------------------------------------------
-
 deploy-env:
 	@test -f "$(DEPLOY_ENV)" || { echo "missing $(DEPLOY_ENV): run cp deploy/.env.example deploy/.env and set DOMAIN and ACME_EMAIL" >&2; exit 2; }
 
-# The file is world-readable because the server runs as distroless nonroot and
-# compose mounts a secret with its host owner and mode; the 700 directory keeps
-# other host users out (tech.md §22.3). An existing secret is never replaced:
-# the database keeps the password of its first start.
+# world-readable since the server runs as distroless nonroot and compose
+# mounts secrets with the host mode, the 700 dir keeps other users out.
+# never replaced: the db keeps the password of its first start
 deploy-secret:
 	@mkdir -p deploy/secrets && chmod 700 deploy/secrets
 	@if [ -f deploy/secrets/db_password ]; then \
@@ -198,29 +162,23 @@ deploy-secret:
 deploy-image:
 	docker build --target server-runtime $(BUILD_ARGS) --build-arg VCS_REF=$(VCS_REF) \
 	  -t crdtserver:$(VCS_REF) -t crdtserver:latest .
-	$(call image-size,crdtserver:$(VCS_REF),$(SERVER_IMAGE_MAX_BYTES),30 MiB (tech.md §22.3))
+	$(call image-size,crdtserver:$(VCS_REF),$(SERVER_IMAGE_MAX_BYTES),30 MiB)
 
-# --wait returns once every service is healthy and fails if one is not.
 deploy-up: deploy-env
 	@test -f deploy/secrets/db_password || { echo "missing deploy/secrets/db_password: run make deploy-secret" >&2; exit 2; }
 	$(DEPLOY_COMPOSE) up -d --wait
 
-# Keeps the volumes: the database and the certificates survive.
 deploy-down: deploy-env
 	$(DEPLOY_COMPOSE) down
 
 deploy-ps: deploy-env
 	$(DEPLOY_COMPOSE) ps
 
-# SERVICE=db|server|caddy limits the output to one service.
 deploy-logs: deploy-env
 	$(DEPLOY_COMPOSE) logs -f --tail=200 $(SERVICE)
 
-# Creates an admin in the running stack (tech.md §22.11). The password is read
-# without echo into a shell variable and piped by the printf builtin, so it
-# never appears in the argv or the environment of any process; crdtserver
-# checks the login and the password rules (exit 2) and an existing login
-# (exit 1).
+# the password goes through a shell variable and printf, so it never shows
+# up in argv or the environment
 deploy-admin: deploy-env
 	@test -n "$(LOGIN)" || { echo "usage: make deploy-admin LOGIN=<login>" >&2; exit 2; }
 	@read -rs -p "Password for $(LOGIN): " pw; echo >&2; \
@@ -228,20 +186,14 @@ deploy-admin: deploy-env
 	test "$$pw" = "$$pw2" || { echo "the passwords differ" >&2; exit 2; }; \
 	printf '%s\n' "$$pw" | $(DEPLOY_COMPOSE) exec -T server /crdtserver admin create -login '$(LOGIN)' -admin
 
-# A dump of the running database (tech.md §22.11 v31); a daily host cron
-# line is in deploy/README.md. Only the newest crdt-*.dump files are kept;
-# pre-restore dumps and other files are never deleted here.
+# keeps the newest crdt-*.dump files, pre-restore dumps are never deleted
 deploy-backup: deploy-env
 	@f="$(BACKUP_DIR)/crdt-$$(date -u +%Y%m%dT%H%M%SZ).dump"; $(dump)
 	@ls -1 "$(BACKUP_DIR)"/crdt-*.dump | sort -r | tail -n +$$(($(BACKUP_KEEP) + 1)) | xargs -r rm -f --
 
-# Restores the dump F (tech.md §22.11 v31): checks it before anything
-# stops, saves the current database as pre-restore-<UTC>.dump, loads F in
-# one transaction, gives every page a new epoch (rotate-epochs) and starts
-# the server. A failed load starts the server again on the old data. A
-# failed rotate-epochs leaves the server stopped: on the restored data with
-# the old epochs, a client at the restored position would get an empty
-# Update and keep the edits the server lost.
+# a failed rotate-epochs leaves the server stopped: with the old epochs a
+# client at the restored position would get an empty update and keep edits
+# the server lost
 deploy-restore: deploy-env
 	@test -n "$(F)" || { echo "usage: make deploy-restore F=$(BACKUP_DIR)/<file>.dump" >&2; exit 2; }
 	@test -f "$(F)" && test -r "$(F)" || { echo "$(F) is not a readable file" >&2; exit 2; }
@@ -259,10 +211,8 @@ deploy-restore: deploy-env
 	  echo "  $(DEPLOY_COMPOSE) up -d --wait server" >&2; exit 1; }
 	$(DEPLOY_COMPOSE) up -d --wait server
 
-# Updates the stack to the pulled commit (tech.md §22.11 v31). A pinned
-# VCS_REF would keep the old image. The image and the start run in a new
-# make, which reads the pulled Makefile and the new commit; the migrations
-# run when serve starts.
+# a pinned VCS_REF would keep the old image. image and start run in a new
+# make, which reads the pulled makefile
 deploy-update: deploy-env
 	@ref=$$(sed -n 's/^VCS_REF=//p' "$(DEPLOY_ENV)" | tail -n 1); \
 	test -z "$$ref" || { echo "$(DEPLOY_ENV) pins VCS_REF=$$ref, so the stack would keep that image; empty it first" >&2; exit 2; }
@@ -272,18 +222,13 @@ deploy-update: deploy-env
 	git pull --ff-only
 	$(MAKE) -C "$(CURDIR)" --no-print-directory deploy-image deploy-up
 
-# T30 and T26 against a throwaway stack (tech.md §22.11, §22.12 v31): its own
-# project, directory and image tag, no published port, so it also runs on a
-# server host next to the real stack. The phases run in the dev image in
-# Caddy's network namespace; between them this recipe restarts the server,
-# takes a backup and restores it with the real deploy targets. The stack and
-# the directory go away also after a failure. Every step changes to the
-# absolute project directory first: on a WSL drvfs mount the shell lost its
-# working directory during the run, as in exp-final.
+# own project, dir and image tag and no published port, so it can run on a
+# server host next to the real stack. cd to the absolute dir first, see
+# exp-final
 deploy-smoke: host-env
 	docker build --target dev $(BUILD_ARGS) -t crdtsim-dev:$(GO_VERSION) .
 	docker build --target server-runtime $(BUILD_ARGS) --build-arg VCS_REF=$(VCS_REF) -t crdtserver:$(VCS_REF) .
-	$(call image-size,crdtserver:$(VCS_REF),$(SERVER_IMAGE_MAX_BYTES),30 MiB (tech.md §22.3))
+	$(call image-size,crdtserver:$(VCS_REF),$(SERVER_IMAGE_MAX_BYTES),30 MiB)
 	@dir=$$(mktemp -d); env="$$dir/.env"; \
 	smoke() { cd "$(CURDIR)"; $(COMPOSE) $(SMOKE_FILES) --env-file "$$env" "$$@"; }; \
 	sub() { cd "$(CURDIR)"; $(MAKE) --no-print-directory DEPLOY_ENV="$$env" DEPLOY_FILES="$(SMOKE_FILES)" BACKUP_DIR="$$dir/backups" "$$@"; }; \
@@ -314,9 +259,6 @@ deploy-smoke: host-env
 	phase TestSmokeRestored; \
 	echo "deploy-smoke passed"
 
-# ---- container layer ---------------------------------------------------------
-
-# The host Go may differ from GO_VERSION; only the image toolchain is the reference.
 in-env:
 	@test -n "$${CRDTSIM_CONTAINER:-}" || { echo "in-* targets run only inside crdtsim-dev; use make check, test or bench" >&2; exit 2; }
 
@@ -334,29 +276,23 @@ in-check: in-env
 in-test: in-env
 	go test -short ./...
 
-# The browser client (tech.md §22.10, §22.11): app.wasm and the wasm_exec.js
-# of the same Go version go next to the static files that the server
-# embeds; both are build outputs, ignored by git.
 in-web: in-env
 	GOOS=js GOARCH=wasm go build -trimpath -ldflags "-s -w" -o web/static/app.wasm ./cmd/listwasm
 	cp "$$(go env GOROOT)/lib/wasm/wasm_exec.js" web/static/wasm_exec.js
 	@size=$$(wc -c < web/static/app.wasm); \
 	echo "web/static/app.wasm is $$size bytes (limit $(WASM_MAX_BYTES))"; \
-	test "$$size" -le $(WASM_MAX_BYTES) || { echo "app.wasm exceeds 4 MiB (tech.md §22.10)" >&2; exit 1; }
+	test "$$size" -le $(WASM_MAX_BYTES) || { echo "app.wasm exceeds 4 MiB" >&2; exit 1; }
 
-# One phase of deploy-smoke (tech.md §22.11 v31), in Caddy's network
-# namespace of the smoke stack; -count=1, since the stack changes between runs.
+# -count=1, the stack changes between runs
 in-smoke: in-env
 	@test -n "$${SMOKE_DIR:-}" && test -n "$${SMOKE_TEST:-}" || { echo "SMOKE_DIR or SMOKE_TEST is not set; use make deploy-smoke" >&2; exit 2; }
 	go test -count=1 -tags smoke -run '^$(SMOKE_TEST)$$' ./server/smoke
 
-# -count=1: the cache cannot see the database, so a cached pass proves nothing.
+# -count=1: the cache can't see the database
 in-test-integration: in-env
 	@test -n "$${TEST_DATABASE_URL:-}" || { echo "TEST_DATABASE_URL is not set; use make test-integration" >&2; exit 2; }
 	go test -count=1 -tags integration ./server/...
 
-# E6 (tech.md §10, §15.4): bench.csv in the CSV format of the other
-# experiments, benchstat's text summary for reading.
 in-bench: in-env
 	mkdir -p $(RESULTS)/e6
 	go test -run='^$$' -bench=. -benchmem -count=$(BENCH_COUNT) -cpu=1 ./crdt/... ./baseline/... | tee $(RESULTS)/e6/bench.txt

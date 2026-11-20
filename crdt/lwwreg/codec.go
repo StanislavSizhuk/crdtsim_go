@@ -7,11 +7,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt/codec"
 )
 
-// Encoding of State: kind, version, the timestamp as a Lamport, then the
-// value as length-prefixed bytes. Time 0 appears only in the unset register:
-// zero timestamp and empty value.
-
-// MarshalBinary encodes s canonically. It never fails.
 func (s *State) MarshalBinary() ([]byte, error) {
 	var w codec.Writer
 	w.Header(uint8(crdt.KindLWWRegister))
@@ -20,8 +15,6 @@ func (s *State) MarshalBinary() ([]byte, error) {
 	return w.Data(), nil
 }
 
-// UnmarshalBinary replaces s with the decoded state. Only the canonical
-// encoding is accepted; on error s is unchanged.
 func (s *State) UnmarshalBinary(data []byte) error {
 	r := codec.NewReader(data)
 	r.Header(uint8(crdt.KindLWWRegister))
@@ -37,15 +30,8 @@ func (s *State) UnmarshalBinary(data []byte) error {
 	return nil
 }
 
-// Encoding of OpRegister: the encoding of State, which it holds.
-//
-// Encoding of an op body: one op tag byte, then the fields of the op.
-
-// opSet tags the body of a SetOp.
 const opSet byte = 1
 
-// MarshalBinary encodes the body of the op: tag, the timestamp, then the
-// value as length-prefixed bytes. It never fails.
 func (o SetOp) MarshalBinary() ([]byte, error) {
 	var w codec.Writer
 	w.Byte(opSet)
@@ -54,8 +40,6 @@ func (o SetOp) MarshalBinary() ([]byte, error) {
 	return w.Data(), nil
 }
 
-// UnmarshalBinary replaces o with the decoded op body. A write with time 0
-// is corrupt: only the unset register has it.
 func (o *SetOp) UnmarshalBinary(data []byte) error {
 	r := codec.NewReader(data)
 	if tag := r.Byte(); r.Err() == nil && tag != opSet {
@@ -73,13 +57,10 @@ func (o *SetOp) UnmarshalBinary(data []byte) error {
 	return nil
 }
 
-// MarshalBinary encodes the local state of the op variant. It never fails.
 func (r *OpRegister) MarshalBinary() ([]byte, error) {
 	return r.s.MarshalBinary()
 }
 
-// UnmarshalBinary replaces r with the decoded state; on error r is
-// unchanged.
 func (r *OpRegister) UnmarshalBinary(data []byte) error {
 	return r.s.UnmarshalBinary(data)
 }

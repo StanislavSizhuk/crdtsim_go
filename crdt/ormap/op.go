@@ -14,8 +14,6 @@ var (
 	_ crdt.Clocked = (*OpMap)(nil)
 )
 
-// PutOp writes Value to Key with the fresh Dot and timestamp TS, and
-// deletes the writes of Key its issuer had observed (Replaces).
 type PutOp struct {
 	Key      string
 	Value    []byte
@@ -24,37 +22,21 @@ type PutOp struct {
 	Replaces []clock.Dot
 }
 
-// DeleteOp deletes the writes of Key its issuer had observed. A write made
-// concurrently is not listed, so it survives: add wins.
 type DeleteOp struct {
 	Key  string
 	Dots []clock.Dot
 }
 
-// OpMap is the op-based OR-Map. Causal delivery applies an op after the
-// writes it observed, so it can delete them outright: the op variant keeps
-// no tombstones (D4). Among the writes of a key the largest timestamp gives
-// the value, as in State.
 type OpMap struct {
-	// entries maps a key to its live writes. No key maps to an empty set.
 	entries map[string]writes
-	// keyOf maps the dot of every live write to its key, so a put finds a
-	// dot that already carries a write without a scan.
-	keyOf map[clock.Dot]string
-	// maxTime is the largest time of every write applied, deleted ones
-	// included, so MaxTime does not scan the writes after every op.
+	keyOf   map[clock.Dot]string
 	maxTime uint64
 }
 
-// NewOpMap returns the empty map.
 func NewOpMap() *OpMap {
 	return &OpMap{entries: map[string]writes{}, keyOf: map[clock.Dot]string{}}
 }
 
-// Put returns the encoded body of a PutOp that writes v to k and replaces
-// every write of k held here. It does not change m: the local op is applied
-// through ApplyOp, like a remote one. Like State.Put it panics on a zero dot
-// counter or a zero timestamp, and it copies v.
 func (m *OpMap) Put(k string, v []byte, dot clock.Dot, ts clock.Lamport) []byte {
 	switch {
 	case dot.Counter == 0:
@@ -66,8 +48,6 @@ func (m *OpMap) Put(k string, v []byte, dot clock.Dot, ts clock.Lamport) []byte 
 	return b
 }
 
-// Delete returns the encoded body of a DeleteOp of every write of k held
-// here. Without a write of k it returns an error wrapping crdt.ErrNoop.
 func (m *OpMap) Delete(k string) ([]byte, error) {
 	if len(m.entries[k]) == 0 {
 		return nil, fmt.Errorf("ormap: delete %q: %w", k, crdt.ErrNoop)
@@ -76,9 +56,6 @@ func (m *OpMap) Delete(k string) ([]byte, error) {
 	return b, nil
 }
 
-// ApplyOp applies one encoded PutOp or DeleteOp. Dots not held here are
-// ignored: a concurrent op deleted them already. A dot that already carries
-// a different write is corrupt. A body that fails changes nothing.
 func (m *OpMap) ApplyOp(body []byte) error {
 	if len(body) > 0 && body[0] == opDelete {
 		var op DeleteOp
@@ -110,7 +87,6 @@ func (m *OpMap) ApplyOp(body []byte) error {
 	return nil
 }
 
-// remove deletes the writes ds of k and drops k without writes.
 func (m *OpMap) remove(k string, ds []clock.Dot) {
 	ws := m.entries[k]
 	for _, d := range ds {
@@ -124,14 +100,11 @@ func (m *OpMap) remove(k string, ds []clock.Dot) {
 	}
 }
 
-// Get returns a copy of the value of k and whether k is visible.
 func (m *OpMap) Get(k string) ([]byte, bool) {
 	e, ok := m.winner(k)
 	return bytes.Clone(e.value), ok
 }
 
-// winner returns the write of k with the largest timestamp, ties broken by
-// dot as in State.
 func (m *OpMap) winner(k string) (entry, bool) {
 	var best entry
 	var bestDot clock.Dot
@@ -144,20 +117,14 @@ func (m *OpMap) winner(k string) (entry, bool) {
 	return best, found
 }
 
-// Keys returns the visible keys, sorted.
 func (m *OpMap) Keys() []string {
 	return codec.SortedKeys(m.entries)
 }
 
-// MaxTime returns the largest Lamport time of every write applied here,
-// deleted ones included, like State.MaxTime. The replica observes it after
-// every applied op, so its clock passes every write it applied. A decoded
-// OpMap knows only the writes it holds.
 func (m *OpMap) MaxTime() uint64 {
 	return m.maxTime
 }
 
-// ValueBytes returns the value in the same canonical form as State.
 func (m *OpMap) ValueBytes() []byte {
 	keys := m.Keys()
 	var w codec.Writer
@@ -170,8 +137,6 @@ func (m *OpMap) ValueBytes() []byte {
 	return w.Data()
 }
 
-// Stats reports the sizes of m. Every key is visible; deleted writes are
-// gone, so there are no tombstones.
 func (m *OpMap) Stats() crdt.Stats {
 	b, _ := m.MarshalBinary()
 	st := crdt.Stats{StateBytes: len(b)}

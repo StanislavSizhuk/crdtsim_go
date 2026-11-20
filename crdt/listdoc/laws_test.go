@@ -13,17 +13,10 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt/listdoc"
 )
 
-// Laws T1–T8 of tech.md §13.2. States come from random histories of
-// record adds, edits, moves, deletes and merges on several replicas, each
-// with its own dots and Lamport clock, as repl drives them; never from
-// arbitrary structures.
-
 const maxReplicas = 4
 
 var fields = []string{"name", "note", "qty", "status"}
 
-// genSnapshots runs a random history and returns a copy of every replica
-// state after every step.
 func genSnapshots(t *rapid.T) []*listdoc.State {
 	n := rapid.IntRange(1, maxReplicas).Draw(t, "replicas")
 	reps := make([]*replica, n)
@@ -67,10 +60,6 @@ func pick(t *rapid.T, snaps []*listdoc.State, label string) *listdoc.State {
 	return snaps[rapid.IntRange(0, len(snaps)-1).Draw(t, label)].Clone()
 }
 
-// mutator is one random op, drawn once and replayable on several copies of
-// a state. Positions are fractions of the list; the dot and the timestamp
-// are from a replica no history uses, the timestamp above the state's
-// MaxTime, so both are valid in every state.
 type mutator struct {
 	kind    int
 	pos, to float64
@@ -92,8 +81,6 @@ func genMutator(t *rapid.T) mutator {
 	}
 }
 
-// apply runs the mutator on s and returns its delta, or nil for an op on
-// the empty list, which does not apply.
 func (m mutator) apply(t *rapid.T, s *listdoc.State) *listdoc.State {
 	recs := s.Records()
 	n := len(recs)
@@ -134,7 +121,7 @@ func equalStates(t interface{ Fatalf(string, ...any) }, a, b *listdoc.State) boo
 	return bytes.Equal(enc(t, a), enc(t, b))
 }
 
-func TestT1Commutativity(t *testing.T) {
+func TestCommutativity(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := genSnapshots(t)
 		a, b := pick(t, s, "a"), pick(t, s, "b")
@@ -145,7 +132,7 @@ func TestT1Commutativity(t *testing.T) {
 	})
 }
 
-func TestT2Associativity(t *testing.T) {
+func TestAssociativity(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := genSnapshots(t)
 		a, b, c := pick(t, s, "a"), pick(t, s, "b"), pick(t, s, "c")
@@ -156,7 +143,7 @@ func TestT2Associativity(t *testing.T) {
 	})
 }
 
-func TestT3Idempotence(t *testing.T) {
+func TestIdempotence(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		a := pick(t, genSnapshots(t), "a")
 		if aa := join(a, a); !equalStates(t, aa, a) || !bytes.Equal(aa.ValueBytes(), a.ValueBytes()) {
@@ -165,9 +152,6 @@ func TestT3Idempotence(t *testing.T) {
 	})
 }
 
-// The T2.6 criterion over random histories: the value shows exactly the
-// visible records, each with its fields; Duplicates counts the repeats of
-// a record ID among them.
 func TestValueShowsVisibleRecordsOnly(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := pick(t, genSnapshots(t), "s")
@@ -204,7 +188,6 @@ func TestValueShowsVisibleRecordsOnly(t *testing.T) {
 	})
 }
 
-// Join must not change or retain its argument.
 func TestJoinLeavesArgumentAlone(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := genSnapshots(t)
@@ -221,7 +204,7 @@ func TestJoinLeavesArgumentAlone(t *testing.T) {
 	})
 }
 
-func TestT4Inflation(t *testing.T) {
+func TestInflation(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := pick(t, genSnapshots(t), "s")
 		m := s.Clone()
@@ -234,13 +217,13 @@ func TestT4Inflation(t *testing.T) {
 	})
 }
 
-func TestT5DeltaCorrectness(t *testing.T) {
+func TestDeltaCorrectness(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := pick(t, genSnapshots(t), "s")
 		full := s.Clone()
 		delta := genMutator(t).apply(t, full)
 		if delta == nil {
-			return // the op does not apply; T4 checks it changed nothing
+			return
 		}
 		j := join(s, delta)
 		if !equalStates(t, full, j) || !bytes.Equal(full.ValueBytes(), j.ValueBytes()) {
@@ -249,7 +232,7 @@ func TestT5DeltaCorrectness(t *testing.T) {
 	})
 }
 
-func TestT6OrderConsistency(t *testing.T) {
+func TestOrderConsistency(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := genSnapshots(t)
 		a, b := pick(t, s, "a"), pick(t, s, "b")
@@ -259,9 +242,7 @@ func TestT6OrderConsistency(t *testing.T) {
 	})
 }
 
-// T7: Decode(Encode(s)) == s, and equal states (a ⊑ b and b ⊑ a) encode to
-// equal bytes while different states do not.
-func TestT7Codec(t *testing.T) {
+func TestCodec(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := genSnapshots(t)
 		a, b := pick(t, s, "a"), pick(t, s, "b")
@@ -314,9 +295,6 @@ func TestUnmarshalRejectsCorruptInput(t *testing.T) {
 	}
 }
 
-// T8: any input decodes to an error or to a valid state, never a panic. A
-// decoded state is canonical (re-encodes to the input) and behaves as a
-// lattice element.
 func FuzzStateUnmarshal(f *testing.F) {
 	f.Add(enc(f, listdoc.New()))
 	r := newReplica(1)
@@ -351,9 +329,6 @@ func FuzzStateUnmarshal(f *testing.F) {
 	})
 }
 
-// Diff (crdt.Differ, the RR rule of tech.md §6.3): x ⊔ diff(d, x) = x ⊔ d,
-// diff(d, x) ⊑ d, it holds nothing x has, so diffing it again changes
-// nothing, it is bottom exactly when d ⊑ x, and d and x stay unchanged.
 func TestDiff(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		snaps := genSnapshots(t)
@@ -375,18 +350,12 @@ func TestDiff(t *testing.T) {
 	})
 }
 
-// Restrict (tech.md §22.9): s.Restrict(r) ⊑ s; restricting twice changes
-// nothing; for a reachable s the join of the parts of every replica is s.
-// The part of r holds no record node or field write of another replica, so
-// restricting it to another replica leaves only the tombstones, and it holds
-// every tombstone of both parts. Restrict changes nothing in s and shares
-// nothing with it.
 func TestRestrict(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		snaps := genSnapshots(t)
 		s := pick(t, snaps, "s")
 		before := enc(t, s)
-		tombstones := s.Restrict(0) // the relay creates nothing
+		tombstones := s.Restrict(0)
 		all := listdoc.New()
 		for r := clock.ReplicaID(0); r <= maxReplicas+1; r++ {
 			p := s.Restrict(r)

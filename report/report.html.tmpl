@@ -83,7 +83,7 @@ figcaption { color: #52514e; font-size: 13px; padding: 4px 4px 0; }
   <dt>Дата</dt><dd>{{.Meta.Date}}</dd>
 </dl>
 {{else}}
-<p>Дані не заморожено: у каталозі результатів немає <code>meta.json</code> (tech.md §15.6).</p>
+<p>Дані не заморожено: у каталозі результатів немає <code>meta.json</code>.</p>
 {{end}}
 <nav><ul>{{range .Sections}}<li><a href="#{{.Dir}}">{{.Name}}</a></li>{{end}}</ul></nav>
 {{range .Sections}}

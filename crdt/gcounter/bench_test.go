@@ -8,12 +8,8 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt/gcounter"
 )
 
-// Benchmarks for metric M6 (tech.md §10). For a counter, n is the number of
-// replica entries, the only thing its state grows with.
 var benchSizes = []int{100, 1_000, 10_000, 100_000}
 
-// counter returns a state with n entries; offset shifts the counts so two
-// states differ in every entry.
 func counter(n int, offset uint64) *gcounter.State {
 	s := gcounter.New()
 	for i := range n {
@@ -28,9 +24,6 @@ func forSizes(b *testing.B, fn func(b *testing.B, n int)) {
 	}
 }
 
-// Join(full, full). After the first iteration the receiver already contains
-// the argument; a counter Join still visits and compares every entry, so the
-// cost per iteration stays the same.
 func BenchmarkJoinFull(b *testing.B) {
 	forSizes(b, func(b *testing.B, n int) {
 		dst, src := counter(n, 0), counter(n, 1)
@@ -40,7 +33,6 @@ func BenchmarkJoinFull(b *testing.B) {
 	})
 }
 
-// Join(state, delta): one Inc delta into a full state.
 func BenchmarkJoinDelta(b *testing.B) {
 	forSizes(b, func(b *testing.B, n int) {
 		dst := counter(n, 0)

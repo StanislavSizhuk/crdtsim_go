@@ -1,5 +1,3 @@
--- Schema of tech.md §22.6. schema_migrations is created by the runner.
-
 create table users (
     id bigint generated always as identity primary key,
     login text not null unique,
@@ -42,8 +40,8 @@ create table grants (
     primary key (page_id, user_id)
 );
 
--- A replica ID is a ReplicaID (uint32, tech.md §5.1) and is never issued
--- twice: an identity never reuses values and does not cycle.
+-- a replica id is a uint32 and is never issued twice: an identity never
+-- reuses values and does not cycle
 create table devices (
     replica bigint generated always as identity (start 1 maxvalue 4294967295 no cycle) primary key,
     user_id bigint not null references users on delete cascade,

@@ -25,11 +25,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/server/store/storetest"
 )
 
-// T30 (tech.md §22.12 v29): end to end on a real PostgreSQL. The server
-// runs in process on a loopback listener; two or more Go clients built on
-// hub.Client talk to it over WebSocket. make test-integration sets
-// TEST_DATABASE_URL (§22.11).
-
 func TestMain(m *testing.M) {
 	if os.Getenv("TEST_DATABASE_URL") == "" {
 		fmt.Fprintln(os.Stderr, "TEST_DATABASE_URL is not set; run make test-integration")
@@ -38,8 +33,6 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// e2e is a server on its own database. A restart keeps the database and the
-// listen address and replaces the store and the server.
 type e2e struct {
 	t     *testing.T
 	dbURL string
@@ -50,8 +43,6 @@ type e2e struct {
 	done  chan error
 }
 
-// storeConfig turns the URL of a test database into the store config; the
-// throwaway server listens on the port of the db service (§22.4).
 func storeConfig(t *testing.T, dbURL string) store.Config {
 	t.Helper()
 	u, err := url.Parse(dbURL)
@@ -74,7 +65,6 @@ func newE2E(t *testing.T) *e2e {
 	return e
 }
 
-// start opens the store, migrates as serve does, and runs a server.
 func (e *e2e) start() {
 	e.t.Helper()
 	ctx := context.Background()
@@ -96,7 +86,6 @@ func (e *e2e) start() {
 	go func() { e.done <- srv.Run(runCtx, ln) }()
 }
 
-// shutdown stops the server as SIGTERM does and closes the store.
 func (e *e2e) shutdown() {
 	if e.stop == nil {
 		return
@@ -115,8 +104,6 @@ func (e *e2e) restart() {
 	e.start()
 }
 
-// do sends an API request as the web client does and returns the status
-// and the body.
 func (e *e2e) do(method, path, body string, c *http.Cookie) (int, []byte) {
 	e.t.Helper()
 	req, err := http.NewRequest(method, "http://"+e.addr+path, strings.NewReader(body))
@@ -139,7 +126,6 @@ func (e *e2e) do(method, path, body string, c *http.Cookie) (int, []byte) {
 	return resp.StatusCode, b
 }
 
-// must sends a request that must answer want and decodes the body into v.
 func (e *e2e) must(want int, method, path, body string, c *http.Cookie, v any) {
 	e.t.Helper()
 	status, b := e.do(method, path, body, c)
@@ -153,7 +139,6 @@ func (e *e2e) must(want int, method, path, body string, c *http.Cookie, v any) {
 	}
 }
 
-// user creates a user in the database and logs in over HTTP.
 func (e *e2e) user(login string, admin bool) *http.Cookie {
 	e.t.Helper()
 	hash, err := HashPassword(testPassword)
@@ -181,14 +166,12 @@ func (e *e2e) user(login string, admin bool) *http.Cookie {
 	return nil
 }
 
-// world is a page with an admin and two users, each with an access.
 type world struct {
 	*e2e
 	admin, alice, bob *http.Cookie
 	page              int64
 }
 
-// newWorld creates the page "Shopping" and grants alice and bob access.
 func newWorld(t *testing.T, aliceAccess, bobAccess string) *world {
 	t.Helper()
 	w := &world{e2e: newE2E(t)}
@@ -212,7 +195,6 @@ func newWorld(t *testing.T, aliceAccess, bobAccess string) *world {
 	return w
 }
 
-// stored returns the value of the page in the database.
 func (w *world) stored() []byte {
 	w.t.Helper()
 	snap, err := w.st.LoadPage(context.Background(), w.page)
@@ -226,13 +208,11 @@ func (w *world) stored() []byte {
 	return p.ValueBytes()
 }
 
-// device is one browser profile: a hub.Client with the replica that
-// POST /api/devices issued, and its connection while online.
 type device struct {
 	w      *world
 	cookie *http.Cookie
 	hc     *hub.Client
-	c      *wsClient // nil while offline
+	c      *wsClient
 }
 
 func (w *world) device(c *http.Cookie) *device {
@@ -242,9 +222,6 @@ func (w *world) device(c *http.Cookie) *device {
 	return &device{w: w, cookie: c, hc: hub.NewClient(clock.ReplicaID(d.Replica))}
 }
 
-// online connects, sends the Hello, applies the Update that answers it and
-// sends the pending pushes. It returns the status of a refused upgrade, 101
-// on success.
 func (d *device) online() int {
 	d.w.t.Helper()
 	c, status := dialPage(d.w.t, "http://"+d.w.addr, d.cookie, strconv.FormatInt(d.w.page, 10))
@@ -272,13 +249,11 @@ func (d *device) mustOnline() {
 	}
 }
 
-// offline drops the connection; messages in flight are lost both ways.
 func (d *device) offline() {
 	_ = d.c.ws.CloseNow()
 	d.c = nil
 }
 
-// edit runs a local edit and sends its push while online.
 func (d *device) edit(f func(hc *hub.Client) (hub.Push, error)) {
 	d.w.t.Helper()
 	p, err := f(d.hc)
@@ -294,7 +269,6 @@ func add(name string) func(hc *hub.Client) (hub.Push, error) {
 	return func(hc *hub.Client) (hub.Push, error) { return hc.AddRecord(0, []byte(name)) }
 }
 
-// settle applies what the online devices receive until cond holds.
 func settle(t *testing.T, cond func() bool, ds ...*device) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -324,8 +298,6 @@ func settle(t *testing.T, cond func() bool, ds ...*device) {
 	}
 }
 
-// converged holds when no device waits for an ack and all of them and the
-// stored page have the same value.
 func (w *world) converged(ds ...*device) func() bool {
 	return func() bool {
 		for _, d := range ds {
@@ -337,8 +309,6 @@ func (w *world) converged(ds ...*device) func() bool {
 	}
 }
 
-// TestE2EConvergence: edits on both devices, one offline and back, and
-// both converge with the stored page.
 func TestE2EConvergence(t *testing.T) {
 	w := newWorld(t, accessEdit, accessEdit)
 	a, b := w.device(w.alice), w.device(w.bob)
@@ -361,8 +331,6 @@ func TestE2EConvergence(t *testing.T) {
 	}
 }
 
-// TestE2EAckSurvivesRestart: a push the server acknowledged is there after
-// a restart, for a new device and for the old one.
 func TestE2EAckSurvivesRestart(t *testing.T) {
 	w := newWorld(t, accessEdit, accessRead)
 	a := w.device(w.alice)
@@ -371,7 +339,6 @@ func TestE2EAckSurvivesRestart(t *testing.T) {
 	settle(t, func() bool { return a.hc.PendingCount() == 0 }, a)
 
 	w.restart()
-	// The shutdown closed the connection with 1001.
 	a.c.closed(0, websocket.StatusGoingAway)
 	a.c = nil
 
@@ -384,8 +351,6 @@ func TestE2EAckSurvivesRestart(t *testing.T) {
 	}
 }
 
-// TestE2ELostDatabase: a push during a lost database connection is never
-// acknowledged nor seen; the device stores it once the database is back.
 func TestE2ELostDatabase(t *testing.T) {
 	w := newWorld(t, accessEdit, accessEdit)
 	a, b := w.device(w.alice), w.device(w.bob)
@@ -396,15 +361,12 @@ func TestE2ELostDatabase(t *testing.T) {
 
 	storetest.SetConnectable(t, w.dbURL, false)
 	a.edit(add("bread"))
-	// No PushAck before the internal error: closed fails on any message.
 	a.c.closed(hub.Internal, websocket.StatusInternalError)
-	// The page could not be read again, so every connection of it closed.
 	b.c.closed(hub.Internal, websocket.StatusInternalError)
 	a.c, b.c = nil, nil
 	if a.hc.PendingCount() != 1 {
 		t.Fatalf("%d pending pushes, want 1", a.hc.PendingCount())
 	}
-	// Without the database there is no session either.
 	if status := a.online(); status != http.StatusInternalServerError {
 		t.Fatalf("upgrade without the database: %d, want 500", status)
 	}
@@ -425,8 +387,6 @@ func TestE2ELostDatabase(t *testing.T) {
 	}
 }
 
-// TestE2EReadPushForbidden: a push from a read device gets forbidden and
-// changes nothing.
 func TestE2EReadPushForbidden(t *testing.T) {
 	w := newWorld(t, accessEdit, accessRead)
 	a, b := w.device(w.alice), w.device(w.bob)
@@ -443,8 +403,6 @@ func TestE2EReadPushForbidden(t *testing.T) {
 	}
 }
 
-// TestE2ERevokedGrant: removing a grant closes the device's connection with
-// forbidden, and the next upgrade is refused.
 func TestE2ERevokedGrant(t *testing.T) {
 	w := newWorld(t, accessEdit, accessEdit)
 	b := w.device(w.bob)

@@ -8,8 +8,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt/lwwreg"
 )
 
-// Benchmarks for metric M6 (tech.md §10). A register holds one value, so n
-// is the value size in bytes, the only thing its state grows with.
 var benchSizes = []int{100, 1_000, 10_000, 100_000}
 
 func register(n int, time uint64) *lwwreg.State {
@@ -28,8 +26,6 @@ func forSizes(b *testing.B, fn func(b *testing.B, n int)) {
 	}
 }
 
-// Join(full, full) of two equal registers: the worst case, as Join compares
-// the values to catch a timestamp tie with different values.
 func BenchmarkJoinFull(b *testing.B) {
 	forSizes(b, func(b *testing.B, n int) {
 		dst, src := register(n, 1), register(n, 1)
@@ -39,9 +35,6 @@ func BenchmarkJoinFull(b *testing.B) {
 	})
 }
 
-// Join(state, delta): a newer write replaces the value. Each iteration joins
-// into a fresh copy, which is measured too, so the replacement happens every
-// time.
 func BenchmarkJoinDelta(b *testing.B) {
 	forSizes(b, func(b *testing.B, n int) {
 		dst, delta := register(n, 1), register(n, 2)
@@ -74,8 +67,6 @@ func BenchmarkUnmarshalBinary(b *testing.B) {
 	})
 }
 
-// ApplyOp of the write the register holds, the worst case as in
-// BenchmarkJoinFull: it decodes the n-byte value and compares it.
 func BenchmarkApplyOp(b *testing.B) {
 	forSizes(b, func(b *testing.B, n int) {
 		r := lwwreg.NewOpRegister()

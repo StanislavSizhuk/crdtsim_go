@@ -14,80 +14,45 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/workload"
 )
 
-// Topology decides the peers of an anti-entropy round (tech.md §8.4).
 type Topology uint8
 
-// Topologies.
 const (
-	// Star: devices talk only to the relay, and the relay to the devices
-	// that are online.
 	Star Topology = iota + 1
-	// Gossip: every round goes to Fanout random devices that are online and
-	// in the same partition group; there is no relay.
 	Gossip
 )
 
-// Config holds the run parameters. All times are model milliseconds.
 type Config struct {
 	Topology       Topology
-	LatencyBase    int64   // fixed part of the message latency
-	LatencyJitter  int64   // mean of the exponential part of the latency
-	Loss           float64 // probability that a message is lost
-	Dup            float64 // probability that a delivered message arrives twice
-	SyncInterval   int64   // period of a replica's anti-entropy timer, ±10% jitter
-	Fanout         int     // peers per gossip round
-	SampleInterval int64   // period of metric samples and convergence checks
-	HealMax        int64   // time after the last op to reach convergence
-	HealClean      bool    // the heal phase runs without loss and duplication
+	LatencyBase    int64
+	LatencyJitter  int64
+	Loss           float64
+	Dup            float64
+	SyncInterval   int64
+	Fanout         int
+	SampleInterval int64
+	HealMax        int64
+	HealClean      bool
 
-	// Short disconnects (tech.md §8.3): every device alternates online and
-	// offline periods with these exponential means. FlapOfflineMean 0 turns
-	// them off.
-	FlapOnlineMean  int64
-	FlapOfflineMean int64
-	// Long offline: round(LongOfflineFraction × devices) devices are
-	// offline during [LongOfflineStart, LongOfflineStart+LongOfflineDuration).
+	FlapOnlineMean      int64
+	FlapOfflineMean     int64
 	LongOfflineFraction float64
 	LongOfflineStart    int64
 	LongOfflineDuration int64
-	// Partitions in ascending time order, not overlapping.
-	Partitions []Partition
+	Partitions          []Partition
 }
 
-// Partition splits the nodes into groups during [From, To): a message
-// between nodes of different groups is lost. The nodes listed in no group,
-// the relay (ID 0) included unless listed, form one more group.
 type Partition struct {
 	From, To int64
 	Groups   [][]clock.ReplicaID
 }
 
-// Result is the outcome of one run.
 type Result struct {
-	// Converged reports whether every device matched the oracle at a sample
-	// after the last op, before the heal timeout.
 	Converged bool
-	// EndMs is the model time the run stopped at.
-	EndMs int64
-	// Summary holds the end-of-run metrics, sorted by name.
-	Summary []metrics.Point
-	// Series holds the samples, in time order.
-	Series []metrics.Point
+	EndMs     int64
+	Summary   []metrics.Point
+	Series    []metrics.Point
 }
 
-// Run executes the trace on the devices and returns the metrics. A star run
-// gets its relay in devices, as the replica with ID 0; a gossip run has none
-// (tech.md §8.1). The relay is always online, takes no ops and is not
-// checked against the oracle. The run has
-// two phases (tech.md §8.5): work, until the last op of the trace at t_heal,
-// with every configured fault, and heal, from t_heal on, with every device
-// online and no partition, which ends at the first sample where every device
-// matches the oracle or after HealMax. Run is deterministic in its arguments.
-//
-// Every message passes the network model of tech.md §8.2: it is lost across
-// partition groups, lost with probability Loss, delayed by LatencyBase plus
-// an exponential jitter, duplicated with probability Dup, and lost if its
-// receiver is offline when it arrives.
 func Run(cfg Config, devices []repl.Replica, oracle repl.Oracle, trace []workload.Op, seed uint64) (Result, error) {
 	if err := cfg.validate(); err != nil {
 		return Result{}, err
@@ -174,32 +139,30 @@ func (c Config) validate() error {
 
 type run struct {
 	cfg     Config
-	nodes   []repl.Replica          // the devices and, in a star run, the relay
-	relay   int                     // index of the relay in nodes; -1 in a gossip run
-	index   map[clock.ReplicaID]int // lookup only; never iterated
+	nodes   []repl.Replica
+	relay   int
+	index   map[clock.ReplicaID]int // lookup only, never iterated
 	oracle  repl.Oracle
 	trace   []workload.Op
-	network *rand.Rand // peer choice, loss, duplication and latency
-	timers  *rand.Rand // timer phase and jitter
-	offline *rand.Rand // long-offline choice and flap durations
+	network *rand.Rand
+	timers  *rand.Rand
+	offline *rand.Rand
 
-	heal    int64   // t_heal: the time of the last op, where the heal phase starts
-	flapOff []bool  // per node: in a flap-offline period
-	longOff []bool  // per node: in its long-offline period
-	groups  [][]int // per partition: the group of every node
-	group   []int   // groups of the active partition; nil when there is none
+	heal    int64
+	flapOff []bool
+	longOff []bool
+	groups  [][]int
+	group   []int
 
-	// M3 catch-up: the long-offline devices, the time they are back online
-	// and the bytes they exchanged from then on.
-	longDevice   []bool // per node: chosen for the long-offline period
-	catchup      bool   // some device has a long-offline period
-	back         int64  // t_back: the end of that period, or t_heal if earlier
+	longDevice   []bool
+	catchup      bool
+	back         int64
 	catchupBytes int64
 
 	queue      queue
-	opsDone    int   // ops executed, applied or skipped
-	healMsgs   int64 // messages created from t_heal on
-	healRounds int   // device rounds run from t_heal on
+	opsDone    int
+	healMsgs   int64
+	healRounds int
 	applied    int
 	skipped    int
 	traffic    metrics.Traffic
@@ -224,8 +187,8 @@ func (s *run) handle(ev event) error {
 			return fmt.Errorf("sim: op %d: %w", op.ID, err)
 		}
 	case evTimer:
-		// An offline device skips the round but keeps its timer schedule,
-		// so offline periods do not shift its later rounds.
+		// an offline device skips the round but keeps its timer schedule, so offline
+		// periods do not shift its later rounds
 		if s.online(ev.node, ev.at) {
 			if ev.node != s.relay && ev.at >= s.heal {
 				s.healRounds++
@@ -238,7 +201,7 @@ func (s *run) handle(ev event) error {
 		s.queue.push(event{at: ev.at + s.timerPeriod(), kind: evTimer, node: ev.node})
 	case evDeliver:
 		if !s.online(ev.node, ev.at) {
-			return nil // step 6 of §8.2: the receiver is offline, the message is lost
+			return nil // the receiver is offline, the message is lost
 		}
 		d := s.nodes[ev.node]
 		replies, err := d.Receive(ev.at, ev.from, ev.payload)
@@ -257,16 +220,11 @@ func (s *run) handle(ev event) error {
 	return nil
 }
 
-// timerPeriod draws the gap to a device's next anti-entropy round, uniform
-// in SyncInterval ± 10%: the jitter keeps devices out of lockstep. It draws
-// from the timers stream only, so round times do not depend on the network.
 func (s *run) timerPeriod() int64 {
 	jitter := 1 + (s.timers.Float64()*0.2 - 0.1)
 	return max(int64(float64(s.cfg.SyncInterval)*jitter), 1)
 }
 
-// converged reports whether every device matches the oracle. The relay is
-// not a device: in op mode it holds no value at all (D12).
 func (s *run) converged() bool {
 	want := s.oracle.ValueBytes()
 	for i, d := range s.nodes {
@@ -277,9 +235,6 @@ func (s *run) converged() bool {
 	return true
 }
 
-// deviceMeans returns the M1 and M4 metrics of the devices at this moment,
-// each the mean over the devices (tech.md §10), sorted by name. The relay
-// is not a device.
 func (s *run) deviceMeans(now int64) []metrics.Point {
 	var overhead, stateOverhead, tombstones, tombstoneBytes, ratio float64
 	for i, d := range s.nodes {
@@ -307,8 +262,6 @@ func (s *run) deviceMeans(now int64) []metrics.Point {
 	}
 }
 
-// sample records the series of tech.md §10: M1 overhead_per_elem, the M4
-// tombstone metrics and the cumulative M2 traffic.
 func (s *run) sample(now int64) {
 	for _, p := range s.deviceMeans(now) {
 		if p.Metric != "state_overhead_per_elem" {
@@ -321,11 +274,6 @@ func (s *run) sample(now int64) {
 	)
 }
 
-// summary returns the end-of-run metrics sorted by name (tech.md §10): M1
-// and M4 at the end; M5 converged and heal_msgs always, convergence_ms and
-// convergence_rounds, the device rounds per device from t_heal on, only for
-// a run that converged at end; M3 catchup_ms and catchup_bytes only for a
-// converged run with a long-offline device.
 func (s *run) summary(converged bool, end int64) []metrics.Point {
 	ok := 0.0
 	if converged {

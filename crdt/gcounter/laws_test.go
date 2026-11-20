@@ -12,15 +12,8 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt/gcounter"
 )
 
-// Laws T1–T8 of tech.md §13.2. States come from random histories of mutators
-// and merges on several replicas, never from arbitrary structures, so every
-// tested state is reachable.
-
 const maxReplicas = 4
 
-// genSnapshots runs a random history and returns a copy of every replica
-// state after every step. Picking from these gives concurrent states as well
-// as earlier and later states of one replica.
 func genSnapshots(t *rapid.T) []*gcounter.State {
 	n := rapid.IntRange(1, maxReplicas).Draw(t, "replicas")
 	states := make([]*gcounter.State, n)
@@ -49,8 +42,6 @@ func replicaID(i int) clock.ReplicaID {
 	return clock.ReplicaID(i + 1)
 }
 
-// mutator is one random application of a mutator, drawn once and replayable
-// on several copies of a state.
 type mutator struct {
 	r clock.ReplicaID
 	n uint64
@@ -85,7 +76,7 @@ func equal(t *rapid.T, a, b *gcounter.State) bool {
 	return bytes.Equal(enc(t, a), enc(t, b))
 }
 
-func TestT1Commutativity(t *testing.T) {
+func TestCommutativity(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := genSnapshots(t)
 		a, b := pick(t, s, "a"), pick(t, s, "b")
@@ -95,7 +86,7 @@ func TestT1Commutativity(t *testing.T) {
 	})
 }
 
-func TestT2Associativity(t *testing.T) {
+func TestAssociativity(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := genSnapshots(t)
 		a, b, c := pick(t, s, "a"), pick(t, s, "b"), pick(t, s, "c")
@@ -105,7 +96,7 @@ func TestT2Associativity(t *testing.T) {
 	})
 }
 
-func TestT3Idempotence(t *testing.T) {
+func TestIdempotence(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		a := pick(t, genSnapshots(t), "a")
 		if !equal(t, join(a, a), a) {
@@ -114,7 +105,6 @@ func TestT3Idempotence(t *testing.T) {
 	})
 }
 
-// Join must not change or retain its argument.
 func TestJoinLeavesArgumentAlone(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := genSnapshots(t)
@@ -128,7 +118,7 @@ func TestJoinLeavesArgumentAlone(t *testing.T) {
 	})
 }
 
-func TestT4Inflation(t *testing.T) {
+func TestInflation(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := pick(t, genSnapshots(t), "s")
 		m := s.Clone()
@@ -139,7 +129,7 @@ func TestT4Inflation(t *testing.T) {
 	})
 }
 
-func TestT5DeltaCorrectness(t *testing.T) {
+func TestDeltaCorrectness(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := pick(t, genSnapshots(t), "s")
 		mut := genMutator(t)
@@ -151,7 +141,7 @@ func TestT5DeltaCorrectness(t *testing.T) {
 	})
 }
 
-func TestT6OrderConsistency(t *testing.T) {
+func TestOrderConsistency(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := genSnapshots(t)
 		a, b := pick(t, s, "a"), pick(t, s, "b")
@@ -161,9 +151,7 @@ func TestT6OrderConsistency(t *testing.T) {
 	})
 }
 
-// T7: Decode(Encode(s)) == s, and equal states (a ⊑ b and b ⊑ a) encode to
-// equal bytes while different states do not.
-func TestT7Codec(t *testing.T) {
+func TestCodec(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := genSnapshots(t)
 		a, b := pick(t, s, "a"), pick(t, s, "b")
@@ -204,9 +192,6 @@ func TestUnmarshalRejectsCorruptInput(t *testing.T) {
 	}
 }
 
-// T8: any input decodes to an error or to a valid state, never a panic. A
-// decoded state is canonical (re-encodes to the input) and behaves as a
-// lattice element.
 func FuzzStateUnmarshal(f *testing.F) {
 	s := gcounter.New()
 	f.Add(enc(f, s))
@@ -233,9 +218,6 @@ func FuzzStateUnmarshal(f *testing.F) {
 	})
 }
 
-// Diff (crdt.Differ, the RR rule of tech.md §6.3): x ⊔ diff(d, x) = x ⊔ d,
-// diff(d, x) ⊑ d, it holds nothing x has, so diffing it again changes
-// nothing, it is bottom exactly when d ⊑ x, and d and x stay unchanged.
 func TestDiff(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		snaps := genSnapshots(t)

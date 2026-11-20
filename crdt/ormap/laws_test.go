@@ -13,14 +13,8 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt/ormap"
 )
 
-// Laws T1–T8 of tech.md §13.2. States come from random histories of puts,
-// deletes and merges on several replicas, each with its own dots and
-// Lamport clock, never from arbitrary structures: an arbitrary state could
-// put one dot under two keys, which no history produces.
-
 const maxReplicas = 4
 
-// universe is small, so puts and deletes often hit the same key.
 var universe = []string{"", "a", "b", "c"}
 
 func genKey(t *rapid.T, label string) string {
@@ -31,10 +25,6 @@ func genValue(t *rapid.T, label string) []byte {
 	return rapid.SliceOfN(rapid.Byte(), 0, 3).Draw(t, label)
 }
 
-// genSnapshots runs a random history and returns a copy of every replica
-// state after every step. Picking from these gives concurrent states as well
-// as earlier and later states of one replica. Every replica ticks its clock
-// for a put and observes MaxTime after a merge, as repl does.
 func genSnapshots(t *rapid.T) []*ormap.State {
 	n := rapid.IntRange(1, maxReplicas).Draw(t, "replicas")
 	states := make([]*ormap.State, n)
@@ -74,9 +64,6 @@ func replicaID(i int) clock.ReplicaID {
 	return clock.ReplicaID(i + 1)
 }
 
-// mutator is one random Put or Delete, drawn once and replayable on several
-// copies of a state. A put takes a dot and a timestamp of a replica that no
-// history uses, so both are fresh in every state.
 type mutator struct {
 	delete bool
 	k      string
@@ -95,8 +82,6 @@ func genMutator(t *rapid.T) mutator {
 	}
 }
 
-// apply runs the mutator on s and returns its delta, or nil for a delete
-// that does not apply.
 func (m mutator) apply(t *rapid.T, s *ormap.State) *ormap.State {
 	if !m.delete {
 		return s.Put(m.k, m.v, m.dot, m.ts)
@@ -129,7 +114,7 @@ func equalStates(t interface{ Fatalf(string, ...any) }, a, b *ormap.State) bool 
 	return bytes.Equal(enc(t, a), enc(t, b))
 }
 
-func TestT1Commutativity(t *testing.T) {
+func TestCommutativity(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := genSnapshots(t)
 		a, b := pick(t, s, "a"), pick(t, s, "b")
@@ -139,7 +124,7 @@ func TestT1Commutativity(t *testing.T) {
 	})
 }
 
-func TestT2Associativity(t *testing.T) {
+func TestAssociativity(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := genSnapshots(t)
 		a, b, c := pick(t, s, "a"), pick(t, s, "b"), pick(t, s, "c")
@@ -149,7 +134,7 @@ func TestT2Associativity(t *testing.T) {
 	})
 }
 
-func TestT3Idempotence(t *testing.T) {
+func TestIdempotence(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		a := pick(t, genSnapshots(t), "a")
 		if !equalStates(t, join(a, a), a) {
@@ -158,7 +143,6 @@ func TestT3Idempotence(t *testing.T) {
 	})
 }
 
-// Join must not change or retain its argument.
 func TestJoinLeavesArgumentAlone(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := genSnapshots(t)
@@ -177,7 +161,7 @@ func TestJoinLeavesArgumentAlone(t *testing.T) {
 	})
 }
 
-func TestT4Inflation(t *testing.T) {
+func TestInflation(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := pick(t, genSnapshots(t), "s")
 		m := s.Clone()
@@ -190,13 +174,13 @@ func TestT4Inflation(t *testing.T) {
 	})
 }
 
-func TestT5DeltaCorrectness(t *testing.T) {
+func TestDeltaCorrectness(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := pick(t, genSnapshots(t), "s")
 		full := s.Clone()
 		delta := genMutator(t).apply(t, full)
 		if delta == nil {
-			return // the delete does not apply; T4 checks it changed nothing
+			return
 		}
 		if !equalStates(t, full, join(s, delta)) {
 			t.Fatalf("m(s) != s ⊔ mδ(s)")
@@ -204,7 +188,7 @@ func TestT5DeltaCorrectness(t *testing.T) {
 	})
 }
 
-func TestT6OrderConsistency(t *testing.T) {
+func TestOrderConsistency(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := genSnapshots(t)
 		a, b := pick(t, s, "a"), pick(t, s, "b")
@@ -214,9 +198,7 @@ func TestT6OrderConsistency(t *testing.T) {
 	})
 }
 
-// T7: Decode(Encode(s)) == s, and equal states (a ⊑ b and b ⊑ a) encode to
-// equal bytes while different states do not.
-func TestT7Codec(t *testing.T) {
+func TestCodec(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := genSnapshots(t)
 		a, b := pick(t, s, "a"), pick(t, s, "b")
@@ -236,7 +218,7 @@ func TestT7Codec(t *testing.T) {
 
 func TestUnmarshalRejectsCorruptInput(t *testing.T) {
 	k, v := uint8(crdt.KindORMap), codec.Version
-	// w is one write: dot (1, c), timestamp (time, 1), value "v".
+	// w is one write: dot (1, c), timestamp (time, 1), value "v"
 	w := func(c, time byte) []byte { return []byte{1, c, time, 1, 1, 'v'} }
 	cat := func(parts ...[]byte) []byte { return bytes.Join(parts, nil) }
 	tests := []struct {
@@ -275,9 +257,6 @@ func TestUnmarshalRejectsCorruptInput(t *testing.T) {
 	}
 }
 
-// T8: any input decodes to an error or to a valid state, never a panic. A
-// decoded state is canonical (re-encodes to the input) and behaves as a
-// lattice element.
 func FuzzStateUnmarshal(f *testing.F) {
 	s := ormap.New()
 	f.Add(enc(f, s))
@@ -311,9 +290,6 @@ func FuzzStateUnmarshal(f *testing.F) {
 	})
 }
 
-// Diff (crdt.Differ, the RR rule of tech.md §6.3): x ⊔ diff(d, x) = x ⊔ d,
-// diff(d, x) ⊑ d, it holds nothing x has, so diffing it again changes
-// nothing, it is bottom exactly when d ⊑ x, and d and x stay unchanged.
 func TestDiff(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		snaps := genSnapshots(t)
@@ -335,17 +311,12 @@ func TestDiff(t *testing.T) {
 	})
 }
 
-// Restrict (tech.md §22.9): s.Restrict(r) ⊑ s; restricting twice changes
-// nothing; for a reachable s the join of the parts of every replica is s.
-// The part of r holds no write of another replica, so restricting it to
-// another replica leaves only the tombstones, and it holds every tombstone.
-// Restrict changes nothing in s and shares nothing with it.
 func TestRestrict(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		snaps := genSnapshots(t)
 		s := pick(t, snaps, "s")
 		before := enc(t, s)
-		tombstones := s.Restrict(0) // the relay writes nothing
+		tombstones := s.Restrict(0)
 		all := ormap.New()
 		for r := clock.ReplicaID(0); r <= maxReplicas+1; r++ {
 			p := s.Restrict(r)
@@ -373,10 +344,6 @@ func TestRestrict(t *testing.T) {
 	})
 }
 
-// MaxCounter is the largest counter of a dot of r in the state: bottom has
-// none, a put raises it to the put's dot for that replica only, a delete
-// adds only dots the state already holds, and a join takes the larger of
-// both sides.
 func TestMaxCounter(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		snaps := genSnapshots(t)

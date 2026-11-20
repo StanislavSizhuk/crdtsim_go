@@ -19,7 +19,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/server/store"
 )
 
-// Error codes of {"error": "<code>"} (tech.md §22.8).
 const (
 	codeInvalid      = "invalid"
 	codeUnauthorized = "unauthorized"
@@ -34,20 +33,15 @@ const (
 	codeInternal     = "internal"
 )
 
-// maxBodyBytes bounds a request body (§22.8). The largest valid body, a
-// user with a 128-byte password, is far below it even with every byte
-// escaped as \u00XX.
 const maxBodyBytes = 16 << 10
 
-// Access values of a grant (§22.6, §22.7).
 const (
 	accessRead = "read"
 	accessEdit = "edit"
 )
 
-// routeAPI registers the endpoints of §22.8. The catch-all patterns turn
-// every other /api/ path or method into 404 not_found, since a pattern that
-// matches the path takes precedence over the 405 of the mux.
+// routeAPI adds catch-all patterns so unknown /api/ paths and methods get
+// 404 instead of the mux's 405.
 func (s *Server) routeAPI() {
 	m := s.mux
 	m.HandleFunc("POST /api/login", s.login)
@@ -67,22 +61,16 @@ func (s *Server) routeAPI() {
 	m.HandleFunc("PATCH /api/users/{id}", s.admin(s.updateUser))
 	m.HandleFunc("DELETE /api/users/{id}", s.admin(s.deleteUser))
 	m.HandleFunc("/api/", notFound)
-	// guard has checked the Origin of every /ws/ request (§22.7).
 	m.HandleFunc("GET /ws/pages/{id}", s.wsPage)
 	m.HandleFunc("/ws/", notFound)
 }
 
-// under reports whether the cleaned path p is prefix or below it, so a path
-// like /x/../api/users is checked as the mux will route it.
 func under(p, prefix string) bool {
 	return p == prefix || strings.HasPrefix(p, prefix+"/")
 }
 
-// guard runs the checks of §22.7 that precede the session: Origin on every
-// non-GET API request and every /ws/ request (403 origin), then
-// Content-Type on every non-GET API request (400 invalid). Requiring
-// application/json forces a CORS preflight on any cross-site form or fetch.
-// It writes the error and returns false when a check fails.
+// guard checks Origin and Content-Type before the session. Requiring
+// application/json forces a CORS preflight on any cross-site request.
 func (s *Server) guard(w http.ResponseWriter, r *http.Request) bool {
 	p := path.Clean("/" + r.URL.Path)
 	api, ws := under(p, "/api"), under(p, "/ws")
@@ -106,10 +94,8 @@ func (s *Server) guard(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// authedHandler serves a request that has a session.
 type authedHandler func(w http.ResponseWriter, r *http.Request, sess *session)
 
-// user wraps an endpoint for any user with a session (401 without one).
 func (s *Server) user(h authedHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if sess, ok := s.authenticate(w, r); ok {
@@ -118,9 +104,6 @@ func (s *Server) user(h authedHandler) http.HandlerFunc {
 	}
 }
 
-// admin wraps an endpoint for admins: 401 without a session, 403 for a
-// user. The flag comes from the row read with the session, so a demotion
-// takes effect at the next request.
 func (s *Server) admin(h authedHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		sess, ok := s.authenticate(w, r)
@@ -151,17 +134,11 @@ func notFound(w http.ResponseWriter, _ *http.Request) {
 	writeError(w, http.StatusNotFound, codeNotFound)
 }
 
-// internal answers 500 for a database error. Store errors carry no secrets:
-// the PostgreSQL messages hold neither the password hashes nor the tokens,
-// and the store never sees a password or a token.
 func (s *Server) internal(w http.ResponseWriter, r *http.Request, err error) {
 	s.log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
 	writeError(w, http.StatusInternalServerError, codeInternal)
 }
 
-// decodeBody reads one JSON object of at most maxBodyBytes into v (§22.8):
-// 413 above the limit, 400 for anything else that is not exactly one object
-// of known fields with the right types.
 func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	if err != nil {
@@ -172,7 +149,7 @@ func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 		}
 		return false
 	}
-	// A JSON null would decode into v without an error and leave it zero.
+	// A JSON null would decode into v without an error and leave it zero
 	if t := bytes.TrimLeft(b, " \t\r\n"); len(t) == 0 || t[0] != '{' {
 		writeError(w, http.StatusBadRequest, codeInvalid)
 		return false
@@ -190,10 +167,8 @@ func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
-// idRule is a positive decimal integer without a sign or leading zeros.
 var idRule = regexp.MustCompile(`^[1-9][0-9]*$`)
 
-// parseID parses a positive decimal int64 without a sign or leading zeros.
 func parseID(v string) (int64, bool) {
 	if !idRule.MatchString(v) {
 		return 0, false
@@ -202,8 +177,6 @@ func parseID(v string) (int64, bool) {
 	return n, err == nil
 }
 
-// pathID parses the path value name; anything but a positive decimal int64
-// writes 404, since such a path names no resource (§22.8).
 func pathID(w http.ResponseWriter, r *http.Request, name string) (int64, bool) {
 	n, ok := parseID(r.PathValue(name))
 	if !ok {
@@ -212,9 +185,6 @@ func pathID(w http.ResponseWriter, r *http.Request, name string) (int64, bool) {
 	return n, ok
 }
 
-// NewEpoch returns a random page epoch in [1, 2⁶³) from crypto/rand, so it
-// fits bigint (§22.6). A new page gets one, and crdtserver rotate-epochs
-// gives every page a new one after a restore (§22.5, §22.9).
 func NewEpoch() uint64 {
 	var b [8]byte
 	for {
@@ -225,11 +195,6 @@ func NewEpoch() uint64 {
 	}
 }
 
-// ---- sessions and the own account --------------------------------------------
-
-// login is POST /api/login (§22.7, §22.8). Every outcome but 429 and 500
-// verifies one argon2id hash, the dummy one for an unknown or malformed
-// login, so the time does not reveal which logins exist.
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Login    string `json:"login"`
@@ -284,8 +249,6 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// logout is POST /api/logout; it also closes the WebSocket connections of
-// the session with auth (§22.7 v29).
 func (s *Server) logout(w http.ResponseWriter, r *http.Request, sess *session) {
 	s.accessMu.Lock()
 	defer s.accessMu.Unlock()
@@ -308,8 +271,6 @@ func (s *Server) me(w http.ResponseWriter, _ *http.Request, sess *session) {
 	writeJSON(w, http.StatusOK, meJSON{sess.user.ID, sess.user.Login, sess.user.Admin})
 }
 
-// changeOwnPassword is POST /api/me/password: it keeps the session that
-// made the change and drops the others (§22.7).
 func (s *Server) changeOwnPassword(w http.ResponseWriter, r *http.Request, sess *session) {
 	var req struct {
 		Old string `json:"old"`
@@ -342,8 +303,6 @@ func (s *Server) changeOwnPassword(w http.ResponseWriter, r *http.Request, sess 
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// createDevice is POST /api/devices: a new replica ID for this browser
-// profile (§22.8, §22.10). The body is ignored.
 func (s *Server) createDevice(w http.ResponseWriter, r *http.Request, sess *session) {
 	replica, err := s.db.CreateDevice(r.Context(), sess.user.ID, s.now())
 	switch {
@@ -360,8 +319,6 @@ func (s *Server) createDevice(w http.ResponseWriter, r *http.Request, sess *sess
 		}{uint32(replica)})
 	}
 }
-
-// ---- pages and grants ------------------------------------------------------------
 
 type pageJSON struct {
 	ID     int64  `json:"id"`
@@ -386,8 +343,6 @@ type titleRequest struct {
 	Title string `json:"title"`
 }
 
-// createPage is POST /api/pages: the state is the ListDoc bottom of a new
-// hub page, seq 0, floor 1 and a new epoch (§22.8, §22.9).
 func (s *Server) createPage(w http.ResponseWriter, r *http.Request, sess *session) {
 	var req titleRequest
 	if !decodeBody(w, r, &req) {
@@ -411,8 +366,6 @@ func (s *Server) createPage(w http.ResponseWriter, r *http.Request, sess *sessio
 	}{id, req.Title})
 }
 
-// writeStoreError maps the store sentinels to their statuses and anything
-// else to 500.
 func (s *Server) writeStoreError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
@@ -536,8 +489,6 @@ func (s *Server) deleteGrant(w http.ResponseWriter, r *http.Request, sess *sessi
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// ---- users -----------------------------------------------------------------------
-
 type userJSON struct {
 	ID        int64  `json:"id"`
 	Login     string `json:"login"`
@@ -589,9 +540,6 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request, sess *sessio
 	}{id})
 }
 
-// updateUser is PATCH /api/users/{id}. A new password or a disable drops the
-// user's sessions; an admin who sets their own password keeps the session
-// that did it (§22.7).
 func (s *Server) updateUser(w http.ResponseWriter, r *http.Request, sess *session) {
 	var req struct {
 		Password *string `json:"password"`
@@ -661,10 +609,6 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request, sess *sessio
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// reaccessAdmin closes the connections of user id whose admin flag changed
-// to admin (§22.7 v29). The new access is edit for an admin, else the
-// user's grant of the page. The caller holds accessMu, and every flag
-// change closes the connections, so c.admin is the flag before this one.
 func (s *Server) reaccessAdmin(r *http.Request, id int64, admin bool) {
 	changed := func(c *conn) bool { return c.user == id && c.admin != admin }
 	if admin {
@@ -673,8 +617,8 @@ func (s *Server) reaccessAdmin(r *http.Request, id int64, admin bool) {
 	}
 	ps, err := s.db.Pages(r.Context(), id, false)
 	if err != nil {
-		// The new access is unknown: 1000 makes the clients reconnect,
-		// and the upgrade reads the access again.
+		// the new access is unknown: 1000 makes the clients reconnect, and the
+		// upgrade reads the access again
 		s.log.Error("reading the grants of a demoted user failed", "user", id, "err", err)
 		s.relay.reaccess(changed, func(c *conn) string { return c.access })
 		return

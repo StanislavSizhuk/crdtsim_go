@@ -24,8 +24,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/metrics"
 )
 
-// palette is the categorical palette of the dataviz guide in its fixed
-// order (tech.md §12.2). A line keeps its color in every panel.
 var palette = []color.RGBA{
 	{0x2a, 0x78, 0xd6, 0xff}, // blue
 	{0xeb, 0x68, 0x34, 0xff}, // orange
@@ -42,7 +40,6 @@ var (
 	gridColor = color.RGBA{0xe1, 0xe0, 0xd9, 0xff}
 )
 
-// Chart sizes of tech.md §12.2.
 const (
 	chartWidth   = 16 * vg.Centimeter
 	rowHeight    = 10 * vg.Centimeter
@@ -50,22 +47,17 @@ const (
 	panelsPerRow = 2
 )
 
-// point is one mean of a line, with its interval, in chart units.
 type point struct {
 	x, y, ci float64
 	seeds    int
 }
 
-// chartData is a chart ready to draw: panels and lines in display order
-// and the points of every line in every panel, sorted by x.
 type chartData struct {
-	panels []string // names; one unnamed panel without panels
-	lines  []string // names; colors and shapes follow this order
+	panels []string
+	lines  []string
 	points map[[2]int][]point
 }
 
-// prepare selects the stats of the chart and checks that every drawn point
-// stands for exactly one label set (tech.md §12.2).
 func (c Chart) prepare(stats []metrics.Stat) (chartData, error) {
 	series := c.X == TimeX
 	xScale, yScale := orOne(c.XScale), orOne(c.YScale)
@@ -135,7 +127,6 @@ func panelCols(panels string) []string {
 	return []string{panels}
 }
 
-// matches reports whether a label set passes the where filter.
 func (c Chart) matches(l metrics.Labels) bool {
 	for col, v := range c.Where {
 		if value(l, col) != v {
@@ -145,8 +136,6 @@ func (c Chart) matches(l metrics.Labels) bool {
 	return true
 }
 
-// key joins the values of columns; the unit separator never occurs in a
-// label.
 func key(l metrics.Labels, cols []string) string {
 	vals := make([]string, len(cols))
 	for i, col := range cols {
@@ -155,7 +144,6 @@ func key(l metrics.Labels, cols []string) string {
 	return strings.Join(vals, "\x1f")
 }
 
-// sortedKeys orders keys by their column values (compareColumn).
 func sortedKeys(of map[string]metrics.Labels, cols []string) []string {
 	keys := slices.Collect(maps.Keys(of))
 	slices.SortFunc(keys, func(a, b string) int {
@@ -169,8 +157,6 @@ func sortedKeys(of map[string]metrics.Labels, cols []string) []string {
 	return keys
 }
 
-// Display orders of kinds, modes, topologies and benchmarks: the order of
-// the name lists of tech.md §12.1 and of the dictionary of §12.2.
 var displayOrder = map[string][]string{
 	"kind":  {"gcounter", "pncounter", "lwwreg", "orset", "ormap", "rga", "listdoc", "baseline"},
 	"mode":  {"state", "delta", "op"},
@@ -178,8 +164,6 @@ var displayOrder = map[string][]string{
 	"bench": {"join_full", "join_delta", "apply_op", "marshal_binary", "unmarshal_binary"},
 }
 
-// compareColumn orders two values of a column: kinds, modes, topologies and
-// benchmarks in display order, other values like CSV labels, numbers as numbers.
 func compareColumn(col, a, b string) int {
 	order := displayOrder[col]
 	ia, ib := slices.Index(order, a), slices.Index(order, b)
@@ -205,7 +189,6 @@ func compareValues(a, b string) int {
 	return strings.Compare(a, b)
 }
 
-// differing lists the label columns, exp included, whose values differ.
 func differing(a, b metrics.Labels) []string {
 	var cols []string
 	if a.Exp != b.Exp {
@@ -219,8 +202,6 @@ func differing(a, b metrics.Labels) []string {
 	return cols
 }
 
-// PNG draws the chart from summary stats, or from series stats when x is t,
-// and writes it as a PNG of 16 cm width at 300 dpi.
 func (c Chart) PNG(w io.Writer, stats []metrics.Stat) error {
 	d, err := c.prepare(stats)
 	if err != nil {
@@ -233,9 +214,6 @@ func (c Chart) PNG(w io.Writer, stats []metrics.Stat) error {
 	return writePNG(w, vgimg.PngCanvas{Canvas: canvas})
 }
 
-// SVG draws the chart like PNG as an SVG element for inline use: no XML
-// prolog, and a width that follows the page while the view box keeps the
-// proportions.
 func (c Chart) SVG(w io.Writer, stats []metrics.Stat) error {
 	d, err := c.prepare(stats)
 	if err != nil {
@@ -264,7 +242,6 @@ func (c Chart) SVG(w io.Writer, stats []metrics.Stat) error {
 	return err
 }
 
-// dropAttr removes attr="…" from an element head.
 func dropAttr(head, attr string) string {
 	i := strings.Index(head, " "+attr+`="`)
 	if i < 0 {
@@ -278,8 +255,6 @@ func (c Chart) height(d chartData) vg.Length {
 	return rowHeight * vg.Length((len(d.panels)+panelsPerRow-1)/panelsPerRow)
 }
 
-// draw lays out the title on top, the legend on the right when there are
-// several lines, and the panels, up to two per row, in the rest.
 func (c Chart) draw(dc draw.Canvas, d chartData) error {
 	dc.SetColor(color.White)
 	dc.Fill(dc.Rectangle.Path())
@@ -317,7 +292,7 @@ func (c Chart) draw(dc draw.Canvas, d chartData) error {
 		if err != nil {
 			return err
 		}
-		// Small multiples share their axes, so panels compare at a glance.
+		// small multiples share their axes, so panels compare at a glance
 		p.X.Min, p.X.Max, p.Y.Min, p.Y.Max = xr[0], xr[1], yr[0], yr[1]
 		plots[i/cols][i%cols] = p
 	}
@@ -333,9 +308,6 @@ func (c Chart) draw(dc draw.Canvas, d chartData) error {
 	return nil
 }
 
-// ranges returns the x and y ranges of all panels, intervals included. A
-// linear y axis of values that are never negative starts at zero, so the
-// heights of lines compare honestly.
 func (c Chart) ranges(d chartData) (x, y [2]float64) {
 	x = [2]float64{math.Inf(1), math.Inf(-1)}
 	y = x
@@ -361,8 +333,6 @@ func (c Chart) ranges(d chartData) (x, y [2]float64) {
 	return x, y
 }
 
-// plainTicks are the default ticks with labels without trailing zeros:
-// "250", not "250.00".
 type plainTicks struct{}
 
 func (plainTicks) Ticks(lo, hi float64) []plot.Tick {
@@ -375,11 +345,6 @@ func (plainTicks) Ticks(lo, hi float64) []plot.Tick {
 	return ticks
 }
 
-// logTicks mark 1, 2 and 5 times the powers of ten, labelled in plain
-// numbers ("20", "0.5", "1e+06" only from a million on), with minor ticks
-// at the other multiples. On an axis wider than 2.5 decades only the powers
-// of ten get labels: over the three decades of E6, "50000" and "100000"
-// collide.
 type logTicks struct{}
 
 func (logTicks) Ticks(lo, hi float64) []plot.Tick {
@@ -406,7 +371,6 @@ func (logTicks) Ticks(lo, hi float64) []plot.Tick {
 	return ticks
 }
 
-// panel builds the plot of one panel.
 func (c Chart) panel(d chartData, i int, name string) (*plot.Plot, error) {
 	p := plot.New()
 	p.BackgroundColor = color.Transparent
@@ -430,7 +394,7 @@ func (c Chart) panel(d chartData, i int, name string) (*plot.Plot, error) {
 	grid.Vertical.Color, grid.Horizontal.Color = gridColor, gridColor
 	grid.Vertical.Width, grid.Horizontal.Width = vg.Points(0.5), vg.Points(0.5)
 	p.Add(grid)
-	// All bands go below all lines, so no band covers another line.
+	// all bands go below all lines, so no band covers another line
 	if c.X == TimeX {
 		for l := range d.lines {
 			if err := c.addBand(p, d.points[[2]int{i, l}], l); err != nil {
@@ -450,7 +414,6 @@ func (c Chart) panel(d chartData, i int, name string) (*plot.Plot, error) {
 	return p, nil
 }
 
-// addBand adds the translucent ± ci95 band of a series line.
 func (c Chart) addBand(p *plot.Plot, pts []point, l int) error {
 	band := c.band(pts)
 	if band == nil {
@@ -461,15 +424,13 @@ func (c Chart) addBand(p *plot.Plot, pts []point, l int) error {
 		return fmt.Errorf("report: chart %s: %w", c.ID, err)
 	}
 	col := palette[l]
-	// NRGBA: color.RGBA would need premultiplied components.
+	// NRGBA: color.RGBA would need premultiplied components
 	poly.Color = color.NRGBA{R: col.R, G: col.G, B: col.B, A: 0x40}
 	poly.LineStyle.Width = 0
 	p.Add(poly)
 	return nil
 }
 
-// addLine adds one line: a dashed or solid mean for a series, markers and
-// error bars for a summary chart.
 func (c Chart) addLine(p *plot.Plot, pts []point, l int) error {
 	xys := make(plotter.XYs, len(pts))
 	for i, pt := range pts {
@@ -508,14 +469,11 @@ func (c Chart) addLine(p *plot.Plot, pts []point, l int) error {
 	return nil
 }
 
-// errorBars pairs the means with their ± ci95 for plotter.YErrorBars.
 type errorBars struct {
 	plotter.XYs
 	plotter.YErrors
 }
 
-// band returns the polygon mean ± ci95 of a series line, or nil if every
-// interval is zero.
 func (c Chart) band(pts []point) plotter.XYs {
 	if !slices.ContainsFunc(pts, func(p point) bool { return p.ci > 0 }) {
 		return nil
@@ -534,12 +492,8 @@ func (c Chart) band(pts []point) plotter.XYs {
 	return poly
 }
 
-// maxSideLegend is the widest legend kept as a column on the right; a
-// wider one goes below the panels, so it does not squeeze them.
 const maxSideLegend = 4 * vg.Centimeter
 
-// bottomLegend draws the legend in a grid of equal cells at the bottom of
-// area and returns the height it takes.
 func (c Chart) bottomLegend(area draw.Canvas, d chartData, cell vg.Length) vg.Length {
 	cols := max(1, int((area.Max.X-area.Min.X)/cell))
 	rows := (len(d.lines) + cols - 1) / cols
@@ -557,8 +511,6 @@ func (c Chart) bottomLegend(area draw.Canvas, d chartData, cell vg.Length) vg.Le
 	return vg.Length(rows)*rowH + 2*vg.Millimeter
 }
 
-// legend lists the given lines of the chart, all for nil, with their color
-// and marker or dash pattern, so it is the key of all panels.
 func (c Chart) legend(d chartData, only []int) plot.Legend {
 	legend := plot.NewLegend()
 	legend.Top, legend.Left = true, true
@@ -580,8 +532,6 @@ func (c Chart) legend(d chartData, only []int) plot.Legend {
 	return legend
 }
 
-// legendWidth is the width of the legend column: the longest name, the
-// thumbnail and some space around.
 func legendWidth(l plot.Legend, names []string) vg.Length {
 	var w vg.Length
 	for _, n := range names {
@@ -590,7 +540,6 @@ func legendWidth(l plot.Legend, names []string) vg.Length {
 	return w + l.ThumbnailWidth + l.Padding + 4*vg.Millimeter
 }
 
-// lineThumb and glyphThumb draw legend thumbnails.
 type lineThumb struct{ draw.LineStyle }
 
 func (t lineThumb) Thumbnail(c *draw.Canvas) {

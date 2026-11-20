@@ -23,7 +23,7 @@ sync:
   delta_buffer_max_bytes: 0
 workload:
   duration: 1h
-  # Each kind runs the ops it accepts (tech.md §12.1); a quarter removals.
+  # each kind runs the ops it accepts, a quarter removals
   mix: {inc: 1, dec: 1, set: 1, add: 3, remove: 1, put: 3, delete: 1, insert: 3, delete_at: 1, add_record: 3, delete_record: 1, edit_field: 2}
   key_space: 1000000
   value_size: 16

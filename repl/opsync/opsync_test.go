@@ -15,13 +15,11 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/repl/opsync"
 )
 
-// tb is the part of testing.TB that *rapid.T implements too.
 type tb interface {
 	Helper()
 	Fatalf(format string, args ...any)
 }
 
-// recorder is an apply function that records the bodies it was given.
 type recorder struct{ bodies [][]byte }
 
 func (r *recorder) apply(op causal.Op) error {
@@ -46,8 +44,6 @@ func dots(ops []causal.Op) []clock.Dot {
 	return ds
 }
 
-// wire copies ops the way the network does: encoded, then decoded, so the
-// receiver shares nothing with the sender.
 func wire(t tb, ops []causal.Op) []causal.Op {
 	t.Helper()
 	var w codec.Writer
@@ -72,9 +68,6 @@ func receive(t tb, r *opsync.Replica, ops []causal.Op) {
 	}
 }
 
-// A round pushes to a peer the log ops it was not sent yet, in log order,
-// and always sends the digest VV, also from a replica with nothing
-// delivered, which can only pull (tech.md §6.3).
 func TestRoundPushesUnsentOpsAndDigest(t *testing.T) {
 	a := opsync.New(1, nil)
 	sends := a.Round([]clock.ReplicaID{2})
@@ -102,29 +95,24 @@ func TestRoundPushesUnsentOpsAndDigest(t *testing.T) {
 	}
 }
 
-// A digest is answered with the log ops missing from it, in log order, and
-// whatever the peer reported or was answered is not pushed to it again
-// (tech.md §6.3): no echo of ops back to their sender.
 func TestPullAnswersDigestAndUpdatesSent(t *testing.T) {
 	a, b := opsync.New(1, nil), opsync.New(2, nil)
 	b1 := local(t, b, "b1")
 	receive(t, a, []causal.Op{b1})
 	a1 := local(t, a, "a1")
 	b2 := local(t, b, "b2")
-	got := a.Pull(2, b.VV()) // b holds b1 and b2
+	got := a.Pull(2, b.VV())
 	if !slices.Equal(dots(got), []clock.Dot{a1.Dot}) {
 		t.Fatalf("Pull = %v, want the op the digest lacks: %v", dots(got), a1.Dot)
 	}
 	if ops := a.Round([]clock.ReplicaID{2})[0].Ops; len(ops) != 0 {
 		t.Fatalf("after the pull, a round pushed %v to the peer that has them", dots(ops))
 	}
-	// b2 reaches a later, from b; b reported it, so it is not pushed back.
+	// b2 reaches a later, from b; b reported it, so it is not pushed back
 	receive(t, a, []causal.Op{b2})
 	if ops := a.Round([]clock.ReplicaID{2})[0].Ops; len(ops) != 0 {
 		t.Fatalf("a pushed %v back to its origin, which reported it", dots(ops))
 	}
-	// A third replica with a's whole log pulls nothing; an empty one pulls
-	// everything in log order.
 	if ops := a.Pull(3, a.VV()); len(ops) != 0 {
 		t.Fatalf("Pull with the full VV = %v", dots(ops))
 	}
@@ -133,9 +121,7 @@ func TestPullAnswersDigestAndUpdatesSent(t *testing.T) {
 	}
 }
 
-// T12 for the op protocol: receiving the same ops again changes neither the
-// delivered ops nor the sizes. Each op is applied once.
-func TestT12DuplicateOpsAreDropped(t *testing.T) {
+func TestDuplicateOpsAreDropped(t *testing.T) {
 	var rec recorder
 	a, b := opsync.New(1, rec.apply), opsync.New(2, nil)
 	ops := []causal.Op{local(t, b, "b1"), local(t, b, "b2")}
@@ -154,9 +140,6 @@ func TestT12DuplicateOpsAreDropped(t *testing.T) {
 	}
 }
 
-// The relay stores and forwards (D12): with no apply function it delivers
-// and logs ops like a replica, issues none of its own and forwards them
-// byte for byte.
 func TestRelayForwardsOps(t *testing.T) {
 	relay, a := opsync.New(0, nil), opsync.New(1, nil)
 	ops := []causal.Op{local(t, a, "x"), local(t, a, "y")}
@@ -175,13 +158,10 @@ func TestRelayForwardsOps(t *testing.T) {
 	}
 }
 
-// BufferBytes is the encoded size of the logged and waiting ops; ClockBytes
-// is VV plus the table Sent as (peer, VV) pairs by ascending peer
-// (tech.md §6.1).
 func TestSizes(t *testing.T) {
 	a, b := opsync.New(1, nil), opsync.New(2, nil)
 	b1, b2 := local(t, b, "b1"), local(t, b, "b2")
-	receive(t, a, []causal.Op{b2}) // waits for b1
+	receive(t, a, []causal.Op{b2})
 	a1 := local(t, a, "a1")
 	var w codec.Writer
 	for _, o := range []causal.Op{b2, a1} {
@@ -205,17 +185,12 @@ func TestSizes(t *testing.T) {
 	}
 }
 
-// msg is one message in flight in the lossy network of the criterion test.
 type msg struct {
 	from, to clock.ReplicaID
-	ops      []causal.Op         // OpsMsg, a push or a reply
-	digest   clock.VersionVector // DigestMsg when ops is nil
+	ops      []causal.Op
+	digest   clock.VersionVector
 }
 
-// The T3.3 criterion: with 30% loss in both phases, every replica receives
-// every op in the heal phase, star and gossip alike. Each op is delivered
-// once per replica. The work phase interleaves local ops with lossy rounds;
-// in the heal phase no op is issued and rounds go on with the same loss.
 func TestLossyRoundsDeliverEveryOp(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		n := rapid.IntRange(2, 6).Draw(t, "devices")
@@ -267,8 +242,8 @@ func TestLossyRoundsDeliverEveryOp(t *testing.T) {
 				send(msg{from: id, to: s.To, digest: s.Digest.Clone()})
 			}
 		}
-		// deliver hands over the messages in flight in random order;
-		// replies join the next batch.
+		// deliver hands over the messages in flight in random order; replies join
+		// the next batch
 		deliver := func() {
 			batch := inFlight
 			inFlight = nil

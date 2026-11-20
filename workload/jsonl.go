@@ -13,10 +13,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
 )
 
-// jsonOp is one line of a JSONL trace (tech.md §7). The kind is a name and
-// the value hex, so a replayer in another language reads the trace without
-// knowing the Go constants. Replica is wider than clock.ReplicaID so an
-// out-of-range ID is reported as such.
 type jsonOp struct {
 	ID      uint64  `json:"id"`
 	At      int64   `json:"at"`
@@ -30,8 +26,6 @@ type jsonOp struct {
 	To      float64 `json:"to,omitempty"`
 }
 
-// WriteJSONL writes ops as JSON Lines: one object per op, in order, each
-// followed by a newline (tech.md §7).
 func WriteJSONL(w io.Writer, ops []Op) error {
 	bw := bufio.NewWriter(w)
 	for _, op := range ops {
@@ -52,12 +46,6 @@ func WriteJSONL(w io.Writer, ops []Op) error {
 	return nil
 }
 
-// ReadJSONL reads a trace written by WriteJSONL. It is strict, so a trace
-// that reads back is one a run can execute: an unknown key or kind, a value
-// that is not lowercase hex, replica 0 or above MaxUint32, a position
-// outside [0, 1), a negative time, IDs that do not increase, times that
-// decrease, an empty line or data after the object are errors that name the
-// line. The last line may lack its newline.
 func ReadJSONL(r io.Reader) ([]Op, error) {
 	br := bufio.NewReader(r)
 	ops := []Op{}
@@ -125,8 +113,6 @@ func parseLine(line []byte) (Op, error) {
 	}, nil
 }
 
-// checkOrder requires the order of Generate: IDs increase strictly and
-// times never decrease.
 func checkOrder(prev, op Op) error {
 	switch {
 	case op.ID <= prev.ID:

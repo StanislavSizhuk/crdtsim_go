@@ -11,14 +11,11 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/workload"
 )
 
-// opReplica implements Replica for the op-based protocol: the protocol
-// logic is in opsync and causal, the OpsMsg and DigestMsg framing is here.
-// The relay (ID 0) has no CRDT: it stores and forwards ops (D12).
 type opReplica struct {
 	id    clock.ReplicaID
 	ctx   adapter.Ctx
 	adapt adapter.OpAdapter
-	state crdt.OpCRDT // nil at the relay
+	state crdt.OpCRDT
 	sync  *opsync.Replica
 }
 
@@ -33,8 +30,6 @@ func newOpReplica(id clock.ReplicaID, newState func() crdt.OpCRDT, adapt adapter
 	return r
 }
 
-// apply applies one delivered op, local or remote, and moves the clock past
-// every timestamp the CRDT holds (tech.md §5.1).
 func (r *opReplica) apply(op causal.Op) error {
 	if err := r.state.ApplyOp(op.Body); err != nil {
 		return err
@@ -49,9 +44,6 @@ func (r *opReplica) ID() clock.ReplicaID {
 	return r.id
 }
 
-// Local turns op into an op body through the adapter, delivers it locally
-// through the causal layer and returns the body. The relay refuses every
-// op.
 func (r *opReplica) Local(op workload.Op) (Effect, error) {
 	if r.id == 0 {
 		return nil, ErrRelayLocal
@@ -66,9 +58,6 @@ func (r *opReplica) Local(op workload.Op) (Effect, error) {
 	return body, nil
 }
 
-// OnTimer pushes to every peer the ops it is not known to have, if any,
-// then sends the digest it can pull the rest with (tech.md §6.3). All
-// digests of a round share one read-only payload.
 func (r *opReplica) OnTimer(_ int64, peers []clock.ReplicaID) []Envelope {
 	sends := r.sync.Round(peers)
 	if len(sends) == 0 {
@@ -85,8 +74,6 @@ func (r *opReplica) OnTimer(_ int64, peers []clock.ReplicaID) []Envelope {
 	return envs
 }
 
-// Receive delivers the ops of an OpsMsg, or answers a DigestMsg with the
-// ops the sender lacks.
 func (r *opReplica) Receive(_ int64, from clock.ReplicaID, payload []byte) ([]Envelope, error) {
 	kind, ops, vv, err := decodeOpPayload(payload)
 	if err == nil {
@@ -104,7 +91,6 @@ func (r *opReplica) Receive(_ int64, from clock.ReplicaID, payload []byte) ([]En
 	return nil, nil
 }
 
-// ValueBytes is nil at the relay, which holds no value.
 func (r *opReplica) ValueBytes() []byte {
 	if r.state == nil {
 		return nil
@@ -112,8 +98,6 @@ func (r *opReplica) ValueBytes() []byte {
 	return r.state.ValueBytes()
 }
 
-// Stats adds the op log, the waiting ops and the version vectors to the
-// sizes of the CRDT; the relay has only the former.
 func (r *opReplica) Stats() ReplicaStats {
 	st := ReplicaStats{BufferBytes: r.sync.BufferBytes(), ClockBytes: r.sync.ClockBytes()}
 	if r.state != nil {
@@ -122,7 +106,6 @@ func (r *opReplica) Stats() ReplicaStats {
 	return st
 }
 
-// opOracle applies every op body in generation order to one op variant.
 type opOracle struct {
 	state crdt.OpCRDT
 }

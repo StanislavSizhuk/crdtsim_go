@@ -10,10 +10,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/repl/hub"
 )
 
-// T28 for RotateEpochs (tech.md §22.6, §22.12 v31) on a real PostgreSQL.
-
-// lastValue is the last value the identity of table.column issued, 0 if
-// none; reading it issues nothing.
 func lastValue(t *testing.T, s *Store, table, column string) int64 {
 	t.Helper()
 	var v int64
@@ -25,14 +21,11 @@ func lastValue(t *testing.T, s *Store, table, column string) int64 {
 	return v
 }
 
-// lastValues reads the identities RotateEpochs moves, in its order.
 func lastValues(t *testing.T, s *Store) [3]int64 {
 	t.Helper()
 	return [3]int64{lastValue(t, s, "users", "id"), lastValue(t, s, "pages", "id"), lastValue(t, s, "devices", "replica")}
 }
 
-// draws returns an epoch source that hands out es in order and fails the
-// test when it runs dry.
 func draws(t *testing.T, es ...uint64) (func() uint64, func() int) {
 	return func() uint64 {
 			if len(es) == 0 {
@@ -64,7 +57,6 @@ func TestRotateEpochs(t *testing.T) {
 	}
 	id1, p1 := newHubPage(t, s, 42)
 	id2, _ := newHubPage(t, s, 43)
-	// A commit gives page 1 a state, a log, seq and floor that must stay.
 	if err := s.CommitPage(ctx, id1, nextCommit(t, p1, hub.NewClient(7), 1000, "milk")); err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +89,7 @@ func TestRotateEpochs(t *testing.T) {
 		unchanged(tt.name)
 	}
 
-	// The first draw is page 1's old epoch, so it is drawn again.
+	// the first draw is page 1's old epoch, so it is drawn again
 	next, left := draws(t, 42, 1001, 1002)
 	n, err := s.RotateEpochs(ctx, next)
 	if err != nil {
@@ -114,7 +106,6 @@ func TestRotateEpochs(t *testing.T) {
 		t.Fatalf("hub.LoadPage after the rotation: %v", err)
 	}
 
-	// The next ID of every kind comes IdentityGap after the last one.
 	bob := mustUser(t, s, "bob", false)
 	page := mustPage(t, s, "after")
 	replica, err := s.CreateDevice(ctx, bob, day0)
@@ -128,7 +119,6 @@ func TestRotateEpochs(t *testing.T) {
 		}
 	}
 
-	// A jump past the largest replica fails and changes nothing.
 	exec(t, s, "select setval(pg_get_serial_sequence('devices', 'replica'), $1)", int64(math.MaxUint32-IdentityGap+1))
 	before1, before2 = loadSnapshot(t, s, id1), loadSnapshot(t, s, id2)
 	last = lastValues(t, s)
@@ -139,8 +129,6 @@ func TestRotateEpochs(t *testing.T) {
 	unchanged("a jump past the largest replica")
 }
 
-// TestRotateEpochsEmpty: without pages only the identities move, also the
-// ones that have never issued an ID.
 func TestRotateEpochsEmpty(t *testing.T) {
 	s := migrated(t)
 	next, _ := draws(t)

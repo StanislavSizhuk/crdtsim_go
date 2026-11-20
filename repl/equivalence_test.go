@@ -13,7 +13,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/workload"
 )
 
-// equivKinds are the CRDT kinds with the op kinds their traces hold.
 var equivKinds = []struct {
 	name string
 	kind crdt.Kind
@@ -30,11 +29,6 @@ var equivKinds = []struct {
 
 var modes = []repl.Mode{repl.ModeState, repl.ModeDelta, repl.ModeOp}
 
-// mergeInto makes to hold everything from holds, and from learn nothing of
-// to: one message stream from from to to, without loss. In state mode it
-// is the full state; in delta mode the delta interval or full state, whose
-// ack goes back; in op mode the push of the ops from has not sent to, its
-// digest withheld so that to does not answer with its own ops.
 func mergeInto(t *rapid.T, mode repl.Mode, from, to repl.Replica) {
 	for _, env := range from.OnTimer(0, []clock.ReplicaID{to.ID()}) {
 		if mode == repl.ModeOp && repl.MsgKind(env.Payload[0]) == repl.DigestMsg {
@@ -55,12 +49,7 @@ func mergeInto(t *rapid.T, mode repl.Mode, from, to repl.Replica) {
 	}
 }
 
-// T11: the same causal history gives the same value in state, delta and op
-// mode (D3). Every replica runs the same local ops and merges in all three
-// modes; after every step each replica shows one value in all modes, a
-// local op applies or is skipped in all of them, and the oracles of the
-// modes agree. After everyone merged everyone, all replicas match them.
-func TestT11ModeEquivalence(t *testing.T) {
+func TestModeEquivalence(t *testing.T) {
 	for _, k := range equivKinds {
 		t.Run(k.name, func(t *testing.T) {
 			rapid.Check(t, func(t *rapid.T) { checkEquivalence(t, k.kind, k.ops) })

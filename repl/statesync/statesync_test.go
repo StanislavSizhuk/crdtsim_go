@@ -12,8 +12,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/repl/statesync"
 )
 
-// maxTime is a minimal Clocked lattice: the largest timestamp seen. It lets
-// the test check the Lamport rule, which gcounter does not exercise.
 type maxTime struct{ t uint64 }
 
 func (m *maxTime) Join(o *maxTime)                { m.t = max(m.t, o.t) }

@@ -22,8 +22,6 @@ func ctx(r clock.ReplicaID) *adapter.Ctx {
 	return &adapter.Ctx{Replica: r, Clock: clock.NewLamportClock(r)}
 }
 
-// OpInc increments the entry of the issuing replica by N, returns the delta
-// and ticks the clock once, as every local event does (tech.md §5.1).
 func TestGCounterStateInc(t *testing.T) {
 	c := ctx(2)
 	s := gcounter.New()
@@ -68,8 +66,6 @@ func TestGCounterStateRejects(t *testing.T) {
 	}
 }
 
-// OpInc on the op variant returns the body of an increment by N without
-// applying it, and ticks the clock once (tech.md §5.3, §5.4).
 func TestGCounterOpInc(t *testing.T) {
 	c := ctx(2)
 	s := gcounter.NewOpCounter()
@@ -113,8 +109,6 @@ func TestGCounterOpRejects(t *testing.T) {
 	}
 }
 
-// OpInc and OpDec change the P and N entries of the issuing replica by N,
-// return the delta and tick the clock once per op (tech.md §5.4).
 func TestPNCounterState(t *testing.T) {
 	c := ctx(2)
 	s := pncounter.New()
@@ -165,8 +159,6 @@ func TestPNCounterStateRejects(t *testing.T) {
 	}
 }
 
-// OpSet writes op.Value with the next tick of the replica's clock, the one
-// tick of the op (tech.md §5.4).
 func TestLWWRegisterState(t *testing.T) {
 	c := ctx(2)
 	c.Clock.Observe(6)
@@ -201,7 +193,6 @@ func TestLWWRegisterStateRejectsWrongKind(t *testing.T) {
 	}
 }
 
-// ctxWithDots is a replica context whose NextDot counts the dots it drew.
 func ctxWithDots(r clock.ReplicaID) (*adapter.Ctx, *uint64) {
 	c := ctx(r)
 	var n uint64
@@ -212,7 +203,6 @@ func ctxWithDots(r clock.ReplicaID) (*adapter.Ctx, *uint64) {
 	return c, &n
 }
 
-// OpAdd tags op.Elem with the replica's next dot and ticks the clock once.
 func TestORSetStateAdd(t *testing.T) {
 	c, dots := ctxWithDots(3)
 	s := orset.New()
@@ -232,8 +222,6 @@ func TestORSetStateAdd(t *testing.T) {
 	}
 }
 
-// OpRemove takes the element floor(Pos × len(view)) of the sorted local
-// view; op.Elem is not used (tech.md §5.4).
 func TestORSetStateRemovePicksByPos(t *testing.T) {
 	tests := []struct {
 		pos  float64
@@ -256,8 +244,6 @@ func TestORSetStateRemovePicksByPos(t *testing.T) {
 	}
 }
 
-// A remove from an empty view is a no-op: ErrNoop, no tick, no dot
-// (tech.md §6.4).
 func TestORSetStateRemoveFromEmptyIsNoop(t *testing.T) {
 	c, dots := ctxWithDots(1)
 	s := orset.New()
@@ -309,8 +295,6 @@ func TestORSetStateRejects(t *testing.T) {
 	}
 }
 
-// OpPut writes op.Value to op.Elem with the replica's next dot and the one
-// tick of the op as its timestamp (tech.md §5.4).
 func TestORMapStatePut(t *testing.T) {
 	c, dots := ctxWithDots(3)
 	c.Clock.Observe(4)
@@ -333,8 +317,6 @@ func TestORMapStatePut(t *testing.T) {
 	}
 }
 
-// OpDelete takes the key floor(Pos × len(view)) of the sorted local view;
-// op.Elem is not used (tech.md §5.4).
 func TestORMapStateDeletePicksByPos(t *testing.T) {
 	tests := []struct {
 		pos  float64
@@ -357,8 +339,6 @@ func TestORMapStateDeletePicksByPos(t *testing.T) {
 	}
 }
 
-// A delete from an empty view is a no-op: ErrNoop, no tick, no dot
-// (tech.md §6.4).
 func TestORMapStateDeleteFromEmptyIsNoop(t *testing.T) {
 	c, dots := ctxWithDots(1)
 	s := ormap.New()
@@ -422,7 +402,6 @@ func rgaList(s *rga.State) string {
 	return string(b)
 }
 
-// rgaABCD returns the list abcd typed through the adapter and its context.
 func rgaABCD(t *testing.T) (*adapter.Ctx, *rga.State) {
 	t.Helper()
 	c := ctx(1)
@@ -435,8 +414,6 @@ func rgaABCD(t *testing.T) (*adapter.Ctx, *rga.State) {
 	return c, s
 }
 
-// An insert picks the slot floor(Pos × (Len()+1)), so Pos near 1 appends
-// (tech.md §7); the new node ID is the one tick of the op.
 func TestRGAStateInsertPicksSlot(t *testing.T) {
 	tests := []struct {
 		pos  float64
@@ -457,8 +434,6 @@ func TestRGAStateInsertPicksSlot(t *testing.T) {
 	}
 }
 
-// A delete picks the element floor(Pos × Len()); a move picks its element
-// by Pos and its target index by To, both over Len() (tech.md §5.4).
 func TestRGAStateDeleteAndMovePickByPos(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -490,8 +465,6 @@ func TestRGAStateDeleteAndMovePickByPos(t *testing.T) {
 	}
 }
 
-// A delete or move on an empty list is a no-op: ErrNoop, no tick
-// (tech.md §6.4).
 func TestRGAStateEmptyListIsNoop(t *testing.T) {
 	for _, kind := range []workload.OpKind{workload.OpDeleteAt, workload.OpMove} {
 		c := ctx(1)
@@ -533,8 +506,6 @@ func TestRGAStateRejects(t *testing.T) {
 	}
 }
 
-// docABC returns the records a, b, c added through the adapter, front to
-// back, with their context: record IDs r1.1, r1.2, r1.3, the clock at 3.
 func docABC(t *testing.T) (*adapter.Ctx, *uint64, *listdoc.State) {
 	t.Helper()
 	c, dots := ctxWithDots(1)
@@ -556,10 +527,6 @@ func docNames(s *listdoc.State) string {
 	return string(b)
 }
 
-// Each record op resolves its position over the visible records (tech.md
-// §5.4, §7): an add picks one of len+1 slots, the others pick a record by
-// Pos, a move its target by To. Every op ticks once; add and edit draw a
-// dot.
 func TestListDocStatePicksByPos(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -590,8 +557,6 @@ func TestListDocStatePicksByPos(t *testing.T) {
 	}
 }
 
-// OpEditField writes op.Value to op.Field of the record at Pos, with the
-// next dot and the op's tick as its timestamp.
 func TestListDocStateEditField(t *testing.T) {
 	c, dots, s := docABC(t)
 	op := workload.Op{Kind: workload.OpEditField, Field: "qty", Value: []byte("7"), Pos: 0.5}
@@ -607,8 +572,6 @@ func TestListDocStateEditField(t *testing.T) {
 	}
 }
 
-// On an empty list every op but an add is a no-op: ErrNoop, no tick, no
-// dot (tech.md §6.4).
 func TestListDocStateEmptyListIsNoop(t *testing.T) {
 	for _, kind := range []workload.OpKind{workload.OpDeleteRecord, workload.OpEditField, workload.OpMoveRecord} {
 		c, dots := ctxWithDots(1)

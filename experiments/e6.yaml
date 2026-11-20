@@ -4,7 +4,7 @@ description: >-
   Join(full, full), Join(state, delta), ApplyOp, MarshalBinary and
   UnmarshalBinary of every kind at n = 10², 10³, 10⁴, 10⁵. make bench runs
   go test -bench with 10 runs on one pinned CPU of the crdtsim-dev container;
-  on Docker Desktop the times include the virtual machine (tech.md §15.6).
+  on Docker Desktop the times include the virtual machine.
 report:
   table: [ns_op, b_op, allocs_op]
   charts:

@@ -8,31 +8,20 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// IdentityGap is how far RotateEpochs moves the identities of users, pages
-// and devices (tech.md §22.6 v31). It must exceed the IDs of each kind that
-// are issued between a backup and its restore; 2²⁰ leaves room for about
-// 4 096 rotations below the largest replica, 2³²−1.
+// IdentityGap must exceed the IDs of each kind issued between a backup and
+// its restore. 2^20 leaves room for about 4096 rotations below the largest
+// replica ID.
 const IdentityGap = 1 << 20
 
-// identities are the identity columns that RotateEpochs moves.
 var identities = []struct{ table, column string }{
 	{"users", "id"},
 	{"pages", "id"},
 	{"devices", "replica"},
 }
 
-// RotateEpochs prepares a restored database for its clients (tech.md §22.5,
-// §22.6, §22.9). Every page gets a new epoch from epoch(), other than its
-// old one, so every client receives a full Update and rebases instead of
-// trusting a log position the restore made meaningless. The identities of
-// users, pages and devices move forward by IdentityGap, because the restore
-// brought back the counters of the dump: an ID issued after the backup must
-// not be issued again. It returns the number of pages.
-//
-// The epochs change in one transaction. setval is not transactional, so
-// every check comes first and the identities move last, right before the
-// commit: a failed call changes nothing, unless the commit itself fails
-// after the jump, which costs IDs and nothing else.
+// RotateEpochs runs after a restore. New epochs make every client take a
+// full update and rebase instead of trusting its old log position; the
+// identity jump keeps IDs issued after the backup from being issued again.
 func (s *Store) RotateEpochs(ctx context.Context, epoch func() uint64) (int, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -79,8 +68,8 @@ func (s *Store) RotateEpochs(ctx context.Context, epoch func() uint64) (int, err
 		}
 	}
 	for _, id := range identities {
-		// setval would also fail past the sequence's maximum, so the
-		// identity of devices never leaves the ReplicaID range.
+		// setval would also fail past the sequence's maximum, so the identity of
+		// devices never leaves the ReplicaID range
 		_, err := tx.Exec(ctx,
 			`select setval(s, coalesce(pg_sequence_last_value(s), 0) + $3)
 			 from (select pg_get_serial_sequence($1, $2)::regclass as s) q`,
@@ -95,12 +84,8 @@ func (s *Store) RotateEpochs(ctx context.Context, epoch func() uint64) (int, err
 	return len(pages), nil
 }
 
-// maxEpochDraws bounds the draws for one page. A random 63-bit epoch equals
-// the old one with probability 2⁻⁶³, so only a broken source reaches it.
 const maxEpochDraws = 16
 
-// nextEpoch draws an epoch in [1, 2⁶³) other than old, the range that fits
-// bigint (§22.6).
 func nextEpoch(epoch func() uint64, old int64) (int64, error) {
 	for range maxEpochDraws {
 		e := epoch()

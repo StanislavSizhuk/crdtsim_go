@@ -16,29 +16,21 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/server/store"
 )
 
-// Limits and timing of the hub connections (tech.md §22.2, §22.9).
 const (
-	// maxClientMessage is the largest message a client may send.
-	maxClientMessage = 1<<20 + 64
-	// sendQueueLen bounds the writer queue; a full queue closes the
-	// connection, and the client catches up on reconnect.
-	sendQueueLen = 256
-	// errorWriteTimeout bounds the write of an Error message before a close.
+	maxClientMessage  = 1<<20 + 64
+	sendQueueLen      = 256
 	errorWriteTimeout = 5 * time.Second
-	// dbTimeout bounds every database call of a connection or an actor.
-	dbTimeout = 10 * time.Second
+	dbTimeout         = 10 * time.Second
 )
 
-// timing holds the intervals of §22.2 and §22.9; tests shorten them.
 type timing struct {
-	ping time.Duration // a ping and a session check every ping
-	pong time.Duration // the pong of a ping must arrive within pong
-	idle time.Duration // an actor without connections unloads after idle
+	ping time.Duration
+	pong time.Duration
+	idle time.Duration
 }
 
 var defaultTiming = timing{ping: 30 * time.Second, pong: 60 * time.Second, idle: 10 * time.Minute}
 
-// Access ranks: an access includes every access of a lower rank (§22.7).
 func accessRank(a string) int {
 	switch a {
 	case accessEdit:
@@ -49,17 +41,13 @@ func accessRank(a string) int {
 	return 0
 }
 
-// closeRequest is how a connection ends: an optional Error message, then a
-// close frame with status and reason.
 type closeRequest struct {
-	code   hub.ErrCode // 0: no Error message
+	code   hub.ErrCode
 	text   string
 	status websocket.StatusCode
 	reason string
 }
 
-// errorClose is the close after an Error message of code: 1011 after
-// internal, 1008 after every other code (§22.9 v29).
 func errorClose(code hub.ErrCode, text string) closeRequest {
 	status := websocket.StatusPolicyViolation
 	if code == hub.Internal {
@@ -68,29 +56,24 @@ func errorClose(code hub.ErrCode, text string) closeRequest {
 	return closeRequest{code: code, text: text, status: status, reason: code.String()}
 }
 
-// conn is one WebSocket connection to a page. Its reader runs in the HTTP
-// handler goroutine, its writer and pinger in goroutines of their own. The
-// fields above the line never change after register.
 type conn struct {
 	s       *Server
 	ws      *websocket.Conn
 	page    int64
 	user    int64
 	admin   bool
-	access  string // read or edit, at the time of the upgrade
-	session []byte // SHA-256 of the session token
+	access  string
+	session []byte
 	actor   *actor
 
-	// ctx ends every read and write of the connection when cancelled.
 	ctx    context.Context
 	cancel context.CancelFunc
-	// out holds the encoded messages for the writer, in actor order.
-	out chan []byte
+	out    chan []byte
 
 	closeOnce sync.Once
-	closing   chan struct{} // closed once req is set
+	closing   chan struct{}
 	req       closeRequest
-	hard      bool // close without the handshake: the peer is gone or stuck
+	hard      bool
 }
 
 func newConn(s *Server, ws *websocket.Conn, sess *session, page int64, access string) *conn {
@@ -102,9 +85,6 @@ func newConn(s *Server, ws *websocket.Conn, sess *session, page int64, access st
 	}
 }
 
-// close asks the writer to end the connection with r; only the first
-// request counts. It never blocks, so the actor and the HTTP handlers can
-// call it.
 func (c *conn) close(r closeRequest) {
 	c.closeOnce.Do(func() {
 		c.req = r
@@ -112,13 +92,10 @@ func (c *conn) close(r closeRequest) {
 	})
 }
 
-// fail ends the connection with an Error message of code.
 func (c *conn) fail(code hub.ErrCode, text string) {
 	c.close(errorClose(code, text))
 }
 
-// abort ends the connection at once: its writer may be stuck on a peer that
-// does not read, so the close frame is only attempted.
 func (c *conn) abort(reason string) {
 	c.closeOnce.Do(func() {
 		c.req = closeRequest{status: websocket.StatusPolicyViolation, reason: reason}
@@ -128,8 +105,6 @@ func (c *conn) abort(reason string) {
 	c.cancel()
 }
 
-// send queues an encoded message without blocking. A full queue means a
-// client that does not keep up: it is closed and catches up on reconnect.
 func (c *conn) send(b []byte) {
 	select {
 	case c.out <- b:
@@ -138,8 +113,6 @@ func (c *conn) send(b []byte) {
 	}
 }
 
-// serve runs the connection until it closes: the writer and the pinger in
-// goroutines, the reader here. The relay has registered c.
 func (c *conn) serve() {
 	writerDone := make(chan struct{})
 	go func() {
@@ -152,7 +125,7 @@ func (c *conn) serve() {
 		c.pingLoop()
 	}()
 	c.readLoop()
-	// A reader that ended by itself found the peer gone.
+	// a reader that ended by itself found the peer gone
 	c.closeOnce.Do(func() {
 		c.req = closeRequest{status: websocket.StatusNormalClosure}
 		c.hard = true
@@ -164,11 +137,9 @@ func (c *conn) serve() {
 	c.s.relay.unregister(c)
 }
 
-// readLoop reads the client messages until the connection fails or a
-// message ends it. A client sends only Hello and then Pushes (§22.9).
 func (c *conn) readLoop() {
-	// One byte above the limit is read, so a larger message is told
-	// apart from one at the limit without the library closing with 1009.
+	// read one byte over the limit so a larger message is told apart from one at
+	// the limit without the library closing with 1009
 	c.ws.SetReadLimit(maxClientMessage + 1)
 	helloDone := false
 	for {
@@ -221,9 +192,6 @@ func (c *conn) readLoop() {
 	}
 }
 
-// checkDevice checks that r is a device of the session user and records
-// that it was seen (§22.9). It ends the connection and returns false
-// otherwise.
 func (c *conn) checkDevice(r clock.ReplicaID) bool {
 	ctx, cancel := context.WithTimeout(c.ctx, dbTimeout)
 	defer cancel()
@@ -240,8 +208,6 @@ func (c *conn) checkDevice(r clock.ReplicaID) bool {
 	return false
 }
 
-// writeLoop writes the queued messages in order until a close request, the
-// end of the actor or a failed write.
 func (c *conn) writeLoop() {
 	actorDone := c.actor.done
 	for {
@@ -253,7 +219,7 @@ func (c *conn) writeLoop() {
 				return
 			}
 		case <-actorDone:
-			// The page closed as a whole; the next round sends why.
+			// the page closed as a whole; the next round sends why
 			c.close(c.actor.exit)
 			actorDone = nil
 		case <-c.closing:
@@ -263,8 +229,6 @@ func (c *conn) writeLoop() {
 	}
 }
 
-// finish sends the Error of the close request, if any, then closes. A hard
-// close skips both: the peer is gone or does not read.
 func (c *conn) finish() {
 	if c.hard {
 		_ = c.ws.CloseNow()
@@ -283,9 +247,6 @@ func (c *conn) finish() {
 	_ = c.ws.Close(r.status, r.reason)
 }
 
-// pingLoop checks the session and pings the peer every ping interval
-// (§22.7 v29, §22.9). A missing session closes with auth; a pong that does
-// not arrive in time aborts the connection.
 func (c *conn) pingLoop() {
 	t := time.NewTicker(c.s.timing.ping)
 	defer t.Stop()
@@ -305,8 +266,7 @@ func (c *conn) pingLoop() {
 			return
 		}
 		if err != nil && c.ctx.Err() == nil {
-			// The next round retries; a database outage alone closes
-			// nothing.
+			// the next round retries; a database outage alone closes nothing
 			c.s.log.Warn("session check failed", "user", c.user, "page", c.page, "err", err)
 		}
 		ctx, cancel = context.WithTimeout(c.ctx, c.s.timing.pong)
@@ -321,8 +281,6 @@ func (c *conn) pingLoop() {
 	}
 }
 
-// originHost returns the host of PUBLIC_ORIGIN for the origin check of
-// the WebSocket library; guard has compared the whole Origin already.
 func originHost(origin string) string {
 	u, err := url.Parse(origin)
 	if err != nil {
@@ -331,10 +289,6 @@ func originHost(origin string) string {
 	return u.Host
 }
 
-// wsPage is GET /ws/pages/{id} (§22.8 v29): session (401), access (403
-// for a user without a grant, 404 for an admin and a missing page), then
-// the upgrade. The checks and the registration hold accessMu shared, so an
-// access change either happens before the checks or finds the connection.
 func (s *Server) wsPage(w http.ResponseWriter, r *http.Request) {
 	c := s.admit(w, r)
 	if c == nil {
@@ -345,8 +299,6 @@ func (s *Server) wsPage(w http.ResponseWriter, r *http.Request) {
 	s.log.Info("connection closed", "user", c.user, "page", c.page, "reason", c.req.reason)
 }
 
-// admit runs the checks of wsPage, upgrades and registers the connection.
-// It returns nil after it answered the request.
 func (s *Server) admit(w http.ResponseWriter, r *http.Request) *conn {
 	s.accessMu.RLock()
 	defer s.accessMu.RUnlock()
@@ -354,8 +306,8 @@ func (s *Server) admit(w http.ResponseWriter, r *http.Request) *conn {
 	if !ok {
 		return nil
 	}
-	// An id that is not a positive decimal integer names no page: 0 has
-	// no grant and no page, so it is 403 or 404 like a missing one.
+	// an id that isn't a positive decimal names no page: 403 or 404 like a
+	// missing one
 	page, _ := parseID(r.PathValue("id"))
 	access, err := s.db.PageAccess(r.Context(), page, sess.user.ID, sess.user.Admin)
 	switch {
@@ -371,7 +323,6 @@ func (s *Server) admit(w http.ResponseWriter, r *http.Request) *conn {
 	}
 	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: []string{originHost(s.cfg.PublicOrigin)}})
 	if err != nil {
-		// Accept has answered with the library's 4xx.
 		return nil
 	}
 	c := newConn(s, ws, sess, page, access)

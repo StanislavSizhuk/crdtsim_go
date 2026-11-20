@@ -12,7 +12,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/metrics"
 )
 
-// readRows reads a CSV file of an output directory.
 func readRows(t *testing.T, dir, name string) [][]string {
 	t.Helper()
 	f, err := os.Open(filepath.Join(dir, name))
@@ -27,9 +26,6 @@ func readRows(t *testing.T, dir, name string) [][]string {
 	return rows
 }
 
-// T4.2 criterion: both files have exactly the columns of tech.md §10, and
-// t_ms is filled in every row of series.csv and in none of summary.csv. A
-// listdoc run with a long-offline device and moves writes M1–M5 and M8.
 func TestCSVColumns(t *testing.T) {
 	c, err := experiment.Load(strings.NewReader(withKind(t, faultySmoke(t), "listdoc",
 		"add_record: 2, delete_record: 1, edit_field: 2, move_record: 1")))
@@ -73,12 +69,12 @@ func TestCSVColumns(t *testing.T) {
 	}
 	for file, want := range map[string][]string{
 		experiment.SummaryFile: {
-			"overhead_per_elem", "state_overhead_per_elem", // M1
-			"traffic_bytes", "traffic_msgs", "traffic_per_op", // M2
-			"catchup_bytes", "catchup_ms", // M3
-			"tombstones", "tombstone_bytes", "tombstone_ratio", // M4
-			"converged", "convergence_ms", "convergence_rounds", "heal_msgs", // M5
-			"move_duplicates", // M8
+			"overhead_per_elem", "state_overhead_per_elem",
+			"traffic_bytes", "traffic_msgs", "traffic_per_op",
+			"catchup_bytes", "catchup_ms",
+			"tombstones", "tombstone_bytes", "tombstone_ratio",
+			"converged", "convergence_ms", "convergence_rounds", "heal_msgs",
+			"move_duplicates",
 			"skipped_ops",
 		},
 		experiment.SeriesFile: {
@@ -94,8 +90,6 @@ func TestCSVColumns(t *testing.T) {
 	}
 }
 
-// M8 is written for every run whose trace has MoveRecord ops, and only
-// then; the RGA move is not a record move (tech.md §10).
 func TestMoveDuplicatesRows(t *testing.T) {
 	for _, tt := range []struct {
 		kind, mix string

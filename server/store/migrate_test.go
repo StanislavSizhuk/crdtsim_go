@@ -8,8 +8,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// TestEmbeddedMigrations checks the naming rule of tech.md §22.6 on the files
-// built into the binary, so a bad file fails here and not on a deploy.
 func TestEmbeddedMigrations(t *testing.T) {
 	ms, err := embeddedMigrations()
 	if err != nil {
@@ -75,8 +73,6 @@ func TestLoadMigrations(t *testing.T) {
 	}
 }
 
-// TestConnString checks that every field reaches pgx unchanged, including a
-// base64 password with the characters a URL must escape.
 func TestConnString(t *testing.T) {
 	c := Config{Host: "db", Database: "crdt", User: "crdt", Password: "a+b/c=d@e:f%g?h#i j"}
 	cfg, err := pgxpool.ParseConfig(c.connString())

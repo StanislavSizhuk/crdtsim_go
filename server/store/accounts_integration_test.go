@@ -14,9 +14,6 @@ import (
 	"time"
 )
 
-// T28 for the queries of T6.3 (tech.md §22.6, §22.12 v28): users, sessions,
-// pages and grants on a real PostgreSQL.
-
 func migrated(t *testing.T) *Store {
 	t.Helper()
 	s := openTest(t, newDatabase(t))
@@ -100,7 +97,6 @@ func TestUpdateUser(t *testing.T) {
 	mustSession(t, s, 2, alice)
 	mustSession(t, s, 3, bob)
 
-	// A flag change keeps the sessions.
 	yes := true
 	if err := s.UpdateUser(ctx, alice, UserPatch{Admin: &yes}, nil); err != nil {
 		t.Fatal(err)
@@ -108,7 +104,6 @@ func TestUpdateUser(t *testing.T) {
 	if !hasSession(t, s, 1) || !hasSession(t, s, 2) {
 		t.Fatal("a flag change dropped sessions")
 	}
-	// A new password drops every session of the user but keep.
 	h := "new-hash"
 	if err := s.UpdateUser(ctx, alice, UserPatch{PasswordHash: &h}, hashOf(2)); err != nil {
 		t.Fatal(err)
@@ -120,7 +115,6 @@ func TestUpdateUser(t *testing.T) {
 	if u.PasswordHash != "new-hash" || !u.Admin || u.Disabled {
 		t.Fatalf("alice = %+v; nil fields must stay unchanged", u)
 	}
-	// Disabling drops all of them.
 	if err := s.UpdateUser(ctx, alice, UserPatch{Disabled: &yes}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -138,8 +132,6 @@ func TestUpdateUser(t *testing.T) {
 	}
 }
 
-// TestLastAdmin: removing, disabling or demoting the last enabled admin is
-// ErrLastAdmin and changes nothing (§22.7).
 func TestLastAdmin(t *testing.T) {
 	s := migrated(t)
 	ctx := context.Background()
@@ -163,8 +155,6 @@ func TestLastAdmin(t *testing.T) {
 	if u, _ := s.UserByLogin(ctx, "root"); !u.Admin || u.Disabled || u.PasswordHash != "hash-root" || !hasSession(t, s, 1) {
 		t.Fatalf("a refused change changed root: %+v", u)
 	}
-	// A change that keeps root an enabled admin is fine, and so are changes
-	// of a disabled admin.
 	if err := s.UpdateUser(ctx, root, UserPatch{Admin: &yes, Disabled: &no, PasswordHash: &h}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +164,6 @@ func TestLastAdmin(t *testing.T) {
 	if err := s.DeleteUser(ctx, ghost); err != nil {
 		t.Fatal(err)
 	}
-	// With a second enabled admin, the first can go.
 	erin := mustUser(t, s, "erin", true)
 	if err := s.UpdateUser(ctx, root, UserPatch{Admin: &no}, nil); err != nil {
 		t.Fatal(err)
@@ -182,7 +171,6 @@ func TestLastAdmin(t *testing.T) {
 	if err := s.DeleteUser(ctx, erin); !errors.Is(err, ErrLastAdmin) {
 		t.Fatalf("delete erin: %v, want ErrLastAdmin", err)
 	}
-	// Promoting a user is never refused.
 	if err := s.UpdateUser(ctx, root, UserPatch{Admin: &yes}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -191,9 +179,6 @@ func TestLastAdmin(t *testing.T) {
 	}
 }
 
-// TestLastAdminConcurrent: concurrent removals of the enabled admins leave
-// exactly one, with ErrLastAdmin and no other error (no deadlock) for the
-// rest (§22.6 v28: the enabled admins are locked FOR UPDATE).
 func TestLastAdminConcurrent(t *testing.T) {
 	s := migrated(t)
 	ctx := context.Background()
@@ -211,8 +196,8 @@ func TestLastAdminConcurrent(t *testing.T) {
 			n++
 			ids = append(ids, mustUser(t, s, fmt.Sprintf("admin%d", n), true))
 		}
-		// The survivor of the previous round is one of the enabled admins
-		// too; demote it first, so exactly the new ones are enabled.
+		// the survivor of the previous round is one of the enabled admins too;
+		// demote it first, so exactly the new ones are enabled
 		if round > 0 {
 			exec(t, s, "update users set is_admin = false where is_admin and not (id = any($1))", ids)
 		}
@@ -270,7 +255,6 @@ func TestSessions(t *testing.T) {
 		t.Fatalf("session of a missing user: %v, want ErrNotFound", err)
 	}
 
-	// A disabled user has no session even if a row survived.
 	exec(t, s, "update users set disabled = true where id = $1", alice)
 	if _, err := s.SessionUser(ctx, hashOf(2), day0); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("disabled user: %v, want ErrNotFound", err)
@@ -342,7 +326,6 @@ func TestPages(t *testing.T) {
 	if err := s.SetGrant(ctx, p1, alice, "read"); err != nil {
 		t.Fatal(err)
 	}
-	// An admin's grant is ignored in Pages.
 	if err := s.SetGrant(ctx, p2, root, "read"); err != nil {
 		t.Fatal(err)
 	}
@@ -417,8 +400,6 @@ func TestPages(t *testing.T) {
 	}
 }
 
-// TestCascades: deleting a page removes its log and grants; deleting a user
-// removes their sessions, grants and devices (§22.6).
 func TestCascades(t *testing.T) {
 	s := migrated(t)
 	ctx := context.Background()
@@ -462,8 +443,6 @@ func TestCascades(t *testing.T) {
 	}
 }
 
-// TestReplicaNotReissuedAfterDeleteUser: the devices of a user deleted
-// through the store keep their replicas out of use (§22.6, §22.12 v28).
 func TestReplicaNotReissuedAfterDeleteUser(t *testing.T) {
 	s := migrated(t)
 	ctx := context.Background()
@@ -481,7 +460,6 @@ func TestReplicaNotReissuedAfterDeleteUser(t *testing.T) {
 	if err := s.DeleteUser(ctx, alice); err != nil {
 		t.Fatal(err)
 	}
-	// A new user with the same login gets new replicas.
 	again := mustUser(t, s, "alice", false)
 	if r := device(again); r <= a2 || r == a1 {
 		t.Fatalf("replica %d after %d and %d were deleted; replicas are never reissued", r, a1, a2)

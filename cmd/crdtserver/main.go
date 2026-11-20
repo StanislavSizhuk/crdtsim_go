@@ -17,23 +17,17 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/server/store"
 )
 
-// commit is the VCS revision of the build. The Docker build stage sets it with
-// -ldflags "-X main.commit=<sha>" because .git is not in the build context.
+// commit is set with -ldflags -X: .git is not in the docker build context.
 var commit = "unknown"
 
-// Exit codes of tech.md §22.4, §22.5.
 const (
 	exitOK      = 0
 	exitRuntime = 1
 	exitConfig  = 2
 )
 
-// healthURL is fixed by tech.md §22.5: the healthcheck runs inside the server
-// container, where the server listens on :8080.
 const healthURL = "http://127.0.0.1:8080/healthz"
 
-// healthTimeout is shorter than the compose healthcheck timeout, so a hung
-// server makes the check fail rather than time out.
 const healthTimeout = 3 * time.Second
 
 const usageText = `usage: crdtserver <command>
@@ -56,9 +50,6 @@ func main() {
 	os.Exit(code)
 }
 
-// run executes one command and returns the process exit code. It takes the
-// environment and the streams as arguments so tests can drive the command
-// without a subprocess.
 func run(ctx context.Context, args []string, lookup lookupFunc, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprint(stderr, usageText)
@@ -96,19 +87,15 @@ func run(ctx context.Context, args []string, lookup lookupFunc, stdin io.Reader,
 	}
 }
 
-// newLogger writes the JSON logs of tech.md §22.4 to stdout.
 func newLogger(stdout io.Writer) *slog.Logger {
 	return slog.New(slog.NewJSONHandler(stdout, nil))
 }
 
-// configFailed reports a configuration error on stderr with exit code 2.
 func configFailed(cmd string, err error, stderr io.Writer) int {
 	fmt.Fprintf(stderr, "crdtserver %s: %v\n", cmd, err)
 	return exitConfig
 }
 
-// openMigrated connects to the database and applies the pending migrations,
-// the shared start of serve and migrate (tech.md §22.5).
 func openMigrated(ctx context.Context, c store.Config, log *slog.Logger) (*store.Store, error) {
 	st, err := store.Open(ctx, c)
 	if err != nil {
@@ -138,10 +125,8 @@ func runMigrate(ctx context.Context, lookup lookupFunc, stdout, stderr io.Writer
 	return exitOK
 }
 
-// runRotateEpochs is the rotate-epochs command (tech.md §22.5 v31), run by
-// make deploy-restore while the server is stopped. It migrates first: a dump
-// may be older than this binary, and one newer than it fails here, before
-// anything changes.
+// runRotateEpochs migrates first: a dump may be older than the binary, and a
+// newer one must fail before anything changes.
 func runRotateEpochs(ctx context.Context, lookup lookupFunc, stdout, stderr io.Writer) int {
 	dbc, err := loadDBConfig(lookup)
 	if err != nil {
@@ -194,8 +179,6 @@ func runServe(ctx context.Context, lookup lookupFunc, stdout, stderr io.Writer) 
 	return exitOK
 }
 
-// checkHealth is the healthcheck command: exit 0 on a 200 from url. It
-// ignores proxy variables, since the server is on the loopback interface.
 func checkHealth(ctx context.Context, url string, stderr io.Writer) int {
 	ctx, cancel := context.WithTimeout(ctx, healthTimeout)
 	defer cancel()

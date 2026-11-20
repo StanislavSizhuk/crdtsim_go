@@ -28,7 +28,6 @@ func loadSmoke(t *testing.T) *experiment.Config {
 	return c
 }
 
-// Durations are Go duration strings plus the d suffix for days (§12.1).
 func TestParseDuration(t *testing.T) {
 	ok := map[string]int64{"0": 0, "50ms": 50, "90s": 90_000, "10m": 600_000, "72h": 259_200_000, "3d": 259_200_000, "1d12h": 129_600_000}
 	for s, want := range ok {
@@ -50,8 +49,6 @@ func TestLoadSmokeConfig(t *testing.T) {
 	}
 }
 
-// Config errors wrap ErrConfig: unknown keys (KnownFields), bad values and
-// parts of the schema the simulator does not support yet.
 func TestLoadRejects(t *testing.T) {
 	smoke, err := os.ReadFile(smokePath)
 	if err != nil {
@@ -105,8 +102,6 @@ func TestLoadRejects(t *testing.T) {
 	}
 }
 
-// lossySmoke is the smoke config on a network that loses and duplicates
-// messages also in the heal phase.
 const lossySmoke = `
   loss: 0.3
   dup: 0.1
@@ -126,8 +121,6 @@ func loadLossySmoke(t *testing.T) string {
 	return src
 }
 
-// Loss and duplication are probabilities (tech.md §8.2); a value outside
-// [0, 1] is a config error.
 func TestLoadNetworkFaults(t *testing.T) {
 	src := loadLossySmoke(t)
 	c, err := experiment.Load(strings.NewReader(src))
@@ -160,9 +153,7 @@ func csvBytes(t *testing.T, rows []metrics.Row) []byte {
 	return buf.Bytes()
 }
 
-// T16: the same config and seed give byte-identical summary.csv and
-// series.csv.
-func TestT16Determinism(t *testing.T) {
+func TestDeterminism(t *testing.T) {
 	c := loadSmoke(t)
 	a, err := experiment.RunSeed(c, 1)
 	if err != nil {
@@ -196,9 +187,6 @@ func trace(t *testing.T, c *experiment.Config, kind string, seed uint64) []workl
 	return ops
 }
 
-// The trace comes from its own stream (tech.md §8.1): changing the network,
-// sync, offline or heal settings keeps it, while the seed and the workload
-// change it.
 func TestTraceIgnoresNetwork(t *testing.T) {
 	c := loadSmoke(t)
 	base := trace(t, c, "gcounter", 1)
@@ -220,7 +208,7 @@ func TestTraceIgnoresNetwork(t *testing.T) {
 			c.Offline = experiment.Offline{FlapOnlineMean: 60_000, FlapOfflineMean: 5_000}
 		}},
 		{"heal", func(c *experiment.Config) { c.Heal = experiment.Heal{Clean: false, Max: 1} }},
-		// Section 7: kinds that run the same ops of the mix share one trace.
+		// kinds that run the same ops of the mix share one trace
 		{"kind", func(c *experiment.Config) { c.Kind = []string{"pncounter", "gcounter"} }},
 	}
 	for _, tt := range same {
@@ -246,8 +234,6 @@ func TestTraceIgnoresNetwork(t *testing.T) {
 	}
 }
 
-// faultySmoke is the lossy smoke config with flaps, one long-offline
-// device and a partition that splits devices 1-3 off from the rest.
 func faultySmoke(t *testing.T) string {
 	t.Helper()
 	src := strings.Replace(loadLossySmoke(t), "  partitions: []\n",
@@ -265,8 +251,6 @@ offline:
 	return src
 }
 
-// Offline periods and partitions are parsed as in §12.1: durations in ms,
-// groups of node IDs.
 func TestLoadOfflineAndPartitions(t *testing.T) {
 	c, err := experiment.Load(strings.NewReader(faultySmoke(t)))
 	if err != nil {
@@ -286,8 +270,6 @@ func TestLoadOfflineAndPartitions(t *testing.T) {
 	}
 }
 
-// heal.clean turns loss off in the heal phase (§8.5): on a network that
-// loses everything, only a clean heal phase converges.
 func TestHealCleanConverges(t *testing.T) {
 	src := strings.Replace(loadLossySmoke(t), "loss: 0.3", "loss: 1", 1)
 	for _, clean := range []bool{true, false} {
@@ -305,10 +287,7 @@ func TestHealCleanConverges(t *testing.T) {
 	}
 }
 
-// T16 with every fault: loss, duplication, offline periods and partitions
-// draw from seeded streams, so one seed still gives byte-identical CSVs, and
-// the faults show in the output.
-func TestT16DeterminismWithFaults(t *testing.T) {
+func TestDeterminismWithFaults(t *testing.T) {
 	c, err := experiment.Load(strings.NewReader(faultySmoke(t)))
 	if err != nil {
 		t.Fatal(err)
@@ -370,8 +349,6 @@ func TestRunSeedRows(t *testing.T) {
 	}
 }
 
-// A star run builds the relay and converges like gossip; both topologies of
-// one seed get rows of their own.
 func TestRunSeedStar(t *testing.T) {
 	c := loadSmoke(t)
 	c.Topology = []string{"star", "gossip"}
@@ -388,7 +365,6 @@ func TestRunSeedStar(t *testing.T) {
 	}
 }
 
-// kindConfig is the smoke config for another kind and op mix.
 func kindConfig(t *testing.T, kind, mix string) string {
 	t.Helper()
 	smoke, err := os.ReadFile(smokePath)
@@ -398,8 +374,6 @@ func kindConfig(t *testing.T, kind, mix string) string {
 	return withKind(t, string(smoke), kind, mix)
 }
 
-// withKind sets the kind and the mix of a smoke config, with a key space
-// and a value size for the kinds that draw elements and values (tech.md §7).
 func withKind(t *testing.T, src, kind, mix string) string {
 	t.Helper()
 	for _, r := range [][2]string{
@@ -416,8 +390,6 @@ func withKind(t *testing.T, src, kind, mix string) string {
 	return src
 }
 
-// Each implemented kind accepts its op kinds (tech.md §12.1) and its runs
-// converge in both topologies; an op of another kind is a config error.
 func TestRunSeedKinds(t *testing.T) {
 	tests := []struct{ kind, mix, foreign string }{
 		{"pncounter", "inc: 1, dec: 1", "set: 1"},
@@ -455,8 +427,8 @@ func TestRunSeedKinds(t *testing.T) {
 			}
 		})
 	}
-	// Each kind runs only the mix ops it accepts (§12.1): dec is fine next
-	// to a gcounter, which never sees it.
+	// each kind runs only the mix ops it accepts: dec is fine next to a
+	// gcounter, which never sees it
 	c, err := experiment.Load(strings.NewReader(kindConfig(t, "pncounter, gcounter", "inc: 1, dec: 1")))
 	if err != nil {
 		t.Fatalf("dec with a gcounter: Load = %v", err)
@@ -474,8 +446,6 @@ func TestRunSeedKinds(t *testing.T) {
 	}
 }
 
-// Add and put draw their element or key from the key space, so a mix that
-// gives them weight needs key_space ≥ 1 (tech.md §12.1).
 func TestLoadKeySpace(t *testing.T) {
 	for _, tt := range []struct{ kind, mix string }{{"orset", "add: 1, remove: 1"}, {"ormap", "put: 1"}} {
 		src := strings.Replace(kindConfig(t, tt.kind, tt.mix), "key_space: 20", "key_space: 0", 1)
@@ -489,8 +459,6 @@ func TestLoadKeySpace(t *testing.T) {
 	}
 }
 
-// With T4.1 the trace fills op.Field, so edit_field runs: listdoc records
-// get fields other than name, in every mode.
 func TestEditFieldRuns(t *testing.T) {
 	c, err := experiment.Load(strings.NewReader(kindConfig(t, "listdoc", "add_record: 1, edit_field: 3")))
 	if err != nil {
@@ -517,9 +485,6 @@ func TestEditFieldRuns(t *testing.T) {
 	}
 }
 
-// Delta mode runs next to state mode on the same trace; its rows carry
-// the delta buffer limit in buffer_max, which stays empty for the state
-// mode, and its traffic is delta and ack messages (tech.md §6.2, §10).
 func TestRunSeedDeltaMode(t *testing.T) {
 	c := loadSmoke(t)
 	c.Mode = []string{"state", "delta"}
@@ -551,11 +516,6 @@ func TestRunSeedDeltaMode(t *testing.T) {
 	}
 }
 
-// Delta mode sends changes, not states (tech.md §6.3, BP and RR; the E2
-// hypothesis): on the listdoc smoke run it needs at most a quarter of the
-// state mode's traffic in both topologies. Without BP a device echoes the
-// relay's deltas back and the star intervals grow to the full state;
-// without RR received deltas are forwarded whole and gossip intervals do.
 func TestDeltaTrafficBelowState(t *testing.T) {
 	c, err := experiment.Load(strings.NewReader(kindConfig(t, "listdoc", "add_record: 2, delete_record: 1, move_record: 1")))
 	if err != nil {
@@ -567,7 +527,7 @@ func TestDeltaTrafficBelowState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	traffic := map[string]float64{} // by mode/topology
+	traffic := map[string]float64{}
 	for _, r := range out.Summary {
 		if r.Metric == "traffic_bytes" {
 			traffic[r.Mode+"/"+r.Topo] = r.Value
@@ -580,9 +540,7 @@ func TestDeltaTrafficBelowState(t *testing.T) {
 	}
 }
 
-// T16 in delta mode with every fault and a truncating buffer: one seed
-// gives byte-identical CSVs.
-func TestT16DeterminismDeltaMode(t *testing.T) {
+func TestDeterminismDeltaMode(t *testing.T) {
 	src := strings.Replace(faultySmoke(t), "mode: [state]", "mode: [delta]", 1)
 	src = strings.Replace(src, "delta_buffer_max_bytes: 0", "delta_buffer_max_bytes: 64", 1)
 	c, err := experiment.Load(strings.NewReader(src))
@@ -605,9 +563,6 @@ func TestT16DeterminismDeltaMode(t *testing.T) {
 	}
 }
 
-// Op mode runs next to state mode on the same trace; its traffic is ops and
-// digest messages only, and the delta buffer limit stays out of its rows
-// (tech.md §6.2, §10).
 func TestRunSeedOpMode(t *testing.T) {
 	c := loadSmoke(t)
 	c.Mode = []string{"state", "op"}
@@ -616,7 +571,7 @@ func TestRunSeedOpMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	op := map[string]map[string]float64{} // by topology
+	op := map[string]map[string]float64{}
 	for _, r := range out.Summary {
 		if r.BufferMax != "" {
 			t.Fatalf("%s row buffer_max %q, want empty", r.Mode, r.BufferMax)
@@ -644,8 +599,7 @@ func TestRunSeedOpMode(t *testing.T) {
 	}
 }
 
-// T16 in op mode with every fault: one seed gives byte-identical CSVs.
-func TestT16DeterminismOpMode(t *testing.T) {
+func TestDeterminismOpMode(t *testing.T) {
 	c, err := experiment.Load(strings.NewReader(strings.Replace(faultySmoke(t), "mode: [state]", "mode: [op]", 1)))
 	if err != nil {
 		t.Fatal(err)
@@ -664,7 +618,6 @@ func TestT16DeterminismOpMode(t *testing.T) {
 	}
 }
 
-// e0Kinds are the kinds with an op mix for E0 runs.
 var e0Kinds = []struct{ kind, mix string }{
 	{"gcounter", "inc: 1"},
 	{"pncounter", "inc: 1, dec: 1"},
@@ -675,10 +628,6 @@ var e0Kinds = []struct{ kind, mix string }{
 	{"listdoc", "add_record: 2, delete_record: 1, edit_field: 2, move_record: 1"},
 }
 
-// Full E0 (T3.4; short in go test -short, T18): with loss 0.3 in the heal
-// phase too, dup 0.1, flaps, a long-offline device and a partition, every
-// kind converges to the oracle in all three modes and both topologies.
-// Delta mode with a truncating buffer is TestE0DeltaMode.
 func TestE0AllModes(t *testing.T) {
 	seeds := uint64(10)
 	if testing.Short() {
@@ -716,11 +665,6 @@ func TestE0AllModes(t *testing.T) {
 	}
 }
 
-// E0 in delta mode (T3.1; short in go test -short, T18): with loss 0.3,
-// dup 0.1, flaps, a long-offline device and a partition, every run of every
-// kind in both topologies converges to the oracle, with an unlimited delta
-// buffer and with one small enough to fall back to full states, which
-// changes the traffic.
 func TestE0DeltaMode(t *testing.T) {
 	seeds := uint64(10)
 	if testing.Short() {
@@ -736,7 +680,7 @@ func TestE0DeltaMode(t *testing.T) {
 			}
 			c.Mode = []string{"delta"}
 			c.Topology = []string{"star", "gossip"}
-			traffic := map[int]float64{} // by buffer limit, over all runs
+			traffic := map[int]float64{}
 			for seed := uint64(1); seed <= seeds; seed++ {
 				for _, limit := range []int{0, 64} {
 					c.Sync.DeltaBufferMaxBytes = limit
@@ -758,8 +702,8 @@ func TestE0DeltaMode(t *testing.T) {
 					}
 				}
 			}
-			// A register's full state is the join of any of its deltas, so
-			// the fallback costs the same bytes there.
+			// a register's full state is the join of any of its deltas, so the fallback
+			// costs the same bytes there
 			if k.kind != "lwwreg" && traffic[0] == traffic[64] {
 				t.Errorf("the 64-byte buffer limit did not change the traffic (%v bytes)", traffic[0])
 			}
@@ -778,7 +722,7 @@ func TestRunSeedNoConvergence(t *testing.T) {
 	if len(out.Summary) == 0 {
 		t.Fatal("a failed run returned no rows to write")
 	}
-	// M5 (tech.md §10): a failed run says so and has no convergence time.
+	// a failed run says so and has no convergence time
 	for _, r := range out.Summary {
 		switch r.Metric {
 		case "converged":

@@ -12,22 +12,18 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/repl/hub"
 )
 
-// PageInfo is a page as a user sees it in the list (GET /api/pages, §22.8).
 type PageInfo struct {
 	ID     int64
 	Title  string
-	Access string // read or edit
+	Access string
 }
 
-// Grant is the access of one user to a page (GET /api/pages/{id}/grants).
 type Grant struct {
 	UserID int64
 	Login  string
-	Access string // read or edit
+	Access string
 }
 
-// CreatePage inserts a page with seq 0 and floor 1 and returns its id.
-// epoch is in [1, 2⁶³), so it fits bigint (§22.6).
 func (s *Store) CreatePage(ctx context.Context, title string, epoch uint64, state []byte) (int64, error) {
 	if epoch == 0 || epoch > math.MaxInt64 {
 		return 0, fmt.Errorf("store: create page: epoch %d outside [1, 2^63)", epoch)
@@ -42,7 +38,6 @@ func (s *Store) CreatePage(ctx context.Context, title string, epoch uint64, stat
 	return id, nil
 }
 
-// RenamePage sets the title of page id; ErrNotFound for a missing page.
 func (s *Store) RenamePage(ctx context.Context, id int64, title string) error {
 	tag, err := s.pool.Exec(ctx, "update pages set title = $2 where id = $1", id, title)
 	if err != nil {
@@ -54,8 +49,6 @@ func (s *Store) RenamePage(ctx context.Context, id int64, title string) error {
 	return nil
 }
 
-// DeletePage deletes page id with its log and grants (the cascades of
-// §22.6); ErrNotFound for a missing page.
 func (s *Store) DeletePage(ctx context.Context, id int64) error {
 	tag, err := s.pool.Exec(ctx, "delete from pages where id = $1", id)
 	if err != nil {
@@ -67,9 +60,6 @@ func (s *Store) DeletePage(ctx context.Context, id int64) error {
 	return nil
 }
 
-// Pages returns the pages user userID sees, by ascending id: for an admin
-// every page with edit, since grants of admins are ignored (§22.7), else the
-// pages with a grant.
 func (s *Store) Pages(ctx context.Context, userID int64, admin bool) ([]PageInfo, error) {
 	var rows pgx.Rows
 	var err error
@@ -94,8 +84,6 @@ func (s *Store) Pages(ctx context.Context, userID int64, admin bool) ([]PageInfo
 	return ps, nil
 }
 
-// Grants returns the grants of page pageID by ascending login; ErrNotFound
-// for a missing page.
 func (s *Store) Grants(ctx context.Context, pageID int64) ([]Grant, error) {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
@@ -127,8 +115,6 @@ func (s *Store) Grants(ctx context.Context, pageID int64) ([]Grant, error) {
 	return gs, nil
 }
 
-// SetGrant gives user userID access to page pageID, replacing an earlier
-// grant; ErrNotFound for a missing page or user.
 func (s *Store) SetGrant(ctx context.Context, pageID, userID int64, access string) error {
 	_, err := s.pool.Exec(ctx,
 		`insert into grants (page_id, user_id, access) values ($1, $2, $3)
@@ -143,9 +129,6 @@ func (s *Store) SetGrant(ctx context.Context, pageID, userID int64, access strin
 	return nil
 }
 
-// DeleteGrant removes the grant of user userID on page pageID. A missing
-// grant is not an error, so removal is idempotent (§22.8); a missing page or
-// user is ErrNotFound.
 func (s *Store) DeleteGrant(ctx context.Context, pageID, userID int64) error {
 	var page, user bool
 	err := s.pool.QueryRow(ctx,
@@ -161,9 +144,6 @@ func (s *Store) DeleteGrant(ctx context.Context, pageID, userID int64) error {
 	return nil
 }
 
-// PageAccess returns the access of user userID to page pageID: edit for an
-// admin, whose grants are ignored (§22.7), else the user's grant. It returns
-// ErrNotFound for a missing page and for a user without a grant.
 func (s *Store) PageAccess(ctx context.Context, pageID, userID int64, admin bool) (string, error) {
 	var access string
 	var err error
@@ -182,9 +162,6 @@ func (s *Store) PageAccess(ctx context.Context, pageID, userID int64, admin bool
 	return access, nil
 }
 
-// LoadPage returns page id as a hub snapshot; ErrNotFound for a missing
-// page. The page and its log are read in one repeatable-read transaction,
-// so the log matches the state. hub.LoadPage checks the snapshot.
 func (s *Store) LoadPage(ctx context.Context, id int64) (hub.Snapshot, error) {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
@@ -226,12 +203,9 @@ func (s *Store) LoadPage(ctx context.Context, id int64) (hub.Snapshot, error) {
 	return hub.Snapshot{Epoch: uint64(epoch), Seq: uint64(seq), Floor: uint64(floor), State: state, Log: log}, nil
 }
 
-// CommitPage stores the accepted push c of page id in one transaction
-// (§22.6): the log row, the new state, seq and floor, and the deletion of
-// the log rows below the floor. It stores only on the epoch and seq the
-// actor loaded, c.Update.Epoch and c.Entry.Seq−1, so a page changed from
-// outside is never overwritten: then it changes nothing and returns an
-// error. It returns ErrNotFound for a missing page.
+// CommitPage writes only if the page still has the epoch and seq the actor
+// loaded, so a restore behind the server's back makes the commit fail
+// instead of mixing states.
 func (s *Store) CommitPage(ctx context.Context, id int64, c *hub.Commit) error {
 	e := c.Entry
 	if e.Seq == 0 || e.Seq > math.MaxInt64 || c.Update.Epoch == 0 || c.Update.Epoch > math.MaxInt64 ||

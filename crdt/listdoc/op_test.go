@@ -40,21 +40,15 @@ func mustApply(t fataler, d *listdoc.OpDoc, body []byte) {
 	}
 }
 
-// opReplica runs one history in both variants side by side: the lattice
-// and the op list with its log of applied ops, one clock and one dot
-// sequence.
 type opReplica struct {
 	st    *listdoc.State
 	op    *listdoc.OpDoc
 	clock *clock.LamportClock
 	dots  uint64
-	log   []int // indices into the history's ops, in apply order
+	log   []int
 	has   map[int]bool
 }
 
-// opHistory is a run of record ops and merges on several replicas. A merge
-// of j into i joins the states and delivers to i the ops of j's log it has
-// not applied, in j's log order, which is causal delivery.
 type opHistory struct {
 	reps []*opReplica
 	ops  [][]byte
@@ -81,9 +75,6 @@ func (h *opHistory) merge(t fataler, i, j int) {
 	to.clock.Observe(to.st.MaxTime())
 }
 
-// genOpHistory runs a random history; after every step the replica shows
-// the same records and fields in both variants (D3), and both variants
-// agree on whether an edit applies.
 func genOpHistory(t *rapid.T) *opHistory {
 	h := &opHistory{}
 	for i := range rapid.IntRange(1, maxReplicas).Draw(t, "replicas") {
@@ -142,9 +133,7 @@ func genOpHistory(t *rapid.T) *opHistory {
 	return h
 }
 
-// T9: concurrent ops generated from the same state commute: two record ops
-// of two replicas, each with fresh dots and IDs.
-func TestT9ConcurrentOpsCommute(t *testing.T) {
+func TestConcurrentOpsCommute(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		h := genOpHistory(t)
 		s := h.reps[rapid.IntRange(0, len(h.reps)-1).Draw(t, "state")].op
@@ -181,9 +170,6 @@ func TestT9ConcurrentOpsCommute(t *testing.T) {
 	})
 }
 
-// D3 on the type level: every replica of a history shows the same records,
-// fields, copies and live sizes in both variants; only the order keeps
-// tombstones in the op variant (D4).
 func TestOpAndStateAgree(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		h := genOpHistory(t)
@@ -204,8 +190,8 @@ func TestOpAndStateAgree(t *testing.T) {
 			if os.Live != ss.Live || os.PayloadBytes != ss.PayloadBytes || os.Tombstones > ss.Tombstones || os.StateBytes != len(opEnc(t, r.op)) {
 				t.Fatalf("replica %d: op stats %+v, state stats %+v", i, os, ss)
 			}
-			// Both variants keep the order tombstones; only the state keeps
-			// removed field writes (tech.md §5.3).
+			// both variants keep order tombstones, only the state keeps removed field
+			// writes
 			if (os.TombstoneBytes == 0) != (os.Tombstones == 0) || (ss.TombstoneBytes == 0) != (ss.Tombstones == 0) || os.TombstoneBytes > ss.TombstoneBytes {
 				t.Fatalf("replica %d: TombstoneBytes op %+v, state %+v", i, os, ss)
 			}
@@ -213,8 +199,6 @@ func TestOpAndStateAgree(t *testing.T) {
 	})
 }
 
-// A delete hides the record with its fields in the op variant too, and a
-// mutator only produces the op (tech.md §5.3).
 func TestOpDeleteRecord(t *testing.T) {
 	d := listdoc.NewOpDoc()
 	dot := clock.Dot{Replica: 1, Counter: 1}
@@ -248,8 +232,6 @@ func TestOpDeleteRecord(t *testing.T) {
 	}
 }
 
-// T7 for the op bodies of tech.md §5.4: the tag, then the part bodies as
-// bytes, the field deletes as a collection.
 func TestOpEncoding(t *testing.T) {
 	ins := rga.InsertOp{ID: clock.Lamport{Time: 2, Replica: 1}, Value: []byte("r1.1")}
 	put := ormap.PutOp{Key: "r1.1/name", Value: []byte("v"), Dot: clock.Dot{Replica: 1, Counter: 1}, TS: clock.Lamport{Time: 2, Replica: 1}}
@@ -275,7 +257,7 @@ func TestOpEncoding(t *testing.T) {
 		w.Byte(tt.tag)
 		for _, p := range tt.parts {
 			if p == nil {
-				w.Count(1) // the field deletes that follow
+				w.Count(1)
 				continue
 			}
 			w.Bytes(p)
@@ -330,8 +312,6 @@ func TestApplyOpRejectsCorruptBody(t *testing.T) {
 	}
 }
 
-// T8 for the op variant: any input is an error or applies, and a decoded
-// op state re-encodes to the input; never a panic.
 func FuzzOpDecode(f *testing.F) {
 	d := listdoc.NewOpDoc()
 	add := d.AddRecord(0, []byte("v"), clock.Dot{Replica: 1, Counter: 1}, clock.Lamport{Time: 1, Replica: 1})

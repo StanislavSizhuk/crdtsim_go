@@ -8,17 +8,10 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
 )
 
-// Benchmarks in the shape of metric M6 (tech.md §10) for the baseline. n is
-// the number of records ever added; every tenth is deleted again. A Document
-// write copies the whole list, so building one is quadratic and the sizes
-// stop at 10³: the naive baseline is not part of E6.
 var benchSizes = []int{100, 1_000}
 
 var benchValue = make([]byte, 16)
 
-// doc returns a list of n added records written by replica r. Record lists
-// are built from add deltas, all at key 0 and so in ID order, which keeps
-// the setup linear.
 func doc(g baseline.Granularity, n int, r clock.ReplicaID) *baseline.LWWDoc {
 	s := baseline.New(g)
 	live := 0
@@ -46,7 +39,6 @@ func forSizes(b *testing.B, fn func(b *testing.B, g baseline.Granularity, n int)
 	}
 }
 
-// Join(full, full) of two replicas that built lists of their own.
 func BenchmarkJoinFull(b *testing.B) {
 	forSizes(b, func(b *testing.B, g baseline.Granularity, n int) {
 		dst, src := doc(g, n, 1), doc(g, n, 2)
@@ -56,7 +48,6 @@ func BenchmarkJoinFull(b *testing.B) {
 	})
 }
 
-// Join(state, delta): one AddRecord delta into a full state.
 func BenchmarkJoinDelta(b *testing.B) {
 	forSizes(b, func(b *testing.B, g baseline.Granularity, n int) {
 		dst := doc(g, n, 1)

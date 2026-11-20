@@ -13,12 +13,7 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/repl/hub"
 )
 
-// T21: several clients edit, disconnect at random (in-flight messages are
-// lost both ways), edit offline and reconnect. After every client reconnects
-// and the messages drain, every client's value equals the page's and the
-// oracle's. Every Update on the way is checked for BP (T23), and the limits
-// often truncate the log, so clients also catch up from the full state.
-func TestT21Convergence(t *testing.T) {
+func TestConvergence(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		w := newWorld(t, rapid.IntRange(1, 4).Draw(t, "clients"), genLimits(t))
 		t.Repeat(w.actions())
@@ -27,10 +22,7 @@ func TestT21Convergence(t *testing.T) {
 	})
 }
 
-// T22: a re-sent Push and a re-received Update (and every other message the
-// client gets twice) change nothing; the second push is acknowledged with
-// position 0 and commits nothing.
-func TestT22Duplicates(t *testing.T) {
+func TestDuplicates(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		w := newWorld(t, rapid.IntRange(1, 3).Draw(t, "clients"), genLimits(t))
 		w.dup = true
@@ -40,10 +32,7 @@ func TestT22Duplicates(t *testing.T) {
 	})
 }
 
-// T24 over random histories: with a log that keeps nothing, every client
-// that missed a commit is behind Floor when it reconnects, receives the full
-// state and converges.
-func TestT24BehindFloor(t *testing.T) {
+func TestBehindFloor(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		w := newWorld(t, rapid.IntRange(2, 4).Draw(t, "clients"), hub.Limits{MaxPageBytes: 1 << 20, LogKeepMs: 1 << 40})
 		t.Repeat(w.actions())
@@ -55,11 +44,7 @@ func TestT24BehindFloor(t *testing.T) {
 	})
 }
 
-// T26: the page is restored from an older snapshot with a new epoch, as
-// rotate-epochs does after a restore. Every client reconnects and rebases;
-// afterwards all clients equal the page, and the elements every client
-// authored, also after the snapshot, are back: the value is the oracle's.
-func TestT26Epochs(t *testing.T) {
+func TestEpochs(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		l := genLimits(t)
 		w := newWorld(t, rapid.IntRange(1, 4).Draw(t, "clients"), l)
@@ -78,9 +63,6 @@ func TestT26Epochs(t *testing.T) {
 	})
 }
 
-// forge returns a delta in the name of replica victim: field writes with
-// its next dots and order nodes with its next IDs, which its own later
-// edits will use too, with values no edit makes.
 func forge(t *rapid.T, victim clock.ReplicaID) *listdoc.State {
 	d := listdoc.New()
 	ts := clock.Lamport{Time: rapid.Uint64Range(1, 40).Draw(t, "forged time"), Replica: victim}
@@ -92,12 +74,7 @@ func forge(t *rapid.T, victim clock.ReplicaID) *listdoc.State {
 	return d
 }
 
-// T25 over random histories: a device pushes elements in the name of
-// another next to its own. The page stores only its own elements, and the
-// victim's later edits with the same dots and IDs still reach everyone:
-// honest clients converge to the oracle, which holds the forger's own
-// elements but none of the forged ones.
-func TestT25ForgedElements(t *testing.T) {
+func TestForgedElements(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		w := newWorld(t, rapid.IntRange(1, 3).Draw(t, "clients"), roomy)
 		const forger = 99
@@ -134,13 +111,7 @@ func TestT25ForgedElements(t *testing.T) {
 	})
 }
 
-// T25: no input panics Page or Client. Deltas of an unrelated history reuse
-// the IDs and dots of this one with other content, and arbitrary bytes are
-// no deltas at all; the page and the clients get both, and the clients edit
-// on. A failed push changes nothing and fails only as corrupt or too large,
-// and an accepted one leaves a page that loads again; a client returns an
-// error that changed nothing, or applies the update.
-func TestT25NoInputPanics(t *testing.T) {
+func TestNoInputPanics(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		w := newWorld(t, rapid.IntRange(1, 3).Draw(t, "clients"), genLimits(t))
 		w.hostile = true

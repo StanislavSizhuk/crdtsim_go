@@ -14,8 +14,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/report"
 )
 
-// reportSection gives the smoke config a summary chart, traffic over the
-// replica count, and a series chart, cumulative traffic over model time.
 const reportSection = `report:
   table: [traffic_bytes, convergence_ms]
   charts:
@@ -39,9 +37,6 @@ const reportSection = `report:
       y_scale: 1024
 `
 
-// sweepDir runs a two-point sweep of the smoke config with a report section
-// and writes it like make exp-final does: the CSV files and the config copy
-// in <root>/e1, meta.json in root.
 func sweepDir(t *testing.T) (root, src string) {
 	t.Helper()
 	src = withSweep(strings.Replace(smokeSource(t), "mode: [state]", "mode: [state, delta]", 1), "  replicas: [4, 8]\n") + reportSection
@@ -66,9 +61,6 @@ func sweepDir(t *testing.T) (root, src string) {
 	return root, src
 }
 
-// T5.2 end to end: the report of a results directory holds the section of
-// every experiment with its numbers from the CSV files, and every chart is
-// a 300 dpi PNG named <dir>-<id>.png.
 func TestReport(t *testing.T) {
 	root, _ := sweepDir(t)
 	htmlPath, figs := filepath.Join(root, "out", "report.html"), filepath.Join(root, "fig")
@@ -110,9 +102,6 @@ func TestReport(t *testing.T) {
 	}
 }
 
-// The numbers of the report are those of the files (T5.1): an
-// aggregate.csv that disagrees with summary.csv stops the report, and so
-// do a broken directory, config or meta.json.
 func TestReportRejects(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -166,8 +155,6 @@ func TestReportRejects(t *testing.T) {
 	}
 }
 
-// §12.1: run and sweep validate the report section, so a chart the report
-// cannot draw fails before the sweep starts.
 func TestLoadReportSection(t *testing.T) {
 	src := smokeSource(t) + strings.Replace(reportSection, "lines: [mode]", "lines: [colour]", 1)
 	if _, err := experiment.Load(strings.NewReader(src)); !errors.Is(err, experiment.ErrConfig) {

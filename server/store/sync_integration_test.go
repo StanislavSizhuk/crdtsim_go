@@ -15,9 +15,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/repl/hub"
 )
 
-// T28 for the queries of T6.4 (tech.md §22.6, §22.12 v29): devices, page
-// access, loading a page and the commit transaction on a real PostgreSQL.
-
 func TestCreateDevice(t *testing.T) {
 	s := migrated(t)
 	ctx := context.Background()
@@ -38,7 +35,6 @@ func TestCreateDevice(t *testing.T) {
 	if _, err := s.CreateDevice(ctx, alice, day0); !errors.Is(err, ErrDeviceLimit) {
 		t.Fatalf("device %d: %v, want ErrDeviceLimit", MaxDevices+1, err)
 	}
-	// The limit is per user.
 	r, err := s.CreateDevice(ctx, bob, day0)
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +51,6 @@ func TestCreateDevice(t *testing.T) {
 	}
 }
 
-// TestCreateDeviceConcurrent: concurrent calls never pass MaxDevices.
 func TestCreateDeviceConcurrent(t *testing.T) {
 	s := migrated(t)
 	ctx := context.Background()
@@ -111,8 +106,6 @@ func TestTouchDevice(t *testing.T) {
 	if !seen.Equal(later) || !created.Equal(day0) {
 		t.Errorf("last_seen_at %v, created_at %v; want %v and %v", seen, created, later, day0)
 	}
-	// The device check of a Hello: another user's device and an unknown
-	// replica are not found and change nothing.
 	if err := s.TouchDevice(ctx, r, bob, day0.Add(2*time.Hour)); !errors.Is(err, ErrNotFound) {
 		t.Errorf("device of another user: %v, want ErrNotFound", err)
 	}
@@ -158,12 +151,8 @@ func TestPageAccess(t *testing.T) {
 	}
 }
 
-// pageLimits keep at most about two small deltas in the log, so a few
-// commits truncate it.
 var pageLimits = hub.Limits{MaxPageBytes: 1 << 20, LogKeepBytes: 200, LogKeepMs: 30 * 86_400_000}
 
-// newHubPage stores a new page with the bottom state, as POST /api/pages
-// does, and returns its id with the hub page that mirrors it.
 func newHubPage(t *testing.T, s *Store, epoch uint64) (int64, *hub.Page) {
 	t.Helper()
 	p := hub.NewPage(epoch, pageLimits)
@@ -174,7 +163,6 @@ func newHubPage(t *testing.T, s *Store, epoch uint64) (int64, *hub.Page) {
 	return id, p
 }
 
-// nextCommit adds a record on client c and pushes it to p.
 func nextCommit(t *testing.T, p *hub.Page, c *hub.Client, at int64, name string) *hub.Commit {
 	t.Helper()
 	push, err := c.AddRecord(0, []byte(name))
@@ -188,7 +176,6 @@ func nextCommit(t *testing.T, p *hub.Page, c *hub.Client, at int64, name string)
 	return commit
 }
 
-// sameSnapshot compares two snapshots, an empty log equal to a nil one.
 func sameSnapshot(t *testing.T, got, want hub.Snapshot) {
 	t.Helper()
 	g, w := got, want
@@ -220,8 +207,6 @@ func TestLoadPage(t *testing.T) {
 	}
 }
 
-// TestCommitPage: every commit is stored as the hub page holds it, and the
-// log rows below the floor are deleted.
 func TestCommitPage(t *testing.T) {
 	s := migrated(t)
 	ctx := context.Background()
@@ -258,8 +243,6 @@ func TestCommitPage(t *testing.T) {
 	}
 }
 
-// TestCommitPageGuards: a commit on another epoch or position, or of a
-// missing page, changes nothing.
 func TestCommitPageGuards(t *testing.T) {
 	s := migrated(t)
 	ctx := context.Background()
@@ -302,8 +285,6 @@ func TestCommitPageGuards(t *testing.T) {
 	}
 }
 
-// TestCommitPageInjectedFailure: a failure in the last statement of the
-// transaction leaves no partial rows (T28).
 func TestCommitPageInjectedFailure(t *testing.T) {
 	s := migrated(t)
 	ctx := context.Background()

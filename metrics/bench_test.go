@@ -25,10 +25,6 @@ BenchmarkJoinDelta/n=1000-8   	 9000000	       121.5 ns/op	       0 B/op	       
 PASS
 `
 
-// §10 bench.csv: one row per run and unit; the package is the kind, the
-// benchmark name in snake case is bench, n= is n, the baseline's
-// granularity part is granularity, runs count as seeds 1, 2, …; the
-// GOMAXPROCS suffix and other units are dropped.
 func TestParseBench(t *testing.T) {
 	rows, err := metrics.ParseBench(strings.NewReader(benchOutput), "e6")
 	if err != nil {
@@ -59,7 +55,6 @@ func TestParseBench(t *testing.T) {
 	}
 }
 
-// ParseBench is strict: what is not an M6 benchmark of a kind is an error.
 func TestParseBenchRejects(t *testing.T) {
 	const pkg = "pkg: github.com/StanislavSizhuk/crdtsim/crdt/rga\n"
 	const ok = "BenchmarkJoinFull/n=100 	 100	 5 ns/op	 0 B/op	 0 allocs/op\n"

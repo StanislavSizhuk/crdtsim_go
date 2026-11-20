@@ -15,7 +15,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/workload"
 )
 
-// deltaMsg is a DeltaMsg or an AckMsg read with the layout of tech.md §6.2.
 type deltaMsg struct {
 	kind  repl.MsgKind
 	seq   uint64
@@ -23,7 +22,6 @@ type deltaMsg struct {
 	delta []byte
 }
 
-// tb is the part of testing.TB that *rapid.T implements too.
 type tb interface {
 	Helper()
 	Fatalf(format string, args ...any)
@@ -56,8 +54,6 @@ func newDelta(t tb, kind crdt.Kind, id clock.ReplicaID, maxBytes int) repl.Repli
 	return r
 }
 
-// exchange runs one round of from towards to and delivers everything,
-// replies included, without loss. It returns the messages from sent.
 func exchange(t tb, from, to repl.Replica) []deltaMsg {
 	t.Helper()
 	var sent []deltaMsg
@@ -79,9 +75,6 @@ func exchange(t tb, from, to repl.Replica) []deltaMsg {
 	return sent
 }
 
-// One local op: the replica sends the full state to a peer it has no ack
-// from, with counter 1, and the peer acknowledges counter 1 (tech.md §6.2,
-// §6.3).
 func TestDeltaMsgLayout(t *testing.T) {
 	a, b := newDelta(t, crdt.KindGCounter, 1, 0), newDelta(t, crdt.KindGCounter, 2, 0)
 	if envs := a.OnTimer(0, []clock.ReplicaID{2}); len(envs) != 0 {
@@ -93,7 +86,6 @@ func TestDeltaMsgLayout(t *testing.T) {
 		t.Fatalf("OnTimer = %+v, want one message to 2", envs)
 	}
 	m := readDeltaMsg(t, envs[0].Payload)
-	// The state after one increment equals its delta.
 	if m.kind != repl.DeltaMsg || m.seq != 1 || !m.full || !bytes.Equal(m.delta, effect) {
 		t.Fatalf("message %+v, want the full state %x with counter 1", m, effect)
 	}
@@ -115,9 +107,7 @@ func TestDeltaMsgLayout(t *testing.T) {
 	}
 }
 
-// T12 in delta mode: receiving the same DeltaMsg again changes neither the
-// value nor the sizes, and is acknowledged again.
-func TestT12DuplicateDeltaMsgIsIdempotent(t *testing.T) {
+func TestDuplicateDeltaMsgIsIdempotent(t *testing.T) {
 	a, b := newDelta(t, crdt.KindORSet, 1, 0), newDelta(t, crdt.KindORSet, 2, 0)
 	for i, e := range []string{"x", "y"} {
 		if _, err := a.Local(workload.Op{ID: uint64(i + 1), Replica: 1, Kind: workload.OpAdd, Elem: e}); err != nil {
@@ -143,10 +133,7 @@ func TestT12DuplicateDeltaMsgIsIdempotent(t *testing.T) {
 	}
 }
 
-// T14: with a truncated delta buffer a lagging peer receives the full state
-// and converges, while an up-to-date peer still gets deltas. With an
-// unlimited buffer the same lagging peer gets deltas (the T3.1 criterion).
-func TestT14TruncatedBufferSendsFull(t *testing.T) {
+func TestTruncatedBufferSendsFull(t *testing.T) {
 	for _, limit := range []int{40, 0} {
 		oracle, err := repl.NewOracle(crdt.KindORSet, repl.ModeDelta, repl.Config{})
 		if err != nil {
@@ -170,7 +157,7 @@ func TestT14TruncatedBufferSendsFull(t *testing.T) {
 				t.Fatalf("first contact sent %+v, want the full state", sent)
 			}
 		}
-		for id := uint64(2); id <= 12; id++ { // c is offline meanwhile
+		for id := uint64(2); id <= 12; id++ {
 			add(id)
 			exchange(t, a, b)
 			if limit > 0 && a.Stats().BufferBytes > limit {
@@ -193,18 +180,14 @@ func TestT14TruncatedBufferSendsFull(t *testing.T) {
 	}
 }
 
-// The delta buffer and the tables A and F count toward the replica sizes:
-// the buffer holds the encoded local delta until every peer acknowledged
-// it, F holds a peer from its first full state to its first ack, and A
-// holds one (peer, counter) pair per peer that acknowledged.
 func TestDeltaStats(t *testing.T) {
 	a, b := newDelta(t, crdt.KindGCounter, 1, 0), newDelta(t, crdt.KindGCounter, 2, 0)
 	effect := inc(t, a, 1)
-	// The buffer holds the delta and the one-byte origin 1 (tech.md §6.1).
+	// the buffer holds the delta and the one-byte origin 1
 	if st := a.Stats(); st.BufferBytes != len(effect)+1 || st.ClockBytes != 2 || st.Live != 1 {
 		t.Fatalf("Stats() = %+v, want the %d-byte delta with its origin in the buffer and empty tables", st, len(effect))
 	}
-	a.OnTimer(0, []clock.ReplicaID{2}) // lost
+	a.OnTimer(0, []clock.ReplicaID{2})
 	if st := a.Stats(); st.BufferBytes != len(effect)+1 || st.ClockBytes != 1+3 {
 		t.Fatalf("Stats() in first contact = %+v, want the delta buffered, A empty and F {2: 1}", st)
 	}
@@ -214,8 +197,6 @@ func TestDeltaStats(t *testing.T) {
 	}
 }
 
-// Corrupt payloads are errors wrapping codec.ErrCorrupt and change nothing,
-// and so is an ack of a counter the replica has not reached.
 func TestDeltaReceiveRejectsCorrupt(t *testing.T) {
 	sender := newDelta(t, crdt.KindGCounter, 2, 0)
 	inc(t, sender, 1)
@@ -224,7 +205,7 @@ func TestDeltaReceiveRejectsCorrupt(t *testing.T) {
 		nil,
 		{byte(repl.StateMsg), 0},
 		{byte(repl.DeltaMsg)},
-		{byte(repl.DeltaMsg), 1, 2, 0},       // Full byte other than 0 or 1
+		{byte(repl.DeltaMsg), 1, 2, 0},       // full byte other than 0 or 1
 		{byte(repl.DeltaMsg), 0, 1, 0},       // counter 0
 		{byte(repl.DeltaMsg), 1, 1, 1, 9},    // delta that does not decode
 		{byte(repl.AckMsg), 2},               // counter 2 of a replica at 1
@@ -245,11 +226,7 @@ func TestDeltaReceiveRejectsCorrupt(t *testing.T) {
 	}
 }
 
-// T15 in delta mode: the relay generates no ops of its own and does not
-// change the value. Whatever devices send it, in any order, with losses and
-// duplicates, its value is exactly the join of the deltas it received, and
-// every delta it sends is below that join (D12).
-func TestT15RelayDeltaMode(t *testing.T) {
+func TestRelayDeltaMode(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		relay, err := repl.NewRelay(crdt.KindGCounter, repl.ModeDelta, repl.Config{})
 		if err != nil {
@@ -262,7 +239,7 @@ func TestT15RelayDeltaMode(t *testing.T) {
 			peers[i] = clock.ReplicaID(i + 1)
 			devices[i] = newDelta(t, crdt.KindGCounter, peers[i], 0)
 		}
-		received := gcounter.New() // join of every delta the relay received
+		received := gcounter.New()
 		decode := func(b []byte) *gcounter.State {
 			s := gcounter.New()
 			if err := s.UnmarshalBinary(b); err != nil {
@@ -270,7 +247,6 @@ func TestT15RelayDeltaMode(t *testing.T) {
 			}
 			return s
 		}
-		// deliver hands payload to dst and, unless lost, its replies back.
 		deliver := func(dst, src repl.Replica, payload []byte) {
 			replies, err := dst.Receive(0, src.ID(), payload)
 			if err != nil {
@@ -325,7 +301,6 @@ func TestT15RelayDeltaMode(t *testing.T) {
 	})
 }
 
-// Any payload is an error or a valid message, never a panic.
 func FuzzReceiveDelta(f *testing.F) {
 	f.Add([]byte{byte(repl.DeltaMsg), 1, 1, 5, 1, 1, 1, 2, 1})
 	f.Add([]byte{byte(repl.AckMsg), 1})

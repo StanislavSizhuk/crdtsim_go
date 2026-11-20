@@ -15,8 +15,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/workload"
 )
 
-// decodeState returns the G-Counter carried by a StateMsg, read with the
-// layout of tech.md §6.2.
 func decodeState(t *rapid.T, payload []byte) *gcounter.State {
 	r := codec.NewReader(payload)
 	if k := repl.MsgKind(r.Byte()); k != repl.StateMsg {
@@ -33,11 +31,7 @@ func decodeState(t *rapid.T, payload []byte) *gcounter.State {
 	return s
 }
 
-// T15 in state mode: the relay generates no ops of its own and does not
-// change the value. Whatever devices send it, in any order and with
-// duplicates, it holds exactly the join of the states it received, sends
-// exactly that state to every peer and never replies (D12).
-func TestT15RelayStateMode(t *testing.T) {
+func TestRelayStateMode(t *testing.T) {
 	opKinds := []workload.OpKind{workload.OpInc, workload.OpDec, workload.OpAdd, workload.OpInsert, workload.OpEditField}
 	rapid.Check(t, func(t *rapid.T) {
 		relay, err := repl.NewRelay(crdt.KindGCounter, repl.ModeState, repl.Config{})
@@ -56,7 +50,7 @@ func TestT15RelayStateMode(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		received := gcounter.New() // join of every state the relay received
+		received := gcounter.New()
 		var opID uint64
 		for range rapid.IntRange(0, 40).Draw(t, "steps") {
 			d := devices[rapid.IntRange(0, n-1).Draw(t, "device")]
@@ -116,7 +110,6 @@ func TestT15RelayStateMode(t *testing.T) {
 	})
 }
 
-// The relay supports the kinds and modes New does (tech.md §6.1).
 func TestNewRelayModes(t *testing.T) {
 	for kind := crdt.KindGCounter; kind <= crdt.KindListDoc; kind++ {
 		for _, mode := range []repl.Mode{repl.ModeState, repl.ModeDelta, repl.ModeOp} {
@@ -125,7 +118,6 @@ func TestNewRelayModes(t *testing.T) {
 			}
 		}
 	}
-	// The baseline runs in state mode only (tech.md §9).
 	cfg := repl.Config{BaselineGranularity: "record"}
 	if r, err := repl.NewRelay(crdt.KindBaselineLWW, repl.ModeState, cfg); err != nil || r.ID() != 0 {
 		t.Errorf("NewRelay(baseline, state) = %v, want the relay with ID 0", err)

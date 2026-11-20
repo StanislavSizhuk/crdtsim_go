@@ -15,15 +15,12 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/workload"
 )
 
-// wireOp is one op element of an OpsMsg, read with the layout of tech.md
-// §6.2.
 type wireOp struct {
 	dot  clock.Dot
 	deps clock.VersionVector
 	body []byte
 }
 
-// opMsg is an OpsMsg or a DigestMsg read with the layout of tech.md §6.2.
 type opMsg struct {
 	kind repl.MsgKind
 	ops  []wireOp
@@ -50,7 +47,6 @@ func readOpMsg(t tb, payload []byte) opMsg {
 	return m
 }
 
-// encodeOps builds an OpsMsg from the codec primitives.
 func encodeOps(ops ...wireOp) []byte {
 	var w codec.Writer
 	w.Byte(byte(repl.OpsMsg))
@@ -97,9 +93,6 @@ func receiveAll(t tb, to repl.Replica, from clock.ReplicaID, payload []byte) []r
 	return replies
 }
 
-// One local op: a round to a peer is an OpsMsg with that op, its dot,
-// empty Deps and the Effect as body, then a DigestMsg with VV. A digest is
-// answered with the ops it lacks, and only then (tech.md §6.2, §6.3).
 func TestOpMsgLayout(t *testing.T) {
 	a, b := newOp(t, crdt.KindGCounter, 1), newOp(t, crdt.KindGCounter, 2)
 	envs := b.OnTimer(0, []clock.ReplicaID{1})
@@ -138,8 +131,6 @@ func TestOpMsgLayout(t *testing.T) {
 	}
 }
 
-// Op replicas that exchange rounds converge to the op oracle, which applied
-// every Effect in generation order (tech.md §6.5).
 func TestOpReplicasConvergeToOracle(t *testing.T) {
 	oracle, err := repl.NewOracle(crdt.KindGCounter, repl.ModeOp, repl.Config{})
 	if err != nil {
@@ -158,7 +149,6 @@ func TestOpReplicasConvergeToOracle(t *testing.T) {
 			}
 		}
 	}
-	// One round of replica 1 towards 2 and 3, each answering the digest.
 	for _, env := range byID[1].OnTimer(0, []clock.ReplicaID{2, 3}) {
 		for _, reply := range receiveAll(t, byID[env.To], 1, env.Payload) {
 			receiveAll(t, byID[1], env.To, reply.Payload)
@@ -179,9 +169,7 @@ func TestOpReplicasConvergeToOracle(t *testing.T) {
 	}
 }
 
-// T12 in op mode: receiving the same OpsMsg again changes neither the value
-// nor the sizes.
-func TestT12DuplicateOpsMsgIsIdempotent(t *testing.T) {
+func TestDuplicateOpsMsgIsIdempotent(t *testing.T) {
 	a, b := newOp(t, crdt.KindGCounter, 1), newOp(t, crdt.KindGCounter, 2)
 	localInc(t, a, 1)
 	localInc(t, a, 2)
@@ -196,8 +184,6 @@ func TestT12DuplicateOpsMsgIsIdempotent(t *testing.T) {
 	}
 }
 
-// Stats in op mode: the CRDT sizes of the op variant, the op log in
-// BufferBytes and the version vectors in ClockBytes (tech.md §6.1).
 func TestOpStats(t *testing.T) {
 	a := newOp(t, crdt.KindGCounter, 1)
 	if st := a.Stats(); st.BufferBytes != 0 || st.Live != 1 || st.StateBytes == 0 {
@@ -206,19 +192,16 @@ func TestOpStats(t *testing.T) {
 	effect := localInc(t, a, 1)
 	push := a.OnTimer(0, []clock.ReplicaID{2})[0].Payload
 	st := a.Stats()
-	// The op element is the push without its kind and count bytes.
+	// the op element is the push without its kind and count bytes
 	if st.BufferBytes != len(push)-2 {
 		t.Errorf("BufferBytes = %d, want %d, the encoded op %x", st.BufferBytes, len(push)-2, effect)
 	}
-	// VV {1: 1}, then Sent {2: {1: 1}}.
+	// VV {1: 1}, then Sent {2: {1: 1}}
 	if st.ClockBytes != 3+1+1+3 {
 		t.Errorf("ClockBytes = %d, want 8", st.ClockBytes)
 	}
 }
 
-// Corrupt payloads are errors wrapping codec.ErrCorrupt and change nothing:
-// another protocol's messages, an empty OpsMsg, an op with counter 0 or
-// with Deps that do not match its dot, truncation and trailing bytes.
 func TestOpReceiveRejectsCorrupt(t *testing.T) {
 	good := encodeOps(wireOp{dot: clock.Dot{Replica: 2, Counter: 1}, deps: clock.VersionVector{}, body: []byte{1, 1}})
 	for _, p := range [][]byte{
@@ -243,7 +226,6 @@ func TestOpReceiveRejectsCorrupt(t *testing.T) {
 			t.Errorf("rejected payload %x changed the replica", p)
 		}
 	}
-	// A body that fails ApplyOp is an error, and the op is not delivered.
 	r := newOp(t, crdt.KindGCounter, 1)
 	bad := encodeOps(wireOp{dot: clock.Dot{Replica: 2, Counter: 1}, deps: clock.VersionVector{}, body: []byte{9}})
 	if _, err := r.Receive(0, 2, bad); !errors.Is(err, codec.ErrCorrupt) {
@@ -264,10 +246,7 @@ func TestOpOracleRejectsCorruptEffect(t *testing.T) {
 	}
 }
 
-// T15 in op mode: the relay holds no value and issues no ops (D12).
-// Whatever devices send it, in any order and with duplicates, it forwards
-// exactly the ops they issued, byte for byte, and its value stays nil.
-func TestT15RelayOpMode(t *testing.T) {
+func TestRelayOpMode(t *testing.T) {
 	opKinds := []workload.OpKind{workload.OpInc, workload.OpDec, workload.OpAdd, workload.OpInsert}
 	rapid.Check(t, func(t *rapid.T) {
 		relay, err := repl.NewRelay(crdt.KindGCounter, repl.ModeOp, repl.Config{})
@@ -279,7 +258,7 @@ func TestT15RelayOpMode(t *testing.T) {
 		for i := range devices {
 			devices[i] = newOp(t, crdt.KindGCounter, clock.ReplicaID(i+1))
 		}
-		issued := map[clock.Dot]wireOp{} // every op a device sent
+		issued := map[clock.Dot]wireOp{}
 		record := func(payload []byte) {
 			if m := readOpMsg(t, payload); m.kind == repl.OpsMsg {
 				for _, o := range m.ops {
@@ -340,7 +319,6 @@ func TestT15RelayOpMode(t *testing.T) {
 	})
 }
 
-// Any payload is an error or a valid message, never a panic.
 func FuzzReceiveOp(f *testing.F) {
 	f.Add(encodeOps(wireOp{dot: clock.Dot{Replica: 2, Counter: 1}, deps: clock.VersionVector{}, body: []byte{1, 1}}))
 	f.Add(encodeDigest(clock.VersionVector{2: 3}))

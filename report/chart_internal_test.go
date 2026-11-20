@@ -7,15 +7,12 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/metrics"
 )
 
-// §12.2: lines are numbered once for the whole chart, so a line keeps its
-// color and marker in every panel, also when a panel lacks some lines;
-// modes and topologies come in display order, numbers as numbers.
 func TestPrepareOrderAndColors(t *testing.T) {
 	c := Chart{ID: "c", Metric: "m", X: "replicas", Lines: []string{"mode"}, Panels: "topo", Title: "t", XLabel: "x", YLabel: "y"}
 	s := func(mode, topo, replicas string) metrics.Stat {
 		return metrics.Stat{Labels: metrics.Labels{Mode: mode, Topo: topo, Replicas: replicas}, Metric: "m", Seeds: 1, Mean: 1}
 	}
-	// star has state and op, gossip has delta and op.
+	// star has state and op, gossip has delta and op
 	d, err := c.prepare([]metrics.Stat{
 		s("op", "gossip", "16"), s("delta", "gossip", "4"), s("op", "star", "4"),
 		s("state", "star", "16"), s("state", "star", "4"), s("op", "gossip", "4"),
@@ -43,9 +40,6 @@ func TestPrepareOrderAndColors(t *testing.T) {
 	}
 }
 
-// Legends name kinds, modes, topologies and granularities in Ukrainian and
-// numeric columns as "<name>: <value>", durations in their largest whole
-// unit and the delta buffer in bytes, 0 being no limit (§12.2).
 func TestDescribe(t *testing.T) {
 	l := metrics.Labels{Kind: "baseline", Mode: "delta", Topo: "star", Granularity: "record", BufferMax: "65536", SkewMs: ""}
 	got := describe(l, []string{"kind", "mode", "topo", "granularity", "buffer_max", "skew_ms"})
@@ -64,8 +58,6 @@ func TestDescribe(t *testing.T) {
 	}
 }
 
-// Log axes label 1, 2 and 5 times the powers of ten in plain numbers, and
-// only the powers on an axis wider than 2.5 decades.
 func TestLogTicks(t *testing.T) {
 	labels := func(lo, hi float64) []string {
 		var l []string
@@ -85,11 +77,11 @@ func TestLogTicks(t *testing.T) {
 	if got, want := labels(10, 1e8), []string{"10", "100", "1000", "10000", "100000", "1e+06", "1e+07", "1e+08"}; !slices.Equal(got, want) {
 		t.Errorf("10..1e8: %q, want %q", got, want)
 	}
-	// E6 sizes, three decades: dense labels collided there.
+	// E6 sizes, three decades: dense labels collided there
 	if got, want := labels(100, 100_000), []string{"100", "1000", "10000", "100000"}; !slices.Equal(got, want) {
 		t.Errorf("100..1e5: %q, want %q", got, want)
 	}
-	// E1 op counts, two decades: still dense.
+	// E1 op counts, two decades: still dense
 	if got, want := labels(104, 10_000), []string{"200", "500", "1000", "2000", "5000", "10000"}; !slices.Equal(got, want) {
 		t.Errorf("104..1e4: %q, want %q", got, want)
 	}

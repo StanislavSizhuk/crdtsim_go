@@ -1,5 +1,5 @@
-# Run output stays local; results/final/ is the frozen data for the report (tech.md §11).
-# results/.gitkeep keeps the directory in a fresh clone, so Docker does not create it as root.
+# results/final is the frozen data
+# results/.gitkeep keeps the dir in a fresh clone so docker doesn't create it as root
 /results/*
 !/results/final/
 !/results/.gitkeep
@@ -11,11 +11,11 @@ coverage*
 .idea/
 .vscode/
 
-# Server host files (tech.md §22.2): deploy settings, the database secret, dumps.
+# server host files: deploy settings, db secret, dumps
 /deploy/.env
 /deploy/secrets/
 /deploy/backups/
 
-# Build outputs of make in-web (tech.md §22.2), embedded by the server image.
+# make in-web outputs, embedded by the server image
 /web/static/app.wasm
 /web/static/wasm_exec.js

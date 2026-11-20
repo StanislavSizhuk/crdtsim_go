@@ -50,8 +50,6 @@ func TestParseGranularity(t *testing.T) {
 	}
 }
 
-// TS puts the bottom first, then orders by Phys, by replica and by counter
-// (tech.md §9); a write with a negative Phys is still above the bottom.
 func TestTSOrder(t *testing.T) {
 	ordered := []baseline.TS{{}, ts(-5, 9, 9), ts(0, 1, 1), ts(0, 1, 2), ts(0, 2, 1), ts(7, 1, 1)}
 	for i, a := range ordered {
@@ -63,7 +61,6 @@ func TestTSOrder(t *testing.T) {
 	}
 }
 
-// A list both devices start from: records a and b, added by device 1.
 func shared(g baseline.Granularity) (*baseline.LWWDoc, string, string) {
 	s := baseline.New(g)
 	s.AddRecord(0, []byte("a"), ts(10, 1, 1))
@@ -72,10 +69,6 @@ func shared(g baseline.Granularity) (*baseline.LWWDoc, string, string) {
 	return s, ids[0], ids[1]
 }
 
-// Document granularity: two concurrent changes of the list conflict even on
-// different records, and the larger timestamp wins the whole list, in
-// either merge order. The other change is lost: the baseline converges
-// without keeping changes (tech.md §9).
 func TestDocumentLastWriterWins(t *testing.T) {
 	s, a, b := shared(baseline.Document)
 	x, y := s.Clone(), s.Clone()
@@ -88,9 +81,6 @@ func TestDocumentLastWriterWins(t *testing.T) {
 	}
 }
 
-// Record granularity: concurrent changes of different records both stay;
-// of one record, the larger timestamp wins the whole record, so an edit of
-// another field is lost.
 func TestRecordLastWriterWins(t *testing.T) {
 	s, a, b := shared(baseline.Record)
 	x, y := s.Clone(), s.Clone()
@@ -109,8 +99,6 @@ func TestRecordLastWriterWins(t *testing.T) {
 	}
 }
 
-// A device whose clock is behind the list it holds loses its own write at
-// once: the mutator applies through Join and stays inflationary.
 func TestStaleClockLosesLocally(t *testing.T) {
 	for _, g := range granularities {
 		s, a, _ := shared(g)
@@ -126,9 +114,6 @@ func TestStaleClockLosesLocally(t *testing.T) {
 	}
 }
 
-// A delete in Record granularity leaves a tombstone, so a join with an
-// older state does not bring the record back; it counts in Stats, and its
-// bytes are those a GC would free.
 func TestDeleteLeavesTombstone(t *testing.T) {
 	s := baseline.New(baseline.Record)
 	s.AddRecord(0, []byte("a"), ts(10, 1, 1))
@@ -143,7 +128,6 @@ func TestDeleteLeavesTombstone(t *testing.T) {
 	if _, ok := s.Field(a, "name"); ok {
 		t.Fatal("a deleted record shows its field")
 	}
-	// Without the tombstone the list holds only the add of b.
 	live := baseline.New(baseline.Record)
 	live.Join(addB)
 	st := s.Stats()
@@ -160,8 +144,6 @@ func TestDeleteLeavesTombstone(t *testing.T) {
 	}
 }
 
-// Adds, moves and deletes put records where they were asked, in both
-// granularities: Record through order keys between neighbours.
 func TestPositions(t *testing.T) {
 	for _, g := range granularities {
 		s := baseline.New(g)
@@ -198,8 +180,6 @@ func TestPositions(t *testing.T) {
 	}
 }
 
-// The value has exactly the ListDoc layout (tech.md §9): the same records
-// with the same IDs and fields give the same bytes.
 func TestValueBytesIsListDocLayout(t *testing.T) {
 	l := listdoc.New()
 	l.AddRecord(0, []byte("milk"), clock.Dot{Replica: 1, Counter: 1}, clock.Lamport{Time: 1, Replica: 1})
@@ -221,8 +201,6 @@ func TestValueBytesIsListDocLayout(t *testing.T) {
 	}
 }
 
-// EditField of a field outside the closed set is an error, of a record
-// that is not visible crdt.ErrNoop; neither changes the list.
 func TestEditFieldRejects(t *testing.T) {
 	for _, g := range granularities {
 		s, a, _ := shared(g)
@@ -259,8 +237,6 @@ func TestPanics(t *testing.T) {
 		mustPanic("delete past the end", func() { s.DeleteRecord(2, ts(1, 1, 9)) })
 		mustPanic("move from past the end", func() { s.MoveRecord(2, 0, ts(1, 1, 9)) })
 		mustPanic("move to past the end", func() { s.MoveRecord(0, 2, ts(1, 1, 9)) })
-		// One timestamp on two different writes cannot happen with unique
-		// dots; Join reports it.
 		x, y := s.Clone(), s.Clone()
 		edit(t, x, s.Records()[0], "qty", "1", ts(50, 2, 1))
 		edit(t, y, s.Records()[0], "qty", "2", ts(50, 2, 1))
@@ -270,7 +246,6 @@ func TestPanics(t *testing.T) {
 	mustPanic("unknown granularity", func() { baseline.New(0) })
 }
 
-// Encoding layout of tech.md §9 for both granularities.
 func TestEncodingLayout(t *testing.T) {
 	k, v := uint8(crdt.KindBaselineLWW), codec.Version
 	doc := baseline.New(baseline.Document)
@@ -323,7 +298,6 @@ func TestCloneIsDeep(t *testing.T) {
 	}
 }
 
-// Field returns a copy: changing it does not change the list.
 func TestFieldIsCopied(t *testing.T) {
 	for _, g := range granularities {
 		s, a, _ := shared(g)

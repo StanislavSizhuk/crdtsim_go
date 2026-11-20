@@ -33,7 +33,6 @@ func mustApply(t interface{ Fatalf(string, ...any) }, c *gcounter.OpCounter, bod
 	}
 }
 
-// genOpCounter reaches a state by applying random ops.
 func genOpCounter(t *rapid.T) *gcounter.OpCounter {
 	c := gcounter.NewOpCounter()
 	for _, n := range rapid.SliceOfN(rapid.Uint64Range(0, 1000), 0, 10).Draw(t, "history") {
@@ -42,8 +41,7 @@ func genOpCounter(t *rapid.T) *gcounter.OpCounter {
 	return c
 }
 
-// T9: concurrent ops generated from the same state commute.
-func TestT9ConcurrentOpsCommute(t *testing.T) {
+func TestConcurrentOpsCommute(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := genOpCounter(t)
 		o1 := s.Inc(rapid.Uint64().Draw(t, "n1"))
@@ -59,8 +57,6 @@ func TestT9ConcurrentOpsCommute(t *testing.T) {
 	})
 }
 
-// A mutator of the op variant only produces the op; it is applied through
-// ApplyOp, like a remote op (tech.md §5.3).
 func TestIncDoesNotApply(t *testing.T) {
 	c := gcounter.NewOpCounter()
 	body := c.Inc(5)
@@ -73,7 +69,6 @@ func TestIncDoesNotApply(t *testing.T) {
 	}
 }
 
-// The op and state variants show the same value for the same increments (D3).
 func TestOpAndStateValuesAgree(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s, c := gcounter.New(), gcounter.NewOpCounter()
@@ -87,7 +82,6 @@ func TestOpAndStateValuesAgree(t *testing.T) {
 	})
 }
 
-// T7 for ops and the op state.
 func TestOpCodecRoundtrip(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		op := gcounter.IncOp{N: rapid.Uint64().Draw(t, "n")}
@@ -126,8 +120,6 @@ func TestApplyOpRejectsCorruptBody(t *testing.T) {
 	}
 }
 
-// T8 for op bodies: an error or a valid op, never a panic; a valid body is
-// canonical.
 func FuzzApplyOp(f *testing.F) {
 	f.Add(gcounter.NewOpCounter().Inc(3))
 	f.Add([]byte{1, 0x80, 0x00})
@@ -145,7 +137,6 @@ func FuzzApplyOp(f *testing.F) {
 	})
 }
 
-// T8 for the op state.
 func FuzzOpCounterUnmarshal(f *testing.F) {
 	f.Add(opState(f, gcounter.NewOpCounter()))
 	f.Fuzz(func(t *testing.T, data []byte) {

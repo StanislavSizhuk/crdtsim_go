@@ -8,14 +8,10 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/crdt/ormap"
 )
 
-// Benchmarks for metric M6 (tech.md §10). n is the number of keys ever put;
-// every tenth one is overwritten and every tenth deleted, so the state also
-// carries tombstones, as it does under a workload with edits and deletes.
 var benchSizes = []int{100, 1_000, 10_000, 100_000}
 
 var benchValue = make([]byte, 16)
 
-// table returns a state with n keys, written by replica r.
 func table(b *testing.B, n int, r clock.ReplicaID) *ormap.State {
 	s := ormap.New()
 	var c uint64
@@ -44,10 +40,6 @@ func forSizes(b *testing.B, fn func(b *testing.B, n int)) {
 	}
 }
 
-// Join(full, full) of two replicas that wrote the same keys with dots of
-// their own. After the first iteration the receiver already contains the
-// argument; Join still visits every write, so the cost per iteration stays
-// the same.
 func BenchmarkJoinFull(b *testing.B) {
 	forSizes(b, func(b *testing.B, n int) {
 		dst, src := table(b, n, 1), table(b, n, 2)
@@ -57,7 +49,6 @@ func BenchmarkJoinFull(b *testing.B) {
 	})
 }
 
-// Join(state, delta): one Put delta into a full state.
 func BenchmarkJoinDelta(b *testing.B) {
 	forSizes(b, func(b *testing.B, n int) {
 		dst := table(b, n, 1)
@@ -91,8 +82,6 @@ func BenchmarkUnmarshalBinary(b *testing.B) {
 	})
 }
 
-// ApplyOp of a put of a new key and the delete of it into a map of n keys
-// built as in table; the pair leaves the map as it was.
 func BenchmarkApplyOp(b *testing.B) {
 	forSizes(b, func(b *testing.B, n int) {
 		m := ormap.NewOpMap()

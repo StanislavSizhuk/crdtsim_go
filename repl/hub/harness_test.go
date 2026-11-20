@@ -12,7 +12,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/repl/hub"
 )
 
-// tb is the part of testing.TB and rapid.T the harness uses.
 type tb interface {
 	Helper()
 	Fatalf(format string, args ...any)
@@ -20,43 +19,27 @@ type tb interface {
 
 const testEpoch = 7
 
-// roomy limits never truncate the log or reject a push for its size.
 var roomy = hub.Limits{MaxPageBytes: 1 << 20, LogKeepBytes: 1 << 20, LogKeepMs: 1 << 40}
 
 var fields = []string{"name", "note", "qty", "status"}
 
-// node is one client and its connection. Both directions are FIFO, as the
-// connection's reader and writer are (tech.md §22.2), and every message
-// travels encoded.
 type node struct {
 	id     clock.ReplicaID
 	c      *hub.Client
 	online bool
-	hello  bool     // the server has answered its Hello
-	up     [][]byte // client → server, in flight
-	down   [][]byte // server → client, in flight
+	hello  bool
+	up     [][]byte
+	down   [][]byte
 }
 
-// world is a server with one page and its clients. It handles messages the
-// way the page actor does (tech.md §22.9): Hello gets one Update; a push
-// gets its PushAck, and a commit goes to every other connection that has
-// finished Hello. The oracle is the join of every local delta (T21).
 type world struct {
-	t      tb
-	page   *hub.Page
-	now    int64
-	nodes  []*node
-	oracle *listdoc.State
-	// entries holds the accepted log entries of this epoch by origin. They
-	// are pairwise disjoint, since each is the part of a push that X lacked,
-	// so an Update to a replica shares nothing with that replica's entries
-	// unless it carries one of them (T23).
+	t       tb
+	page    *hub.Page
+	now     int64
+	nodes   []*node
+	oracle  *listdoc.State
 	entries map[clock.ReplicaID][]*listdoc.State
-	// dup delivers every message twice in a row and checks that the second
-	// copy changes nothing (T22).
-	dup bool
-	// hostile lets a push fail: the server then sends Error and closes the
-	// connection, as it does for a client it cannot trust (T25).
+	dup     bool
 	hostile bool
 }
 
@@ -92,8 +75,6 @@ func decodeMsg(t tb, b []byte) hub.Msg {
 	return m
 }
 
-// connect opens a connection of client i, which sends Hello and its
-// pending pushes.
 func (w *world) connect(i int) {
 	n := w.nodes[i]
 	if n.online {
@@ -105,8 +86,6 @@ func (w *world) connect(i int) {
 	}
 }
 
-// disconnect closes the connection of client i; messages in flight are lost
-// both ways.
 func (w *world) disconnect(i int) {
 	w.drop(w.nodes[i])
 }
@@ -115,9 +94,6 @@ func (w *world) drop(n *node) {
 	n.online, n.hello, n.up, n.down = false, false, nil, nil
 }
 
-// restart replaces the page, as a server restart after a restore does: every
-// connection is lost, and the log of the new page holds the entries of its
-// epoch.
 func (w *world) restart(p *hub.Page) {
 	for i := range w.nodes {
 		w.disconnect(i)
@@ -129,10 +105,8 @@ func (w *world) restart(p *hub.Page) {
 	}
 }
 
-// edit is one random local edit, drawn once. Positions are fractions of the
-// record list, so the edit applies to any list that is not empty.
 type edit struct {
-	kind    int // 0 add, 1 delete, 2 edit a field, 3 move
+	kind    int
 	pos, to float64
 	field   string
 	v       []byte
@@ -148,8 +122,6 @@ func genEdit(t *rapid.T) edit {
 	}
 }
 
-// apply runs e on client c. It returns false for an edit of an empty list,
-// which does not apply.
 func (e edit) apply(t tb, c *hub.Client) (hub.Push, bool) {
 	t.Helper()
 	recs := c.Records()
@@ -174,8 +146,6 @@ func (e edit) apply(t tb, c *hub.Client) (hub.Push, bool) {
 	return p, true
 }
 
-// edit runs e on client i, adds its delta to the oracle and sends it if the
-// client is connected.
 func (w *world) edit(i int, e edit) {
 	n := w.nodes[i]
 	p, ok := e.apply(w.t, n.c)
@@ -188,8 +158,6 @@ func (w *world) edit(i int, e edit) {
 	}
 }
 
-// send queues m to client n. A non-full Update must carry nothing of a log
-// entry that came from n (BP, T23).
 func (w *world) send(n *node, m hub.Msg) {
 	w.t.Helper()
 	if u, ok := m.(hub.Update); ok && !u.Full {
@@ -203,8 +171,6 @@ func (w *world) send(n *node, m hub.Msg) {
 	n.down = append(n.down, m.Encode())
 }
 
-// toServer handles the oldest message of client i at the server. It
-// returns false if there is none.
 func (w *world) toServer(i int) bool {
 	w.t.Helper()
 	n := w.nodes[i]
@@ -251,7 +217,6 @@ func (w *world) push(n *node, m hub.Push) {
 		if errors.Is(err, hub.ErrTooLarge) {
 			code = hub.TooLarge
 		}
-		// The Error is the last message of the connection.
 		w.drop(n)
 		var re *hub.RemoteError
 		if _, err := n.c.Receive(hub.Error{Code: code}); !errors.As(err, &re) || re.Code != code {
@@ -278,8 +243,6 @@ func (w *world) push(n *node, m hub.Push) {
 	}
 }
 
-// toClient delivers the oldest message to client i. It returns false if
-// there is none.
 func (w *world) toClient(i int) bool {
 	w.t.Helper()
 	n := w.nodes[i]
@@ -305,7 +268,6 @@ func (w *world) toClient(i int) bool {
 	return true
 }
 
-// drain connects every client and delivers messages until none is left.
 func (w *world) drain() {
 	w.t.Helper()
 	for i := range w.nodes {
@@ -320,8 +282,6 @@ func (w *world) drain() {
 	}
 }
 
-// checkConverged checks T21: every client's value equals the page's and the
-// oracle's, and nothing is pending.
 func (w *world) checkConverged() {
 	w.t.Helper()
 	want := w.oracle.ValueBytes()
@@ -338,8 +298,6 @@ func (w *world) checkConverged() {
 	}
 }
 
-// actions are the random steps of T21: edits, connects, disconnects,
-// message deliveries in either direction and the passing of time.
 func (w *world) actions() map[string]func(*rapid.T) {
 	pick := func(t *rapid.T) int { return rapid.IntRange(0, len(w.nodes)-1).Draw(t, "client") }
 	return map[string]func(*rapid.T){
@@ -352,8 +310,6 @@ func (w *world) actions() map[string]func(*rapid.T) {
 	}
 }
 
-// genLimits draws limits that often truncate the log, so clients fall
-// behind Floor and receive the full state (T24).
 func genLimits(t *rapid.T) hub.Limits {
 	return hub.Limits{
 		MaxPageBytes: 1 << 20,

@@ -11,7 +11,7 @@ import (
 func genLamport() *rapid.Generator[clock.Lamport] {
 	return rapid.Custom(func(t *rapid.T) clock.Lamport {
 		return clock.Lamport{
-			// Small ranges make equal times, the tie-break case, frequent.
+			// small ranges make equal times, the tie-break case, frequent
 			Time:    rapid.Uint64Range(0, 4).Draw(t, "time"),
 			Replica: clock.ReplicaID(rapid.Uint32Range(0, 3).Draw(t, "replica")),
 		}
@@ -40,8 +40,6 @@ func TestLamportLessExamples(t *testing.T) {
 	}
 }
 
-// Less is a strict total order: exactly one of a<b, b<a, a==b, and it is
-// transitive. LWW and RGA rely on this to break every tie the same way.
 func TestLamportLessIsStrictTotalOrder(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		a, b, c := genLamport().Draw(t, "a"), genLamport().Draw(t, "b"), genLamport().Draw(t, "c")
@@ -86,8 +84,6 @@ func TestLamportClockTick(t *testing.T) {
 	}
 }
 
-// After observing remote time t, the next local event is later than t, and
-// Observe never moves the clock back.
 func TestLamportClockObserve(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		c := clock.NewLamportClock(1)
@@ -106,9 +102,6 @@ func TestLamportClockObserve(t *testing.T) {
 	})
 }
 
-// Time is the largest of the ticks and observed times so far, so a fresh
-// clock that observes it continues exactly where the saved one stopped
-// (tech.md §22.9, Client.Save).
 func TestLamportClockTime(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		c := clock.NewLamportClock(3)

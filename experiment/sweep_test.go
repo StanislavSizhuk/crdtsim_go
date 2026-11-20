@@ -17,7 +17,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/workload"
 )
 
-// withSweep appends a sweep section to a config source.
 func withSweep(src, sweep string) string {
 	return src + "sweep:\n" + sweep
 }
@@ -36,7 +35,6 @@ func smokeSource(t *testing.T) string {
 	return string(mustRead(t, smokePath))
 }
 
-// countBy counts the converged rows, one per run, by a key of their labels.
 func countBy(rows []metrics.Row, key func(metrics.Labels) string) map[string]int {
 	n := map[string]int{}
 	for _, r := range rows {
@@ -47,8 +45,6 @@ func countBy(rows []metrics.Row, key func(metrics.Labels) string) map[string]int
 	return n
 }
 
-// §12.1: the points of a sweep are the cartesian product of its lists, and
-// every row carries the values of its point in the label columns.
 func TestSweepPoints(t *testing.T) {
 	c := load(t, withSweep(smokeSource(t), "  replicas: [4, 8]\n  loss: [0, 0.1]\n"))
 	out, err := experiment.Sweep(c, experiment.SweepOptions{Seeds: []uint64{1}})
@@ -67,8 +63,6 @@ func TestSweepPoints(t *testing.T) {
 	}
 }
 
-// §12.1: every key and value of a sweep is checked, and every point must
-// pass every config rule; the error names the point.
 func TestSweepRejects(t *testing.T) {
 	smoke := smokeSource(t)
 	listdoc := kindConfig(t, "listdoc", recordMix)
@@ -97,9 +91,6 @@ func TestSweepRejects(t *testing.T) {
 	}
 }
 
-// §12.1: a key that does not apply to a kind or mode leaves its column
-// empty, so its values give one run, not one per value; the baseline runs
-// only in state mode. The progress callback sees every run once.
 func TestSweepRunsOnce(t *testing.T) {
 	c := load(t, withSweep(strings.Replace(smokeSource(t), "mode: [state]", "mode: [state, delta]", 1),
 		"  delta_buffer_max_bytes: [0, 64]\n"))
@@ -145,7 +136,6 @@ func TestSweepRunsOnce(t *testing.T) {
 	}
 }
 
-// opShares returns the share of every op kind in a trace.
 func opShares(ops []workload.Op) map[workload.OpKind]float64 {
 	s := map[workload.OpKind]float64{}
 	for _, op := range ops {
@@ -154,11 +144,7 @@ func opShares(ops []workload.Op) map[workload.OpKind]float64 {
 	return s
 }
 
-// §12.1: delete_ratio and move_ratio give the removing and the move ops of
-// every kind's mix that share of the trace, the other ops the rest in
-// their written proportions, and the rows of the point carry the ratios.
 func TestSweepRatios(t *testing.T) {
-	// 800 ops: 3σ of a share near 0.5 is about 0.053.
 	const tol = 0.06
 	near := func(t *testing.T, name string, got, want float64) {
 		t.Helper()
@@ -173,7 +159,7 @@ func TestSweepRatios(t *testing.T) {
 		near(t, "orset remove", set[workload.OpRemove], r)
 		list := opShares(trace(t, c, "rga", 1))
 		near(t, "rga delete_at", list[workload.OpDeleteAt], r)
-		// insert:move stays 3:1 in the rest.
+		// insert:move stays 3:1 in the rest
 		near(t, "rga insert", list[workload.OpInsert], (1-r)*0.75)
 		near(t, "rga move", list[workload.OpMove], (1-r)*0.25)
 		if r == 0 && set[workload.OpRemove] != 0 || r == 1 && set[workload.OpAdd] != 0 {
@@ -205,7 +191,6 @@ func TestSweepRatios(t *testing.T) {
 	}
 }
 
-// writeSweep runs a sweep and writes its files into a new directory.
 func writeSweep(t *testing.T, c *experiment.Config, opt experiment.SweepOptions) string {
 	t.Helper()
 	out, err := experiment.Sweep(c, opt)
@@ -219,7 +204,6 @@ func writeSweep(t *testing.T, c *experiment.Config, opt experiment.SweepOptions)
 	return dir
 }
 
-// T16 for sweeps: the files do not depend on the number of workers (§12).
 func TestSweepWorkersDeterminism(t *testing.T) {
 	c := load(t, withSweep(faultySmoke(t), "  replicas: [4, 8]\n"))
 	c.Mode = []string{"state", "delta", "op"}
@@ -250,11 +234,6 @@ func readSummary(t *testing.T, dir string) []metrics.Row {
 	return rows
 }
 
-// The T5.1 criterion: recomputing the mean ± 95% CI from summary.csv gives
-// the numbers of aggregate.csv. The recomputation here is independent of
-// Aggregate: it reads the file as plain CSV and takes t(0.975, k−1) from
-// its closed forms for k ≤ 3. The report computes from the CSV through
-// Aggregate, which must give aggregate.csv byte for byte.
 func TestAggregateRecomputedFromCSV(t *testing.T) {
 	c := load(t, faultySmoke(t))
 	c.Mode = []string{"state", "delta", "op"}
@@ -267,7 +246,7 @@ func TestAggregateRecomputedFromCSV(t *testing.T) {
 	recs := readCSVFile(t, filepath.Join(dir, experiment.SummaryFile))
 	seed, metric, value := slices.Index(recs[0], "seed"), slices.Index(recs[0], "metric"), slices.Index(recs[0], "value")
 	for _, r := range recs[1:] {
-		key := strings.Join(append(r[:seed:seed], r[metric]), ",") // labels without seed, metric
+		key := strings.Join(append(r[:seed:seed], r[metric]), ",")
 		v, err := strconv.ParseFloat(r[value], 64)
 		if err != nil {
 			t.Fatal(err)
@@ -285,7 +264,7 @@ func TestAggregateRecomputedFromCSV(t *testing.T) {
 	seedsCol := slices.Index(agg[0], "seeds")
 	for _, r := range agg[1:] {
 		key := strings.Join(r[:seedsCol], ",")
-		r := r[seedsCol:] // seeds, mean, ci95
+		r := r[seedsCol:]
 		vals := values[key]
 		k := len(vals)
 		var sum float64
@@ -338,9 +317,6 @@ func readCSVFile(t *testing.T, path string) [][]string {
 	return recs
 }
 
-// E0 (T18; full E0 is make verify): experiments/e0.yaml puts every kind in
-// every mode and both topologies, the baseline in state mode only, and
-// every run of a few seeds converges to its oracle.
 func TestE0Config(t *testing.T) {
 	c, err := experiment.LoadFile("../experiments/e0.yaml")
 	if err != nil {
@@ -355,8 +331,8 @@ func TestE0Config(t *testing.T) {
 		t.Fatal(err)
 	}
 	runs := countBy(out.Summary, func(l metrics.Labels) string { return l.Kind + "/" + l.Mode + "/" + l.Topo })
-	// Seven kinds of the library in three modes, the baseline in one, two
-	// topologies each.
+	// seven kinds of the library in three modes, the baseline in one, two
+	// topologies each
 	if len(runs) != (7*3+1)*2 {
 		t.Fatalf("%d combinations, want %d: %v", len(runs), (7*3+1)*2, runs)
 	}

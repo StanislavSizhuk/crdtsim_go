@@ -13,8 +13,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/metrics"
 )
 
-// M1 by its definition: (StateBytes + BufferBytes + ClockBytes − PayloadBytes)
-// / max(Live, 1), and the same without buffers and clocks.
 func TestOverheadExamples(t *testing.T) {
 	tests := []struct {
 		name         string
@@ -38,7 +36,6 @@ func TestOverheadExamples(t *testing.T) {
 	}
 }
 
-// M2: totals and the per-kind breakdown of every created message.
 func TestTrafficSummary(t *testing.T) {
 	var tr metrics.Traffic
 	tr.Add("state", 10)
@@ -83,8 +80,6 @@ func readCSV(t interface{ Fatalf(string, ...any) }, rows []metrics.Row) []byte {
 	return buf.Bytes()
 }
 
-// Section 10: fixed columns; t_ms filled only for series rows; parameters
-// that do not apply stay empty; values in plain decimal notation.
 func TestWriteCSVFormat(t *testing.T) {
 	l := metrics.Labels{Exp: "e0", Kind: "gcounter", Mode: "state", Topo: "gossip", Replicas: "8", N: "100", Loss: "0", Dup: "0", Seed: 1}
 	out := readCSV(t, []metrics.Row{
@@ -106,8 +101,6 @@ func TestWriteCSVFormat(t *testing.T) {
 	}
 }
 
-// The output does not depend on the order rows are produced in (D10), and
-// numeric labels sort as numbers.
 func TestWriteCSVOrderIndependent(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		n := rapid.IntRange(0, 20).Draw(t, "n")
@@ -149,8 +142,6 @@ func TestFormatValue(t *testing.T) {
 	}
 }
 
-// rowGen draws rows over every label column, with values that need many
-// digits, so a round trip through the text form is a real check.
 func rowGen() *rapid.Generator[metrics.Row] {
 	label := func(name string, vals ...string) *rapid.Generator[string] {
 		return rapid.SampledFrom(append([]string{""}, vals...))
@@ -188,8 +179,6 @@ func rowGen() *rapid.Generator[metrics.Row] {
 	})
 }
 
-// ReadCSV is the inverse of WriteCSV: reading a written file gives back
-// every row, in the order of the file.
 func TestReadCSVRoundTrip(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		rows := rapid.SliceOfN(rowGen(), 0, 30).Draw(t, "rows")
@@ -205,8 +194,6 @@ func TestReadCSVRoundTrip(t *testing.T) {
 	})
 }
 
-// ReadCSV accepts only what WriteCSV writes, so the report never computes a
-// number from a damaged or foreign file.
 func TestReadCSVRejects(t *testing.T) {
 	const row = "e0,gcounter,state,gossip,,8,100,0,0,,,,,,,1,,traffic_bytes,42"
 	tests := []struct{ name, in string }{
@@ -235,9 +222,6 @@ func TestReadCSVRejects(t *testing.T) {
 	}
 }
 
-// Section 10: aggregate.csv has the label columns without seed, then
-// metric, seeds, mean and ci95; ci95 is empty for a single seed; rows sort
-// like summary rows.
 func TestWriteAggregateCSV(t *testing.T) {
 	l := metrics.Labels{Exp: "e2", Kind: "orset", Mode: "delta", Topo: "star", Replicas: "16", N: "300", Loss: "0.05", Dup: "0", BufferMax: "0", Seed: 7}
 	l4 := l

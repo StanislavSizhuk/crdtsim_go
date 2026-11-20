@@ -23,9 +23,6 @@ func value(t *testing.T, s *lwwreg.State) string {
 	return string(v)
 }
 
-// T10, examples from the definition in tech.md §5.4: the write with the
-// larger Lamport timestamp wins, by Time and then by Replica; the order of
-// merges does not matter.
 func TestLargerTimestampWins(t *testing.T) {
 	type write struct {
 		v  string
@@ -33,7 +30,7 @@ func TestLargerTimestampWins(t *testing.T) {
 	}
 	tests := []struct {
 		name   string
-		writes []write // each on its own replica state, then all joined
+		writes []write
 		want   string
 	}{
 		{name: "none", want: "<unset>"},
@@ -58,9 +55,6 @@ func TestLargerTimestampWins(t *testing.T) {
 	}
 }
 
-// A replica ticks its clock for every write and observes MaxTime after every
-// merge (tech.md §5.1), so a write made after seeing another one wins over
-// it, even from a smaller replica ID: "last" means causally last.
 func TestWriteAfterMergeWins(t *testing.T) {
 	c1, c2 := clock.NewLamportClock(1), clock.NewLamportClock(2)
 	a, b := lwwreg.New(), lwwreg.New()
@@ -79,8 +73,6 @@ func TestWriteAfterMergeWins(t *testing.T) {
 	}
 }
 
-// Lamport timestamps are unique per event, so a tie of two different values
-// is an invariant violation (tech.md §5.4, §14).
 func TestTieWithDifferentValuesPanics(t *testing.T) {
 	a, b := lwwreg.New(), lwwreg.New()
 	a.Set([]byte("x"), ts(4, 2))
@@ -93,7 +85,6 @@ func TestTieWithDifferentValuesPanics(t *testing.T) {
 	a.Join(b)
 }
 
-// The same write arriving twice is no tie: Join is idempotent.
 func TestSameWriteTwice(t *testing.T) {
 	a, b := lwwreg.New(), lwwreg.New()
 	a.Set([]byte("x"), ts(4, 2))
@@ -113,8 +104,6 @@ func TestSetZeroTimestampPanics(t *testing.T) {
 	lwwreg.New().Set([]byte("x"), clock.Lamport{})
 }
 
-// The delta of Set is the write itself; a stale write leaves the register
-// as it is.
 func TestSetDelta(t *testing.T) {
 	s := lwwreg.New()
 	d := s.Set([]byte("a"), ts(3, 1))
@@ -127,8 +116,6 @@ func TestSetDelta(t *testing.T) {
 	}
 }
 
-// The register copies values in and out, so neither the caller's slice nor a
-// returned one aliases the state.
 func TestValuesAreCopied(t *testing.T) {
 	in := []byte("abc")
 	s := lwwreg.New()
@@ -163,7 +150,6 @@ func TestZeroValueIsBottom(t *testing.T) {
 	}
 }
 
-// ValueBytes is Bool(set), then the value if set (tech.md §5.4).
 func TestValueBytes(t *testing.T) {
 	empty := lwwreg.New()
 	empty.Set(nil, ts(1, 1))
@@ -185,8 +171,6 @@ func TestValueBytes(t *testing.T) {
 	}
 }
 
-// The state is the timestamp as a Lamport, then the value as bytes
-// (tech.md §5.4).
 func TestEncodingLayout(t *testing.T) {
 	s := lwwreg.New()
 	s.Set([]byte("hi"), ts(300, 2))

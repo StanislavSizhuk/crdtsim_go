@@ -26,35 +26,27 @@ import (
 )
 
 const (
-	// baseURL is Caddy of the smoke stack, seen from inside its network
-	// namespace; origin is the PUBLIC_ORIGIN of DOMAIN=localhost.
-	baseURL = "https://localhost"
-	origin  = "https://localhost"
-	// adminLogin is the admin that make deploy-smoke creates with
-	// crdtserver admin create; its password is the file admin_password.
+	baseURL       = "https://localhost"
+	origin        = "https://localhost"
 	adminLogin    = "smoke"
 	sessionCookie = "sid"
-	// waitTime bounds every request and every wait for the devices.
-	waitTime = 20 * time.Second
+	waitTime      = 20 * time.Second
 )
 
-// saved is the state one phase hands on to the next in state.json.
 type saved struct {
-	Sessions    map[string]string      `json:"sessions"` // login → session token
-	Users       map[string]int64       `json:"users"`    // login → user id
+	Sessions    map[string]string      `json:"sessions"`
+	Users       map[string]int64       `json:"users"`
 	Page        int64                  `json:"page"`
-	Devices     map[string]savedDevice `json:"devices"`      // name → device
-	BackupValue []byte                 `json:"backup_value"` // the page value of the backup
-	AfterBackup []string               `json:"after_backup"` // names of the records added after it
+	Devices     map[string]savedDevice `json:"devices"`
+	BackupValue []byte                 `json:"backup_value"`
+	AfterBackup []string               `json:"after_backup"`
 }
 
-// savedDevice is a browser profile between phases: its user and its client.
 type savedDevice struct {
 	Login  string `json:"login"`
-	Client []byte `json:"client"` // hub.Client.Save()
+	Client []byte `json:"client"`
 }
 
-// stack is the view of the smoke stack in one phase.
 type stack struct {
 	t    *testing.T
 	dir  string
@@ -62,8 +54,6 @@ type stack struct {
 	st   saved
 }
 
-// newStack trusts only the root certificate of Caddy's local CA. The first
-// phase starts a fresh state; the others load the state of the last one.
 func newStack(t *testing.T, first bool) *stack {
 	t.Helper()
 	dir := os.Getenv("SMOKE_DIR")
@@ -78,9 +68,9 @@ func newStack(t *testing.T, first bool) *stack {
 	if !roots.AppendCertsFromPEM(pem) {
 		t.Fatal("root.crt holds no certificate")
 	}
-	// HTTP/1.1 only, since the WebSocket upgrade needs it; no proxy, since
-	// localhost is Caddy here. No client timeout: coder/websocket refuses
-	// one, so every request has a context deadline instead.
+	// http/1.1 only since the upgrade needs it, no proxy since localhost is
+	// caddy here. no client timeout: coder/websocket refuses one, so every
+	// request has a context deadline
 	tr := &http.Transport{Proxy: nil, TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}}
 	s := &stack{t: t, dir: dir, http: &http.Client{Transport: tr}}
 	t.Cleanup(tr.CloseIdleConnections)
@@ -100,7 +90,6 @@ func newStack(t *testing.T, first bool) *stack {
 
 func (s *stack) statePath() string { return filepath.Join(s.dir, "state.json") }
 
-// save writes the state with the clients of ds for the next phase.
 func (s *stack) save(ds ...*device) {
 	s.t.Helper()
 	for _, d := range ds {
@@ -115,7 +104,6 @@ func (s *stack) save(ds ...*device) {
 	}
 }
 
-// request builds an API request as the web client sends it (§22.7, §22.8).
 func (s *stack) request(ctx context.Context, method, path, login string, body any) *http.Request {
 	s.t.Helper()
 	var r io.Reader
@@ -149,8 +137,6 @@ func (s *stack) session(login string) string {
 	return tok
 }
 
-// must sends a request as login (none for "") that must answer want and
-// decodes the body into v.
 func (s *stack) must(want int, method, path, login string, body, v any) {
 	s.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), waitTime)
@@ -171,7 +157,6 @@ func (s *stack) must(want int, method, path, login string, body, v any) {
 	}
 }
 
-// login logs in over HTTPS and keeps the session token.
 func (s *stack) login(login, password string) {
 	s.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), waitTime)
@@ -191,8 +176,6 @@ func (s *stack) login(login, password string) {
 	s.t.Fatalf("login %s: status %d without a session", login, resp.StatusCode)
 }
 
-// adminPassword reads the first line of admin_password, as crdtserver admin
-// create did.
 func (s *stack) adminPassword() string {
 	s.t.Helper()
 	b, err := os.ReadFile(filepath.Join(s.dir, "admin_password"))
@@ -203,8 +186,6 @@ func (s *stack) adminPassword() string {
 	return pw
 }
 
-// createUser creates a user with a random password as the admin, then logs
-// the user in.
 func (s *stack) createUser(login string) {
 	s.t.Helper()
 	var pw [18]byte
@@ -223,18 +204,14 @@ func (s *stack) grantPath(login string) string {
 	return fmt.Sprintf("/api/pages/%d/grants/%d", s.st.Page, s.st.Users[login])
 }
 
-// device is one browser profile: a hub.Client with the replica that
-// POST /api/devices issued, and its connection while online.
 type device struct {
 	s     *stack
 	name  string
 	login string
 	hc    *hub.Client
-	c     *conn // nil while offline
+	c     *conn
 }
 
-// newDevice registers a new device of login, as the first login in a
-// browser profile does (§22.10).
 func (s *stack) newDevice(name, login string) *device {
 	s.t.Helper()
 	var r struct {
@@ -244,7 +221,6 @@ func (s *stack) newDevice(name, login string) *device {
 	return &device{s: s, name: name, login: login, hc: hub.NewClient(clock.ReplicaID(r.Replica))}
 }
 
-// loadDevice brings back a device that the last phase saved.
 func (s *stack) loadDevice(name string) *device {
 	s.t.Helper()
 	sd, ok := s.st.Devices[name]
@@ -258,9 +234,6 @@ func (s *stack) loadDevice(name string) *device {
 	return &device{s: s, name: name, login: sd.Login, hc: hc}
 }
 
-// online opens the page's connection and sends what Connect returns, the
-// Hello and the pending pushes, as the web client does. It returns the
-// status of a refused upgrade, 101 on success.
 func (d *device) online() int {
 	d.s.t.Helper()
 	c, status := d.dial()
@@ -281,13 +254,11 @@ func (d *device) mustOnline() {
 	}
 }
 
-// offline drops the connection; messages in flight are lost both ways.
 func (d *device) offline() {
 	_ = d.c.ws.CloseNow()
 	d.c = nil
 }
 
-// edit runs a local edit and sends its push while online.
 func (d *device) edit(f func(hc *hub.Client) (hub.Push, error)) {
 	d.s.t.Helper()
 	p, err := f(d.hc)
@@ -299,12 +270,10 @@ func (d *device) edit(f func(hc *hub.Client) (hub.Push, error)) {
 	}
 }
 
-// hello is the Hello the device would send now: its epoch and position.
 func (d *device) hello() hub.Hello {
 	return d.hc.Connect()[0].(hub.Hello)
 }
 
-// names returns the record names in list order.
 func (d *device) names() []string {
 	var out []string
 	for _, id := range d.hc.Records() {
@@ -334,8 +303,6 @@ func move(from, to int) func(hc *hub.Client) (hub.Push, error) {
 	return func(hc *hub.Client) (hub.Push, error) { return hc.MoveRecord(from, to) }
 }
 
-// settle applies what the online devices receive and sends their answers
-// until cond holds.
 func settle(t *testing.T, cond func() bool, ds ...*device) {
 	t.Helper()
 	deadline := time.Now().Add(waitTime)
@@ -365,16 +332,12 @@ func settle(t *testing.T, cond func() bool, ds ...*device) {
 	}
 }
 
-// synced holds once the device has its first full Update.
 func synced(d *device) func() bool { return d.hc.Synced }
 
-// acked holds once the server has acknowledged every push of the device.
 func acked(d *device) func() bool {
 	return func() bool { return d.hc.Synced() && d.hc.PendingCount() == 0 }
 }
 
-// converged holds when every device is synced, waits for no ack, and has
-// the value of the first one.
 func converged(ds ...*device) func() bool {
 	return func() bool {
 		for _, d := range ds {
@@ -386,8 +349,6 @@ func converged(ds ...*device) func() bool {
 	}
 }
 
-// conn is a WebSocket connection of a device: a goroutine decodes what the
-// server sends into msgs and reports the error that ended it on end.
 type conn struct {
 	t    *testing.T
 	ws   *websocket.Conn
@@ -395,8 +356,6 @@ type conn struct {
 	end  chan error
 }
 
-// dial opens the page's connection through Caddy with the device's
-// session. It returns the status of a refused upgrade.
 func (d *device) dial() (*conn, int) {
 	t := d.s.t
 	t.Helper()
@@ -442,9 +401,6 @@ func (c *conn) send(m hub.Msg) {
 	}
 }
 
-// wait returns the next message, or else the error that ended the
-// connection, within d; neither after d. The reader queues every message
-// before it reports the end, so a queued message comes first.
 func (c *conn) wait(d time.Duration) (hub.Msg, error) {
 	select {
 	case m := <-c.msgs:
@@ -468,8 +424,6 @@ func (c *conn) wait(d time.Duration) (hub.Msg, error) {
 	}
 }
 
-// closed checks that the next message is an Error with code, followed by a
-// close with status.
 func (c *conn) closed(code hub.ErrCode, status websocket.StatusCode) {
 	c.t.Helper()
 	m, err := c.wait(waitTime)

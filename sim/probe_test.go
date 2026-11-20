@@ -9,39 +9,31 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/workload"
 )
 
-// ledger is shared by the probes of one run and records every call the
-// simulator makes into them.
 type ledger struct {
-	stop    int64                       // probes send nothing from this time on
-	ops     []opCall                    // Local calls, in call order
-	rounds  map[clock.ReplicaID][]int64 // OnTimer times per probe
-	sent    []message                   // indexed by message number
-	arrived [][]int64                   // arrival times per message number
+	stop    int64
+	ops     []opCall
+	rounds  map[clock.ReplicaID][]int64
+	sent    []message
+	arrived [][]int64
 }
 
-// opCall is one Local call: the op and the probe it ran on.
 type opCall struct {
 	ID      uint64
 	Replica clock.ReplicaID
 }
 
-// message is one envelope a probe returned from OnTimer.
 type message struct {
 	From, To clock.ReplicaID
 	At       int64
 }
 
-// probe is a test replica. Before ledger.stop, each round sends one numbered
-// message to every peer; Receive checks that a message reaches the receiver
-// it was addressed to, from its sender, and logs the arrival.
 type probe struct {
 	id    clock.ReplicaID
 	log   *ledger
-	value []byte            // ValueBytes
-	stats repl.ReplicaStats // Stats
+	value []byte
+	stats repl.ReplicaStats
 }
 
-// newProbes returns n probes with IDs 1..n that share one ledger.
 func newProbes(n int, stop int64) ([]repl.Replica, *ledger) {
 	l := &ledger{stop: stop, rounds: map[clock.ReplicaID][]int64{}}
 	ps := make([]repl.Replica, n)
@@ -51,8 +43,6 @@ func newProbes(n int, stop int64) ([]repl.Replica, *ledger) {
 	return ps, l
 }
 
-// newRelayProbe returns a probe with ID 0, the relay of a star run, that
-// shares log.
 func newRelayProbe(log *ledger) repl.Replica {
 	return &probe{id: 0, log: log}
 }
@@ -98,16 +88,12 @@ func (p *probe) ValueBytes() []byte { return p.value }
 
 func (p *probe) Stats() repl.ReplicaStats { return p.stats }
 
-// neverOracle accepts every effect and matches no probe, so a run of probes
-// always lasts until its deadline.
 type neverOracle struct{}
 
 func (neverOracle) Absorb(repl.Effect) error { return nil }
 
 func (neverOracle) ValueBytes() []byte { return []byte("never") }
 
-// nilOracle accepts every effect and matches every probe with no value, so
-// a run of such probes converges at its first check.
 type nilOracle struct{}
 
 func (nilOracle) Absorb(repl.Effect) error { return nil }

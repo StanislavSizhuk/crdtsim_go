@@ -1,20 +1,12 @@
-// sync.js keeps the pages of the logged-in user in sync (tech.md §22.9,
-// §22.10): one hub client and one WebSocket per listed page. The messages
-// of a page are handled one at a time, and the client is saved to
-// IndexedDB before anything is sent, so a push the server acknowledges is
-// always stored.
-
 import { db } from './db.js';
 
-// Reconnect backoff of §22.10: from 1 s, doubling up to 30 s, ±20% jitter.
 const MIN_DELAY = 1000;
 const MAX_DELAY = 30000;
 
-// A client may close only with 1000 or 3000–4999; 4000 says "a message I
-// could not use", after which the next connection starts over.
+// a client may close only with 1000 or 3000-4999; 4000 = a message we
+// could not use, the next connection starts over
 const CLOSE_BAD_MESSAGE = 4000;
 
-/** PageSync is one page: its client handle, connection and queue. */
 export class PageSync {
   constructor(mgr, id, handle, info) {
     this.mgr = mgr;
@@ -27,9 +19,9 @@ export class PageSync {
     this.attempt = 0;
     this.timer = null;
     this.stopped = false;
-    this.opened = false; // the current socket has opened
+    this.opened = false;
     this.helloSent = false;
-    this.lastError = ''; // code of the last server Error on this socket
+    this.lastError = '';
     this.queue = Promise.resolve();
   }
 
@@ -39,11 +31,8 @@ export class PageSync {
   pending() { return this.crdt.pending(this.h); }
   synced() { return this.crdt.synced(this.h); }
 
-  /** canEdit: edit access and a first full Update since the client began (§22.10 v30). */
   canEdit() { return this.access === 'edit' && this.synced(); }
 
-  // enqueue runs task after every earlier task of the page; the returned
-  // promise carries its result or error, and the queue goes on either way.
   enqueue(task) {
     const p = this.queue.then(() => (this.stopped ? undefined : task()));
     this.queue = p.catch((err) => console.warn(`page ${this.id}:`, err));
@@ -56,11 +45,6 @@ export class PageSync {
     await db.putPage(this.mgr.user.id, this.id, rec);
   }
 
-  /**
-   * edit runs a local edit: mutate(crdt, handle) returns the encoded push,
-   * which is saved, then sent if connected; otherwise it waits in Pending
-   * for the next connection. Errors of mutate reach the caller.
-   */
   edit(mutate) {
     return this.enqueue(async () => {
       const push = mutate(this.crdt, this.h);
@@ -104,19 +88,18 @@ export class PageSync {
       this.opened = true;
       this.enqueue(() => {
         if (this.ws !== ws || ws.readyState !== WebSocket.OPEN) return;
-        // Hello, then every pending push (§22.9): the server ignores a
-        // push it already has.
+        // hello, then every pending push: the server ignores a push it already has
         for (const m of this.crdt.connect(this.h)) ws.send(m);
         this.helloSent = true;
       });
     };
     ws.onmessage = (ev) => {
-      if (!(ev.data instanceof ArrayBuffer)) return; // the server sends binary frames only
+      if (!(ev.data instanceof ArrayBuffer)) return;
       const bytes = new Uint8Array(ev.data);
       this.enqueue(() => this.receive(ws, bytes));
     };
-    // The close is queued behind the messages that came before it, so an
-    // Error message is handled before the close that follows it.
+    // the close is queued behind earlier messages, so an Error is handled
+    // before the close that follows it
     ws.onclose = (ev) => {
       this.enqueue(() => this.closed(ws, ev.code));
     };
@@ -131,13 +114,13 @@ export class PageSync {
         await this.remoteError(err.code);
         return;
       }
-      // No honest server sends this; a new connection starts over.
+      // no honest server sends this, a new connection starts over
       console.warn(`page ${this.id}: unusable message`, err);
       if (this.ws === ws) ws.close(CLOSE_BAD_MESSAGE, 'bad message');
       return;
     }
     if (this.ws === ws) {
-      this.attempt = 0; // the connection works
+      this.attempt = 0;
       this.setState('online');
     }
     await this.save();
@@ -145,15 +128,14 @@ export class PageSync {
     this.mgr.changed(this);
   }
 
-  // remoteError handles the Error message that precedes a close (§22.9).
   async remoteError(code) {
     this.lastError = code;
     switch (code) {
       case 'forbidden':
       case 'too_large':
       case 'corrupt':
-        // The client has reset itself: store that, then learn whether the
-        // page is still ours (forbidden) and reconnect for a full state.
+        // the client reset itself: save that, check the page is still ours
+        // (forbidden) and reconnect for a full state
         await this.save();
         this.mgr.changed(this);
         if (code === 'too_large') this.mgr.notify(this, code);
@@ -166,7 +148,7 @@ export class PageSync {
         this.mgr.sessionLost();
         break;
       default:
-        // internal, protocol: the close follows, then a reconnect.
+        // internal, protocol: the close follows, then a reconnect
         break;
     }
   }
@@ -179,14 +161,14 @@ export class PageSync {
     this.setState('offline');
     if (this.lastError === 'page_gone' || this.lastError === 'auth') return;
     if (!this.opened) {
-      // A refused upgrade hides its status (401, 403, 404): ask the API
-      // (§22.10 v30), then try again later.
+      // a refused upgrade hides its status (401, 403, 404), so ask the api
+      // and retry later
       this.mgr.recheck();
       this.retry();
       return;
     }
     if (code === 1000) {
-      // A grant change that kept the access: reconnect now, read it again.
+      // grant change that kept the access: reconnect now and read it again
       this.mgr.recheck();
       this.attempt = 0;
       this.connect();
@@ -206,7 +188,6 @@ export class PageSync {
     }, delay);
   }
 
-  /** now cancels a waiting retry and connects at once. */
   now() {
     clearTimeout(this.timer);
     this.timer = null;
@@ -214,7 +195,6 @@ export class PageSync {
     this.connect();
   }
 
-  /** disconnect closes the socket but keeps the page; connect reopens it. */
   disconnect() {
     clearTimeout(this.timer);
     this.timer = null;
@@ -225,7 +205,6 @@ export class PageSync {
     this.setState('offline');
   }
 
-  /** stop ends the page for good and frees its client. */
   stop() {
     this.disconnect();
     this.stopped = true;
@@ -237,12 +216,8 @@ export class PageSync {
   }
 }
 
-/** Sync holds the PageSync of every page the user may see. */
 export class Sync {
-  /**
-   * hooks: changed(ps | null), refresh(), sessionLost(), pageRemoved(id,
-   * reason), notify(ps, code).
-   */
+  // hooks: changed(ps | null), refresh(), sessionLost(), pageRemoved(id, reason), notify(ps, code)
   constructor(crdt, hooks) {
     this.crdt = crdt;
     this.hooks = hooks;
@@ -254,7 +229,6 @@ export class Sync {
     this.again = false;
   }
 
-  /** open loads the stored pages of user and connects them. */
   async open(user, replica) {
     this.close();
     this.user = user;
@@ -266,8 +240,7 @@ export class Sync {
       try {
         h = this.crdt.loadClient(rec.client);
       } catch (err) {
-        // A lost local record: a new client stays read-only until its
-        // first full Update (§22.10 v30).
+        // lost local record: a new client stays read-only until its first full update
         console.warn(`page ${rec.id}: stored client unusable`, err);
         if (!this.replica) continue;
         h = this.crdt.newClient(this.replica);
@@ -279,7 +252,6 @@ export class Sync {
     this.hooks.changed(null);
   }
 
-  /** close stops every page and keeps the stored data. */
   close() {
     for (const ps of this.pages.values()) ps.stop();
     this.pages.clear();
@@ -294,7 +266,6 @@ export class Sync {
     return this.pages.get(id);
   }
 
-  /** list describes the pages for the screens, by ascending id. */
   list() {
     return [...this.pages.values()]
       .sort((a, b) => a.id - b.id)
@@ -307,11 +278,6 @@ export class Sync {
     return n;
   }
 
-  /**
-   * setPages applies a GET /api/pages list: new pages get a client and a
-   * connection, changed titles and access are stored, pages no longer
-   * listed are deleted locally (§22.10 v30).
-   */
   async setPages(list) {
     const user = this.user;
     if (!user) return;
@@ -340,7 +306,6 @@ export class Sync {
     this.hooks.changed(null);
   }
 
-  /** removePage forgets a page and deletes its local data. */
   async removePage(id, reason) {
     const ps = this.pages.get(id);
     if (!ps || !this.user) return;
@@ -351,11 +316,8 @@ export class Sync {
     this.hooks.pageRemoved(id, reason);
   }
 
-  /**
-   * recheck asks the API about the session and the pages. Many pages fail
-   * together, so calls during a check share it and run one more check after
-   * it, which sees every change made meanwhile.
-   */
+  // many pages fail together, so calls during a check share it and run
+  // one more check after it, which sees every change made meanwhile
   recheck() {
     if (this.checking) {
       this.again = true;
@@ -382,7 +344,6 @@ export class Sync {
     this.hooks.changed(null);
   }
 
-  /** wake reconnects at once after the app returns to the foreground. */
   wake() {
     if (navigator.onLine === false) return;
     this.online = true;

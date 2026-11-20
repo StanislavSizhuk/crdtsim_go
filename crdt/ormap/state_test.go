@@ -36,14 +36,12 @@ func wantValue(t *testing.T, name string, s *ormap.State, k, want string) {
 	}
 }
 
-// T10, add-wins keys (tech.md §5.4): Put(k) ∥ Delete(k) leaves k present
-// with the value of the put, in either merge order.
 func TestConcurrentPutWinsOverDelete(t *testing.T) {
 	a := ormap.New()
 	a.Put("k", []byte("v1"), dot(1, 1), ts(1, 1))
 	b := a.Clone()
-	a.Put("k", []byte("v2"), dot(1, 2), ts(2, 1)) // a overwrites k ...
-	mustDelete(t, b, "k")                         // ... while b deletes the k it has seen
+	a.Put("k", []byte("v2"), dot(1, 2), ts(2, 1))
+	mustDelete(t, b, "k")
 	if _, ok := b.Get("k"); ok {
 		t.Fatal("k is visible right after its delete")
 	}
@@ -58,9 +56,6 @@ func TestConcurrentPutWinsOverDelete(t *testing.T) {
 	}
 }
 
-// T10, the larger timestamp wins: of two concurrent puts both writes stay
-// live, and the one with the larger Lamport gives the value, ties of time
-// broken by replica.
 func TestConcurrentPutsLargerTimestampWins(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -88,8 +83,6 @@ func TestConcurrentPutsLargerTimestampWins(t *testing.T) {
 	}
 }
 
-// The T2.4 criterion: an overwrite creates a tombstone for every write it
-// replaces, the concurrent ones it has merged included (tech.md §5.4).
 func TestOverwriteCreatesTombstone(t *testing.T) {
 	s := ormap.New()
 	s.Put("k", []byte("v1"), dot(1, 1), ts(1, 1))
@@ -100,7 +93,7 @@ func TestOverwriteCreatesTombstone(t *testing.T) {
 	}
 	other := ormap.New()
 	other.Put("k", []byte("w"), dot(2, 1), ts(1, 2))
-	s.Join(other) // two live writes of k now
+	s.Join(other)
 	s.Put("k", []byte("v3"), dot(1, 3), ts(3, 1))
 	wantValue(t, "after second overwrite", s, "k", "v3")
 	if st := s.Stats(); st.Live != 1 || st.Tombstones != 3 {
@@ -108,8 +101,6 @@ func TestOverwriteCreatesTombstone(t *testing.T) {
 	}
 }
 
-// A delete removes every write of the key it has observed; the tombstones
-// count the removed writes, not the removed keys.
 func TestDeleteRemovesObservedWrites(t *testing.T) {
 	a, b := ormap.New(), ormap.New()
 	a.Put("k", []byte("a"), dot(1, 1), ts(1, 1))
@@ -131,8 +122,6 @@ func TestDeleteRemovesObservedWrites(t *testing.T) {
 	wantValue(t, "after a re-put", a, "k", "again")
 }
 
-// A delete of a key without a live write is not applicable: it returns
-// crdt.ErrNoop and changes nothing.
 func TestDeleteWithoutLiveWriteIsNoop(t *testing.T) {
 	s := ormap.New()
 	s.Put("k", []byte("v"), dot(1, 1), ts(1, 1))
@@ -149,8 +138,6 @@ func TestDeleteWithoutLiveWriteIsNoop(t *testing.T) {
 	}
 }
 
-// The deltas are {Entries: {k: {dot: {v, ts}}}, Removed: live dots of k}
-// and {Removed: live dots of k} (tech.md §5.4).
 func TestDeltas(t *testing.T) {
 	s := ormap.New()
 	first := s.Put("k", []byte("v1"), dot(3, 1), ts(1, 3))
@@ -171,8 +158,6 @@ func TestDeltas(t *testing.T) {
 	}
 }
 
-// In delta mode an overwrite delta can arrive before the write it replaces.
-// Its tombstone then masks that write when it arrives.
 func TestTombstoneBeforeWrite(t *testing.T) {
 	a := ormap.New()
 	first := a.Put("k", []byte("v1"), dot(1, 1), ts(1, 1))
@@ -186,8 +171,6 @@ func TestTombstoneBeforeWrite(t *testing.T) {
 	}
 }
 
-// MaxTime covers every write, also removed and losing ones, since the next
-// put must be later than all of them.
 func TestMaxTime(t *testing.T) {
 	s := ormap.New()
 	if s.MaxTime() != 0 {
@@ -225,8 +208,6 @@ func TestKeysAndValueBytes(t *testing.T) {
 	}
 }
 
-// The state is the writes by key, each with its dot, timestamp and value,
-// then the tombstones; dots in (replica, counter) order (tech.md §5.4).
 func TestEncodingLayout(t *testing.T) {
 	s := ormap.New()
 	s.Put("y", []byte("Y"), dot(2, 1), ts(1, 2))
@@ -261,8 +242,6 @@ func TestEncodingLayout(t *testing.T) {
 	}
 }
 
-// Put copies its value and Get returns a copy, so no caller can change a
-// stored write.
 func TestValuesAreCopied(t *testing.T) {
 	v := []byte("abc")
 	s := ormap.New()
@@ -323,8 +302,6 @@ func TestPutPanics(t *testing.T) {
 	}
 }
 
-// One dot is one event with one write; two different writes under one dot
-// mean a broken dot source.
 func TestJoinPanicsOnTwoWritesOfOneDot(t *testing.T) {
 	tests := []struct {
 		name string
@@ -349,10 +326,6 @@ func TestJoinPanicsOnTwoWritesOfOneDot(t *testing.T) {
 	}
 }
 
-// TombstoneBytes is what a tombstone GC would free (tech.md §5.3): the
-// encoding without the removed writes, the keys left without writes and the
-// removed set is that of a map holding only the live writes. An overwrite
-// leaves a tombstone too.
 func TestTombstoneBytes(t *testing.T) {
 	s := ormap.New()
 	s.Put("a", []byte("1"), dot(1, 1), ts(1, 1))

@@ -11,8 +11,6 @@ import (
 	"github.com/StanislavSizhuk/crdtsim/metrics"
 )
 
-// untilBack is the smoke config with one long-offline device from 10m on,
-// a window that ends when it returns and 6 ops per replica and hour.
 func untilBack(t *testing.T) string {
 	t.Helper()
 	src := smokeSource(t)
@@ -28,13 +26,10 @@ func untilBack(t *testing.T) string {
 	return src
 }
 
-// §12.1: until_back ends the window when the long-offline device returns,
-// and ops_per_hour gives every replica round(rate × window) ops; both
-// follow every sweep point, and n holds the resolved count.
 func TestUntilBackOpsPerHour(t *testing.T) {
 	c := load(t, withSweep(untilBack(t), "  long_offline_duration: [1h, 3h]\n"))
 	ops := trace(t, c, "gcounter", 1)
-	// First point: a window of 1h10m, 7 ops on each of 8 replicas.
+	// first point: a window of 1h10m, 7 ops on each of 8 replicas
 	if len(ops) != 8*7 {
 		t.Errorf("first point: %d ops, want 8 × 7", len(ops))
 	}
@@ -48,7 +43,7 @@ func TestUntilBackOpsPerHour(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := countBy(out.Summary, func(l metrics.Labels) string { return l.OfflineMs + "/" + l.N })
-	// 6 ops/h over 1h10m and 3h10m.
+	// 6 ops/h over 1h10m and 3h10m
 	if len(got) != 2 || got["3600000/7"] != 1 || got["10800000/19"] != 1 {
 		t.Fatalf("runs by offline_ms/n %v, want 3600000/7 and 10800000/19", got)
 	}
@@ -59,7 +54,6 @@ func TestUntilBackOpsPerHour(t *testing.T) {
 	}
 }
 
-// §12.1: the rules of until_back, ops_per_hour and series.
 func TestLoadFreezeRejects(t *testing.T) {
 	ub := untilBack(t)
 	smoke := smokeSource(t)
@@ -86,8 +80,6 @@ func TestLoadFreezeRejects(t *testing.T) {
 	}
 }
 
-// §12.1: series picks the series metrics of series.csv; [] writes none,
-// and the summary does not change.
 func TestSeriesField(t *testing.T) {
 	all, err := experiment.RunSeed(load(t, smokeSource(t)), 1)
 	if err != nil {
@@ -117,8 +109,6 @@ func TestSeriesField(t *testing.T) {
 	}
 }
 
-// §11: frozen results carry their seed list: seeds.txt of sweep and verify
-// lists the seeds, one per line.
 func TestSeedsFile(t *testing.T) {
 	c := load(t, smokeSource(t))
 	c.Seeds = 3

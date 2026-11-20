@@ -38,19 +38,14 @@ func mustApply(t fataler, s *orset.OpSet, body []byte) {
 	}
 }
 
-// replica runs one history in both variants side by side: the lattice and
-// the op set with its log of applied ops.
 type replica struct {
 	st   *orset.State
 	op   *orset.OpSet
 	dots uint64
-	log  []int // indices into the history's ops, in apply order
+	log  []int
 	has  map[int]bool
 }
 
-// history is a run of adds, removes and merges on several replicas. A
-// merge of j into i joins the states and delivers to i the ops of j's log
-// it has not applied, in j's log order, which is causal delivery.
 type history struct {
 	reps []*replica
 	ops  [][]byte
@@ -75,8 +70,6 @@ func (h *history) merge(t fataler, i, j int) {
 	}
 }
 
-// genHistory runs a random history and checks after every local op that
-// both variants agree on whether it applies (D3).
 func genHistory(t *rapid.T) *history {
 	h := &history{}
 	for range rapid.IntRange(1, maxReplicas).Draw(t, "replicas") {
@@ -108,9 +101,7 @@ func genHistory(t *rapid.T) *history {
 	return h
 }
 
-// T9: concurrent ops generated from the same state commute: adds of new
-// tags and removes of the observed ones, of the same element or not.
-func TestT9ConcurrentOpsCommute(t *testing.T) {
+func TestConcurrentOpsCommute(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		h := genHistory(t)
 		s := h.reps[rapid.IntRange(0, len(h.reps)-1).Draw(t, "state")].op
@@ -135,8 +126,6 @@ func TestT9ConcurrentOpsCommute(t *testing.T) {
 	})
 }
 
-// D3 on the type level: every replica of a history shows the same value
-// and live sizes in both variants; the op variant keeps no tombstones (D4).
 func TestOpAndStateAgree(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		h := genHistory(t)
@@ -148,10 +137,8 @@ func TestOpAndStateAgree(t *testing.T) {
 			if os.Live != ss.Live || os.PayloadBytes != ss.PayloadBytes || os.Tombstones != 0 || os.TombstoneBytes != 0 || os.StateBytes != len(opEnc(t, r.op)) {
 				t.Fatalf("replica %d: op stats %+v, state stats %+v", i, os, ss)
 			}
-			// The op variant holds exactly the live tags, encoded as the adds
-			// part of the state (tech.md §5.4), so the state without its
-			// tombstones is the op encoding plus an empty removed set: one
-			// count byte (TombstoneBytes, §5.3).
+			// the op variant holds only live tags, so the state without tombstones is
+			// the op encoding plus an empty removed set (one count byte)
 			if want := ss.StateBytes - os.StateBytes - 1; ss.TombstoneBytes != want || (want == 0) != (ss.Tombstones == 0) {
 				t.Fatalf("replica %d: TombstoneBytes %d, want %d (%d tombstones)", i, ss.TombstoneBytes, want, ss.Tombstones)
 			}
@@ -159,8 +146,6 @@ func TestOpAndStateAgree(t *testing.T) {
 	})
 }
 
-// Add-wins in the op variant (T10): a remove ∥ an add of the same element
-// leaves it present in either order.
 func TestOpAddWins(t *testing.T) {
 	s := orset.NewOpSet()
 	mustApply(t, s, s.Add("x", clock.Dot{Replica: 1, Counter: 1}))
@@ -187,7 +172,6 @@ func TestOpAddWins(t *testing.T) {
 	}
 }
 
-// A mutator of the op variant only produces the op (tech.md §5.3).
 func TestOpMutatorsDoNotApply(t *testing.T) {
 	s := orset.NewOpSet()
 	add := s.Add("x", clock.Dot{Replica: 1, Counter: 1})
@@ -200,7 +184,6 @@ func TestOpMutatorsDoNotApply(t *testing.T) {
 	}
 }
 
-// T7 for the op bodies of tech.md §5.4.
 func TestOpEncoding(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		e := genElem(t, "elem")
@@ -264,8 +247,6 @@ func TestApplyOpRejectsCorruptBody(t *testing.T) {
 	}
 }
 
-// T8 for the op variant: any input is an error or applies, and a decoded
-// op state re-encodes to the input; never a panic.
 func FuzzOpDecode(f *testing.F) {
 	s := orset.NewOpSet()
 	add := s.Add("a", clock.Dot{Replica: 1, Counter: 1})
