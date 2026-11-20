@@ -11,13 +11,15 @@ import { Sync } from './sync.js';
 const main = document.getElementById('main');
 const statusEl = document.getElementById('status');
 
-/** Field labels of §22.10, in form order. */
-const FIELDS = [
-  ['name', 'Назва'],
-  ['qty', 'Кількість'],
-  ['status', 'Статус'],
-  ['note', 'Примітка'],
-];
+/**
+ * TEXT is the ListDoc field that holds the text of a record (§22.10 v32).
+ * The other fields of §5.4 stay in the page state, unshown and unwritten,
+ * so the lattice, the simulator and the experiments keep their field set.
+ */
+const TEXT = 'name';
+
+/** TEXT_MAX bounds the text of a record, also of a new one. */
+const TEXT_MAX = 2000;
 
 const ACCESS = { read: 'перегляд', edit: 'редагування' };
 
@@ -95,6 +97,34 @@ function utf8Len(s) {
   return new TextEncoder().encode(s).length;
 }
 
+/**
+ * fit grows a textarea to its text. The CSP forbids style attributes, not
+ * CSSOM properties, so the height is set through element.style.
+ */
+function fit(t) {
+  t.style.height = 'auto';
+  t.style.height = `${t.scrollHeight + t.offsetHeight - t.clientHeight}px`;
+}
+
+let fitWidth = window.innerWidth;
+
+/**
+ * fitAll refits every textarea of the screen after a width change. A phone
+ * keyboard changes only the height, which leaves the wrapping as it was.
+ */
+function fitAll() {
+  if (window.innerWidth === fitWidth) return;
+  fitWidth = window.innerWidth;
+  for (const t of main.querySelectorAll('textarea')) fit(t);
+}
+
+/** preview names a record in a dialog: its first line, shortened. */
+function preview(text) {
+  const line = (text ?? '').split('\n')[0].trim();
+  if (!line) return 'без тексту';
+  return line.length > 60 ? `${line.slice(0, 60)}…` : line;
+}
+
 /** show replaces the screen; null and false nodes are left out. */
 function show(...nodes) {
   main.replaceChildren(...nodes.filter((n) => n !== null && n !== undefined && n !== false));
@@ -112,7 +142,8 @@ function message() {
     node: p,
     set(text, ok = false) {
       p.textContent = text;
-      p.className = ok ? 'st-ok' : 'error';
+      // Green is kept for the sync status (§22.10 v32).
+      p.className = ok ? 'done' : 'error';
       p.hidden = !text;
     },
   };
@@ -132,28 +163,30 @@ function standalone() {
 
 // ---- status line -------------------------------------------------------------
 
+// Status colors of §22.10 v32: st-ok (green) for synced and online,
+// st-bad (red) for anything not synced yet, muted gray for connecting.
+
 function updateStatus() {
   if (!app.user || !app.sync) {
-    statusEl.textContent = '';
+    statusEl.replaceChildren();
     return;
   }
   const pages = app.sync.list();
   const online = pages.filter((p) => p.state === 'online').length;
   const connecting = pages.filter((p) => p.state === 'connecting').length;
-  let text;
-  if (!app.sync.online || (pages.length > 0 && online === 0 && connecting === 0)) text = 'Офлайн';
-  else if (pages.length > 0 && online === 0) text = 'Підключення…';
-  else text = 'Онлайн';
+  let state;
+  if (!app.sync.online || (pages.length > 0 && online === 0 && connecting === 0)) state = el('span', { class: 'st-bad', text: 'Офлайн' });
+  else if (pages.length > 0 && online === 0) state = el('span', { class: 'muted', text: 'Підключення…' });
+  else state = el('span', { class: 'st-ok', text: 'Онлайн' });
   const waiting = app.sync.totalPending();
-  if (waiting > 0) text += ` · очікують змін: ${waiting}`;
-  statusEl.textContent = text;
+  statusEl.replaceChildren(state, waiting > 0 ? ' · ' : '', waiting > 0 ? el('span', { class: 'st-bad', text: `очікують змін: ${waiting}` }) : '');
 }
 
 function pageStatus(p) {
-  if (!p.synced) return ['ще не синхронізовано', 'st-wait'];
-  if (p.pending > 0) return [`очікують змін: ${p.pending}`, 'st-wait'];
+  if (!p.synced) return ['ще не синхронізовано', 'st-bad'];
+  if (p.pending > 0) return [`очікують змін: ${p.pending}`, 'st-bad'];
   if (p.state === 'online') return ['синхронізовано', 'st-ok'];
-  return ['офлайн, збережено на пристрої', ''];
+  return ['офлайн, збережено на пристрої', 'st-bad'];
 }
 
 // ---- routing -----------------------------------------------------------------
@@ -372,40 +405,39 @@ function renderPage(id) {
     }
   };
 
-  const newName = el('input', { type: 'text', id: 'new-name', placeholder: 'Назва нового запису', enterKeyHint: 'done', maxlength: 500 });
+  const newText = el('input', { type: 'text', 'aria-label': 'Новий запис', placeholder: 'Новий запис', enterKeyHint: 'done', maxlength: TEXT_MAX });
   const addForm = el('form', {
-    class: 'add card',
+    class: 'add row',
     onsubmit: (ev) => {
       ev.preventDefault();
-      const name = newName.value.trim();
-      if (!name) return;
-      newName.value = '';
-      run((c, h) => c.addRecord(h, c.view(h).length, name));
+      const text = newText.value.trim();
+      if (!text) return;
+      newText.value = '';
+      run((c, h) => c.addRecord(h, c.view(h).length, text));
     },
-  }, el('label', { for: 'new-name', text: 'Новий запис' }), el('div', { class: 'row' }, newName, el('button', { type: 'submit', text: 'Додати' })));
+  }, newText, el('button', { type: 'submit', text: 'Додати' }));
 
   function makeItem(editable) {
-    const it = { key: '', rec: null, index: 0, editable, inputs: {}, values: {} };
-    const li = el('li', { class: 'card record' });
+    // fitted: the textarea height matches its text; fill clears it when the
+    // text changes, and update fits the item once it is in the document.
+    const it = { key: '', rec: null, index: 0, editable, fitted: false };
+    const li = el('li', { class: 'record' });
     it.li = li;
     if (editable) {
-      const fields = el('div', { class: 'fields' });
-      for (const [f, label] of FIELDS) {
-        const input = el('input', { type: 'text', 'aria-label': label, maxlength: 2000 });
-        input.addEventListener('input', () => { input.dataset.dirty = '1'; });
-        input.addEventListener('change', () => {
-          delete input.dataset.dirty;
-          const v = input.value;
-          if (it.rec && v !== it.rec[f]) {
-            const recID = it.rec.id;
-            run((c, h) => c.editField(h, recID, f, v));
-          }
-        });
-        it.inputs[f] = input;
-        // field-<name>: a bare "status" class would take the style of the
-        // status line.
-        fields.append(el('div', { class: `field field-${f}` }, el('label', { text: label }), input));
-      }
+      const text = el('textarea', { rows: 1, 'aria-label': 'Текст запису', maxlength: TEXT_MAX });
+      text.addEventListener('input', () => {
+        text.dataset.dirty = '1';
+        fit(text);
+      });
+      text.addEventListener('change', () => {
+        delete text.dataset.dirty;
+        const v = text.value;
+        if (it.rec && v !== it.rec[TEXT]) {
+          const recID = it.rec.id;
+          run((c, h) => c.editField(h, recID, TEXT, v));
+        }
+      });
+      it.text = text;
       const move = (delta) => () => {
         const key = it.key;
         run((c, h) => {
@@ -421,8 +453,7 @@ function renderPage(id) {
         class: 'danger',
         text: 'Видалити',
         onclick: () => {
-          const name = it.rec?.name || 'без назви';
-          if (!window.confirm(`Видалити запис «${name}»?`)) return;
+          if (!window.confirm(`Видалити запис «${preview(it.rec?.[TEXT])}»?`)) return;
           const key = it.key;
           run((c, h) => {
             const i = indexOfKey(ps, key);
@@ -431,13 +462,10 @@ function renderPage(id) {
           });
         },
       });
-      li.append(fields, el('div', { class: 'actions' }, it.up, it.down, del));
+      li.append(text, el('div', { class: 'actions' }, it.up, it.down, del));
     } else {
-      for (const [f, label] of FIELDS) {
-        const v = el('div', { class: 'value' });
-        it.values[f] = v;
-        li.append(el('label', { text: label }), v);
-      }
+      it.text = el('div', { class: 'text' });
+      li.append(it.text);
     }
     return it;
   }
@@ -445,18 +473,18 @@ function renderPage(id) {
   function fill(it, rec, i, n) {
     it.rec = rec;
     it.index = i;
+    const v = rec[TEXT];
     if (it.editable) {
-      for (const [f] of FIELDS) {
-        const input = it.inputs[f];
-        if (document.activeElement !== input && !input.dataset.dirty) input.value = rec[f];
+      const t = it.text;
+      if (document.activeElement !== t && !t.dataset.dirty && t.value !== v) {
+        t.value = v;
+        it.fitted = false;
       }
       it.up.disabled = i === 0;
       it.down.disabled = i === n - 1;
     } else {
-      for (const [f] of FIELDS) {
-        it.values[f].textContent = rec[f] || '—';
-        it.values[f].classList.toggle('empty', !rec[f]);
-      }
+      it.text.textContent = v || '—';
+      it.text.classList.toggle('empty', !v);
     }
   }
 
@@ -498,6 +526,13 @@ function renderPage(id) {
       const at = list.children[i];
       if (at !== it.li) list.insertBefore(it.li, at ?? null);
     });
+    // Measured only in the document, where a textarea has a scroll height.
+    for (const it of items.values()) {
+      if (it.editable && !it.fitted) {
+        fit(it.text);
+        it.fitted = true;
+      }
+    }
     empty.hidden = recs.length > 0;
   }
 
@@ -850,6 +885,7 @@ async function start() {
   }
   app.sync = new Sync(app.crdt, { changed, refresh, sessionLost, pageRemoved, notify });
   window.addEventListener('hashchange', render);
+  window.addEventListener('resize', fitAll);
   window.addEventListener('online', () => app.sync.setOnline(true));
   window.addEventListener('offline', () => app.sync.setOnline(false));
   document.addEventListener('visibilitychange', () => {
