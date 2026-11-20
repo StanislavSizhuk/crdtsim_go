@@ -68,7 +68,7 @@ jobs:
 
       # throwaway stack through the real deploy targets. the phases run as the
       # runner's user, which owns the smoke dir
-      - name: Deploy smoke (T30, T26)
+      - name: Deploy smoke
         run: |
           sed -e "s/^UID=.*/UID=$(id -u)/" -e "s/^GID=.*/GID=$(id -g)/" .env.example > .env
           make deploy-smoke
@@ -82,7 +82,7 @@ jobs:
           test -s out/summary.csv && test -s out/series.csv && test -s out/traffic.png
 
       # same config and seed must give byte-identical csv
-      - name: Determinism (T16)
+      - name: Determinism
         run: |
           mkdir -p out2
           docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD/out2:/out" \

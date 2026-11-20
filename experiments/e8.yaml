@@ -2,9 +2,9 @@ name: e8
 description: >-
   Concurrent moves (E8, M8): extra copies of ListDoc records per MoveRecord
   for a share of moves from 0.05 to 0.4 and N = 4, 8, 16 replicas with 200
-  ops each in one hour on a gossip network with flaps. Move is delete + insert (D6), so concurrent
-  moves of one record duplicate it. Semantics are the same in every mode
-  (D3), so delta mode stands for all. Hypothesis: duplicates grow with
+  ops each in one hour on a gossip network with flaps. Move is delete + insert, so concurrent
+  moves of one record duplicate it. Semantics are the same in every mode,
+  so delta mode stands for all. Hypothesis: duplicates grow with
   concurrency.
 kind: [listdoc]
 mode: [delta]

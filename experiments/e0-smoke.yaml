@@ -1,7 +1,7 @@
 name: e0-smoke
 description: >-
   Smoke run of the reference slice: G-Counter, state-based sync, gossip,
-  fault-free network. make smoke and CI run it; T16 compares two runs.
+  fault-free network. make smoke and CI run it; CI compares two runs.
 kind: [gcounter]
 mode: [state]
 topology: [gossip]
