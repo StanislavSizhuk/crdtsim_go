@@ -55,9 +55,13 @@ export class PageSync {
     });
   }
 
-  send(bytes) {
+  connected() {
     const ws = this.ws;
-    if (ws && this.helloSent && ws.readyState === WebSocket.OPEN) ws.send(bytes);
+    return !!ws && this.helloSent && ws.readyState === WebSocket.OPEN;
+  }
+
+  send(bytes) {
+    if (this.connected()) this.ws.send(bytes);
   }
 
   setState(s) {
@@ -214,6 +218,19 @@ export class PageSync {
       // already freed
     }
   }
+
+  // like stop, but frees the client only after the message in progress is
+  // saved, so the next holder of the lock reads it
+  async halt() {
+    this.disconnect();
+    this.stopped = true;
+    await this.queue;
+    try {
+      this.crdt.free(this.h);
+    } catch {
+      // already freed
+    }
+  }
 }
 
 export class Sync {
@@ -256,6 +273,14 @@ export class Sync {
     for (const ps of this.pages.values()) ps.stop();
     this.pages.clear();
     this.user = null;
+  }
+
+  // gives the clients up for the worker; open loads them again
+  async park() {
+    const pages = [...this.pages.values()];
+    this.pages.clear();
+    this.user = null;
+    await Promise.all(pages.map((ps) => ps.halt()));
   }
 
   setReplica(replica) {

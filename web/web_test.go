@@ -58,6 +58,24 @@ func TestServiceWorkerShell(t *testing.T) {
 	}
 }
 
+func TestServiceWorkerPushesInBackground(t *testing.T) {
+	sw := read(t, "sw.js")
+	if !regexp.MustCompile(`(?m)^importScripts\('wasm_exec\.js'\);`).MatchString(sw) {
+		t.Error("sw.js does not call importScripts('wasm_exec.js') at its top level")
+	}
+	for _, listener := range []string{"sync", "message"} {
+		if !regexp.MustCompile(`(?m)^self\.addEventListener\('` + listener + `',`).MatchString(sw) {
+			t.Errorf("sw.js has no top-level %s listener", listener)
+		}
+	}
+	app := read(t, "app.js")
+	for _, decl := range []string{"const PUSH_TAG = 'crdtlist-push';", "const LOCK = 'crdtlist';"} {
+		if !strings.Contains(sw, decl) || !strings.Contains(app, decl) {
+			t.Errorf("sw.js and app.js do not both declare %s", decl)
+		}
+	}
+}
+
 func TestIndexFollowsTheCSP(t *testing.T) {
 	html := read(t, "index.html")
 	for _, m := range regexp.MustCompile(`(?is)<script\b([^>]*)>(.*?)</script>`).FindAllStringSubmatch(html, -1) {
