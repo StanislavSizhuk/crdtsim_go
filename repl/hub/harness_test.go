@@ -164,7 +164,7 @@ func (w *world) send(n *node, m hub.Msg) {
 		d := decodeState(w.t, u.Delta)
 		for _, e := range w.entries[n.id] {
 			if !bytes.Equal(encState(e.Diff(d)), encState(e)) {
-				w.t.Fatalf("T23: update %d to replica %d carries a log entry of its own", u.Seq, n.id)
+				w.t.Fatalf("update %d to replica %d carries a log entry of its own", u.Seq, n.id)
 			}
 		}
 	}
@@ -196,7 +196,7 @@ func (w *world) toServer(i int) bool {
 			before := w.page.Snapshot()
 			ack, c, err := w.page.Push(w.now, n.id, m)
 			if err != nil || c != nil || ack != (hub.PushAck{ID: m.ID}) || !equalSnapshots(before, w.page.Snapshot()) {
-				w.t.Fatalf("T22: a re-sent push %d gave %+v, commit %v, error %v, or changed the page", m.ID, ack, c != nil, err)
+				w.t.Fatalf("a re-sent push %d gave %+v, commit %v, error %v, or changed the page", m.ID, ack, c != nil, err)
 			}
 			w.send(n, ack)
 		}
@@ -262,7 +262,7 @@ func (w *world) toClient(i int) bool {
 		saved := n.c.Save()
 		again, err := n.c.Receive(m)
 		if err != nil || len(again) != 0 || !bytes.Equal(n.c.Save(), saved) {
-			w.t.Fatalf("T22: client %d received a %v message again: %d messages, error %v, or a change", n.id, m.Kind(), len(again), err)
+			w.t.Fatalf("client %d received a %v message again: %d messages, error %v, or a change", n.id, m.Kind(), len(again), err)
 		}
 	}
 	return true
