@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
-	"github.com/StanislavSizhuk/crdtsim/repl/hub"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim_go/repl/hub"
 )
 
 func TestCreateDevice(t *testing.T) {

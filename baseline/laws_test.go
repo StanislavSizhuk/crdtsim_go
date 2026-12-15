@@ -8,10 +8,10 @@ import (
 
 	"pgregory.net/rapid"
 
-	"github.com/StanislavSizhuk/crdtsim/baseline"
-	"github.com/StanislavSizhuk/crdtsim/crdt"
-	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
-	"github.com/StanislavSizhuk/crdtsim/crdt/codec"
+	"github.com/StanislavSizhuk/crdtsim_go/baseline"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/codec"
 )
 
 const maxReplicas = 4

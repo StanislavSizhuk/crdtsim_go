@@ -6,10 +6,10 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt"
-	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
-	"github.com/StanislavSizhuk/crdtsim/crdt/codec"
-	"github.com/StanislavSizhuk/crdtsim/crdt/orset"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/codec"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/orset"
 )
 
 func dot(r clock.ReplicaID, c uint64) clock.Dot {

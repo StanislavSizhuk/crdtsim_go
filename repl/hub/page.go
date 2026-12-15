@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
-	"github.com/StanislavSizhuk/crdtsim/crdt/codec"
-	"github.com/StanislavSizhuk/crdtsim/crdt/listdoc"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/codec"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/listdoc"
 )
 
 type Limits struct {

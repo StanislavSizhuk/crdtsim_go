@@ -3,8 +3,8 @@ package hub
 import (
 	"fmt"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
-	"github.com/StanislavSizhuk/crdtsim/crdt/codec"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/codec"
 )
 
 // MaxClockJump caps how far a push may move the page's Lamport time: a

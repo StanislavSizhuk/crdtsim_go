@@ -7,12 +7,12 @@ import (
 
 	"pgregory.net/rapid"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
-	"github.com/StanislavSizhuk/crdtsim/crdt/codec"
-	"github.com/StanislavSizhuk/crdtsim/crdt/gcounter"
-	"github.com/StanislavSizhuk/crdtsim/crdt/lwwreg"
-	"github.com/StanislavSizhuk/crdtsim/crdt/orset"
-	"github.com/StanislavSizhuk/crdtsim/repl/deltasync"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/codec"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/gcounter"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/lwwreg"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/orset"
+	"github.com/StanislavSizhuk/crdtsim_go/repl/deltasync"
 )
 
 type setReplica = deltasync.Replica[*orset.State]

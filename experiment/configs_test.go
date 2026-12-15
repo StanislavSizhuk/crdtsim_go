@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/StanislavSizhuk/crdtsim/experiment"
+	"github.com/StanislavSizhuk/crdtsim_go/experiment"
 )
 
 func TestExperimentConfigs(t *testing.T) {

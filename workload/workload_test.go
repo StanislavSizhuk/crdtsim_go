@@ -11,9 +11,9 @@ import (
 
 	"pgregory.net/rapid"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt"
-	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
-	"github.com/StanislavSizhuk/crdtsim/workload"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim_go/workload"
 )
 
 func rng(seed uint64) *rand.Rand {

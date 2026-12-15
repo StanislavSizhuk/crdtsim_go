@@ -6,10 +6,10 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt"
-	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
-	"github.com/StanislavSizhuk/crdtsim/crdt/gcounter"
-	"github.com/StanislavSizhuk/crdtsim/repl/statesync"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/gcounter"
+	"github.com/StanislavSizhuk/crdtsim_go/repl/statesync"
 )
 
 type maxTime struct{ t uint64 }

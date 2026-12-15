@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt"
-	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/clock"
 )
 
 type OpKind uint8

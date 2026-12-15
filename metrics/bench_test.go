@@ -5,20 +5,20 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/StanislavSizhuk/crdtsim/metrics"
+	"github.com/StanislavSizhuk/crdtsim_go/metrics"
 )
 
 const benchOutput = `goos: linux
 goarch: amd64
-pkg: github.com/StanislavSizhuk/crdtsim/baseline
+pkg: github.com/StanislavSizhuk/crdtsim_go/baseline
 cpu: Some CPU @ 3.00GHz
 BenchmarkJoinFull/record/n=100         	   10000	    101500 ns/op	   24576 B/op	     301 allocs/op
 BenchmarkJoinFull/record/n=100         	   10000	    103500 ns/op	   24576 B/op	     301 allocs/op
 PASS
-ok  	github.com/StanislavSizhuk/crdtsim/baseline	5.1s
+ok  	github.com/StanislavSizhuk/crdtsim_go/baseline	5.1s
 goos: linux
 goarch: amd64
-pkg: github.com/StanislavSizhuk/crdtsim/crdt/orset
+pkg: github.com/StanislavSizhuk/crdtsim_go/crdt/orset
 BenchmarkJoinDelta/n=1000-8   	 9000000	       120.5 ns/op	       0 B/op	       0 allocs/op	   3.2 MB/s
 BenchmarkApplyOp/n=1000       	  500000	      2400 ns/op	     480 B/op	       9 allocs/op
 BenchmarkJoinDelta/n=1000-8   	 9000000	       121.5 ns/op	       0 B/op	       0 allocs/op
@@ -56,17 +56,17 @@ func TestParseBench(t *testing.T) {
 }
 
 func TestParseBenchRejects(t *testing.T) {
-	const pkg = "pkg: github.com/StanislavSizhuk/crdtsim/crdt/rga\n"
+	const pkg = "pkg: github.com/StanislavSizhuk/crdtsim_go/crdt/rga\n"
 	const ok = "BenchmarkJoinFull/n=100 	 100	 5 ns/op	 0 B/op	 0 allocs/op\n"
 	tests := map[string]string{
 		"benchmark before pkg":          ok,
-		"package that is not a kind":    "pkg: github.com/StanislavSizhuk/crdtsim/sim\n" + ok,
+		"package that is not a kind":    "pkg: github.com/StanislavSizhuk/crdtsim_go/sim\n" + ok,
 		"no n":                          pkg + "BenchmarkJoinFull 	 100	 5 ns/op	 0 B/op	 0 allocs/op\n",
 		"bad n":                         pkg + "BenchmarkJoinFull/n=1e3 	 100	 5 ns/op	 0 B/op	 0 allocs/op\n",
 		"n twice":                       pkg + "BenchmarkJoinFull/n=1/n=2 	 100	 5 ns/op	 0 B/op	 0 allocs/op\n",
 		"other part":                    pkg + "BenchmarkJoinFull/big/n=100 	 100	 5 ns/op	 0 B/op	 0 allocs/op\n",
 		"granularity of a library kind": pkg + "BenchmarkJoinFull/record/n=100 	 100	 5 ns/op	 0 B/op	 0 allocs/op\n",
-		"baseline without granularity":  "pkg: github.com/StanislavSizhuk/crdtsim/baseline\n" + ok,
+		"baseline without granularity":  "pkg: github.com/StanislavSizhuk/crdtsim_go/baseline\n" + ok,
 		"no benchmem":                   pkg + "BenchmarkJoinFull/n=100 	 100	 5 ns/op\n",
 		"bad value":                     pkg + "BenchmarkJoinFull/n=100 	 100	 x ns/op	 0 B/op	 0 allocs/op\n",
 	}

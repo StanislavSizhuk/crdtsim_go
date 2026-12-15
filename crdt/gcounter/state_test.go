@@ -5,9 +5,9 @@ import (
 	"math"
 	"testing"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt"
-	"github.com/StanislavSizhuk/crdtsim/crdt/codec"
-	"github.com/StanislavSizhuk/crdtsim/crdt/gcounter"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/codec"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/gcounter"
 )
 
 func uvarint(v uint64) []byte {

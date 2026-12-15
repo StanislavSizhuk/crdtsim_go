@@ -7,17 +7,17 @@ import (
 
 	"pgregory.net/rapid"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt"
-	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
-	"github.com/StanislavSizhuk/crdtsim/crdt/gcounter"
-	"github.com/StanislavSizhuk/crdtsim/crdt/listdoc"
-	"github.com/StanislavSizhuk/crdtsim/crdt/lwwreg"
-	"github.com/StanislavSizhuk/crdtsim/crdt/ormap"
-	"github.com/StanislavSizhuk/crdtsim/crdt/orset"
-	"github.com/StanislavSizhuk/crdtsim/crdt/pncounter"
-	"github.com/StanislavSizhuk/crdtsim/crdt/rga"
-	"github.com/StanislavSizhuk/crdtsim/repl/adapter"
-	"github.com/StanislavSizhuk/crdtsim/workload"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/gcounter"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/listdoc"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/lwwreg"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/ormap"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/orset"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/pncounter"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/rga"
+	"github.com/StanislavSizhuk/crdtsim_go/repl/adapter"
+	"github.com/StanislavSizhuk/crdtsim_go/workload"
 )
 
 type variant func(ctx *adapter.Ctx, op workload.Op) (value []byte, err error)

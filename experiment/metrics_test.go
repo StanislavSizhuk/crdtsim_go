@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/StanislavSizhuk/crdtsim/experiment"
-	"github.com/StanislavSizhuk/crdtsim/metrics"
+	"github.com/StanislavSizhuk/crdtsim_go/experiment"
+	"github.com/StanislavSizhuk/crdtsim_go/metrics"
 )
 
 func readRows(t *testing.T, dir, name string) [][]string {

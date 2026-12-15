@@ -8,11 +8,11 @@ import (
 
 	"pgregory.net/rapid"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt"
-	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
-	"github.com/StanislavSizhuk/crdtsim/crdt/codec"
-	"github.com/StanislavSizhuk/crdtsim/repl"
-	"github.com/StanislavSizhuk/crdtsim/workload"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/codec"
+	"github.com/StanislavSizhuk/crdtsim_go/repl"
+	"github.com/StanislavSizhuk/crdtsim_go/workload"
 )
 
 type wireOp struct {

@@ -19,7 +19,7 @@ import (
 	"gonum.org/v1/plot/vg/draw"
 	"gonum.org/v1/plot/vg/vgimg"
 
-	"github.com/StanislavSizhuk/crdtsim/metrics"
+	"github.com/StanislavSizhuk/crdtsim_go/metrics"
 )
 
 const DPI = 300

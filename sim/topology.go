@@ -3,7 +3,7 @@ package sim
 import (
 	"errors"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/clock"
 )
 
 func (s *run) checkTopology() error {

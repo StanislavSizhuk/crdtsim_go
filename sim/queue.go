@@ -3,7 +3,7 @@ package sim
 import (
 	"container/heap"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/clock"
 )
 
 type eventKind uint8

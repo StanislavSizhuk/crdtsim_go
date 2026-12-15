@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
-	"github.com/StanislavSizhuk/crdtsim/crdt/lwwreg"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/lwwreg"
 )
 
 var benchSizes = []int{100, 1_000, 10_000, 100_000}

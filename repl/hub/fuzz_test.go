@@ -5,9 +5,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
-	"github.com/StanislavSizhuk/crdtsim/crdt/codec"
-	"github.com/StanislavSizhuk/crdtsim/repl/hub"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/codec"
+	"github.com/StanislavSizhuk/crdtsim_go/repl/hub"
 )
 
 func history(t testing.TB) (*hub.Page, *hub.Client, *hub.Client) {

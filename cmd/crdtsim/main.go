@@ -9,9 +9,9 @@ import (
 	"os"
 	"runtime"
 
-	"github.com/StanislavSizhuk/crdtsim/experiment"
-	"github.com/StanislavSizhuk/crdtsim/metrics"
-	"github.com/StanislavSizhuk/crdtsim/workload"
+	"github.com/StanislavSizhuk/crdtsim_go/experiment"
+	"github.com/StanislavSizhuk/crdtsim_go/metrics"
+	"github.com/StanislavSizhuk/crdtsim_go/workload"
 )
 
 // commit is set with -ldflags -X: .git is not in the docker build context.

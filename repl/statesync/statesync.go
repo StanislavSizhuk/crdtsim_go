@@ -3,8 +3,8 @@ package statesync
 import (
 	"fmt"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt"
-	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/clock"
 )
 
 type Replica[T crdt.Lattice[T]] struct {

@@ -4,9 +4,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/StanislavSizhuk/crdtsim/baseline"
-	"github.com/StanislavSizhuk/crdtsim/repl/adapter"
-	"github.com/StanislavSizhuk/crdtsim/workload"
+	"github.com/StanislavSizhuk/crdtsim_go/baseline"
+	"github.com/StanislavSizhuk/crdtsim_go/repl/adapter"
+	"github.com/StanislavSizhuk/crdtsim_go/workload"
 )
 
 func baseABC(t *testing.T, g baseline.Granularity) (*adapter.Ctx, *uint64, *baseline.LWWDoc) {

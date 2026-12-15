@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/StanislavSizhuk/crdtsim/experiment"
-	"github.com/StanislavSizhuk/crdtsim/metrics"
-	"github.com/StanislavSizhuk/crdtsim/workload"
+	"github.com/StanislavSizhuk/crdtsim_go/experiment"
+	"github.com/StanislavSizhuk/crdtsim_go/metrics"
+	"github.com/StanislavSizhuk/crdtsim_go/workload"
 )
 
 func withSweep(src, sweep string) string {

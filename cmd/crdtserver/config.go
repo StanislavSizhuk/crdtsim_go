@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/StanislavSizhuk/crdtsim/server"
-	"github.com/StanislavSizhuk/crdtsim/server/store"
+	"github.com/StanislavSizhuk/crdtsim_go/server"
+	"github.com/StanislavSizhuk/crdtsim_go/server/store"
 )
 
 type lookupFunc func(name string) (string, bool)

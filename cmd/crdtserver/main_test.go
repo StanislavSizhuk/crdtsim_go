@@ -12,8 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/StanislavSizhuk/crdtsim/server"
-	"github.com/StanislavSizhuk/crdtsim/server/store"
+	"github.com/StanislavSizhuk/crdtsim_go/server"
+	"github.com/StanislavSizhuk/crdtsim_go/server/store"
 )
 
 func mapEnv(m map[string]string) lookupFunc {

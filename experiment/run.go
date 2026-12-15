@@ -11,13 +11,13 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt"
-	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
-	"github.com/StanislavSizhuk/crdtsim/metrics"
-	"github.com/StanislavSizhuk/crdtsim/repl"
-	"github.com/StanislavSizhuk/crdtsim/report"
-	"github.com/StanislavSizhuk/crdtsim/sim"
-	"github.com/StanislavSizhuk/crdtsim/workload"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim_go/metrics"
+	"github.com/StanislavSizhuk/crdtsim_go/repl"
+	"github.com/StanislavSizhuk/crdtsim_go/report"
+	"github.com/StanislavSizhuk/crdtsim_go/sim"
+	"github.com/StanislavSizhuk/crdtsim_go/workload"
 )
 
 var ErrNoConvergence = errors.New("no convergence")

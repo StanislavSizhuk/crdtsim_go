@@ -3,7 +3,7 @@ package gcounter
 import (
 	"fmt"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt"
 )
 
 var _ crdt.OpCRDT = (*OpCounter)(nil)

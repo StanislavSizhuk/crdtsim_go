@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/clock"
 )
 
 func (c Config) validateFaults() error {

@@ -8,8 +8,8 @@ import (
 
 	"pgregory.net/rapid"
 
-	"github.com/StanislavSizhuk/crdtsim/experiment"
-	"github.com/StanislavSizhuk/crdtsim/metrics"
+	"github.com/StanislavSizhuk/crdtsim_go/experiment"
+	"github.com/StanislavSizhuk/crdtsim_go/metrics"
 )
 
 func TestTQuantile975(t *testing.T) {

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt/codec"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/codec"
 )
 
 type record struct {

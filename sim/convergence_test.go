@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
-	"github.com/StanislavSizhuk/crdtsim/metrics"
-	"github.com/StanislavSizhuk/crdtsim/repl"
-	"github.com/StanislavSizhuk/crdtsim/sim"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim_go/metrics"
+	"github.com/StanislavSizhuk/crdtsim_go/repl"
+	"github.com/StanislavSizhuk/crdtsim_go/sim"
 )
 
 func hasMetric(res sim.Result, metric string) bool {

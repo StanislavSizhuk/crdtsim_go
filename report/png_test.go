@@ -5,8 +5,8 @@ import (
 	"image/png"
 	"testing"
 
-	"github.com/StanislavSizhuk/crdtsim/metrics"
-	"github.com/StanislavSizhuk/crdtsim/report"
+	"github.com/StanislavSizhuk/crdtsim_go/metrics"
+	"github.com/StanislavSizhuk/crdtsim_go/report"
 )
 
 var chart = report.Line{

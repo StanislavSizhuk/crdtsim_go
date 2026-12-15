@@ -10,7 +10,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/StanislavSizhuk/crdtsim/web"
+	"github.com/StanislavSizhuk/crdtsim_go/web"
 )
 
 func etagOf(b []byte) string {

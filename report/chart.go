@@ -21,7 +21,7 @@ import (
 	"gonum.org/v1/plot/vg/vgimg"
 	"gonum.org/v1/plot/vg/vgsvg"
 
-	"github.com/StanislavSizhuk/crdtsim/metrics"
+	"github.com/StanislavSizhuk/crdtsim_go/metrics"
 )
 
 var palette = []color.RGBA{

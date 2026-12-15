@@ -9,15 +9,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/StanislavSizhuk/crdtsim/experiment"
-	"github.com/StanislavSizhuk/crdtsim/metrics"
+	"github.com/StanislavSizhuk/crdtsim_go/experiment"
+	"github.com/StanislavSizhuk/crdtsim_go/metrics"
 )
 
 func benchOutput(runs int) string {
 	var b strings.Builder
 	benches := []string{"JoinFull", "JoinDelta", "ApplyOp", "MarshalBinary", "UnmarshalBinary"}
 	for _, kind := range []string{"gcounter", "pncounter", "lwwreg", "orset", "ormap", "rga", "listdoc"} {
-		fmt.Fprintf(&b, "pkg: github.com/StanislavSizhuk/crdtsim/crdt/%s\n", kind)
+		fmt.Fprintf(&b, "pkg: github.com/StanislavSizhuk/crdtsim_go/crdt/%s\n", kind)
 		for _, bench := range benches {
 			for i, n := range []int{100, 1_000, 10_000, 100_000} {
 				for r := range runs {
@@ -27,7 +27,7 @@ func benchOutput(runs int) string {
 		}
 		b.WriteString("PASS\n")
 	}
-	b.WriteString("pkg: github.com/StanislavSizhuk/crdtsim/baseline\n")
+	b.WriteString("pkg: github.com/StanislavSizhuk/crdtsim_go/baseline\n")
 	for _, bench := range []string{"JoinFull", "JoinDelta", "MarshalBinary", "UnmarshalBinary"} {
 		for _, g := range []string{"document", "record"} {
 			for _, n := range []int{100, 1_000} {

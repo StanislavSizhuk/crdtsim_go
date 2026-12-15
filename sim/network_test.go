@@ -5,7 +5,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/StanislavSizhuk/crdtsim/sim"
+	"github.com/StanislavSizhuk/crdtsim_go/sim"
 )
 
 func netRun(t *testing.T, loss, dup float64, stop int64, seed uint64) (*ledger, sim.Result) {

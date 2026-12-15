@@ -14,12 +14,12 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt"
-	"github.com/StanislavSizhuk/crdtsim/metrics"
-	"github.com/StanislavSizhuk/crdtsim/repl"
-	"github.com/StanislavSizhuk/crdtsim/report"
-	"github.com/StanislavSizhuk/crdtsim/sim"
-	"github.com/StanislavSizhuk/crdtsim/workload"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt"
+	"github.com/StanislavSizhuk/crdtsim_go/metrics"
+	"github.com/StanislavSizhuk/crdtsim_go/repl"
+	"github.com/StanislavSizhuk/crdtsim_go/report"
+	"github.com/StanislavSizhuk/crdtsim_go/sim"
+	"github.com/StanislavSizhuk/crdtsim_go/workload"
 )
 
 var ErrConfig = errors.New("invalid config")

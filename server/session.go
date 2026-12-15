@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/StanislavSizhuk/crdtsim/server/store"
+	"github.com/StanislavSizhuk/crdtsim_go/server/store"
 )
 
 const (

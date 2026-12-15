@@ -7,9 +7,9 @@ import (
 
 	"pgregory.net/rapid"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
-	"github.com/StanislavSizhuk/crdtsim/crdt/listdoc"
-	"github.com/StanislavSizhuk/crdtsim/repl/hub"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/listdoc"
+	"github.com/StanislavSizhuk/crdtsim_go/repl/hub"
 )
 
 type tb interface {

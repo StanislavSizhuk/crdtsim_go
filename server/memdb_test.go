@@ -9,9 +9,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
-	"github.com/StanislavSizhuk/crdtsim/repl/hub"
-	"github.com/StanislavSizhuk/crdtsim/server/store"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim_go/repl/hub"
+	"github.com/StanislavSizhuk/crdtsim_go/server/store"
 )
 
 type memDB struct {

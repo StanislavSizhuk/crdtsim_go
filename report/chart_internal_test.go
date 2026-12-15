@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/StanislavSizhuk/crdtsim/metrics"
+	"github.com/StanislavSizhuk/crdtsim_go/metrics"
 )
 
 func TestPrepareOrderAndColors(t *testing.T) {

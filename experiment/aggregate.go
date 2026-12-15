@@ -5,7 +5,7 @@ import (
 	"math"
 	"slices"
 
-	"github.com/StanislavSizhuk/crdtsim/metrics"
+	"github.com/StanislavSizhuk/crdtsim_go/metrics"
 )
 
 func Aggregate(rows []metrics.Row) []metrics.Stat {

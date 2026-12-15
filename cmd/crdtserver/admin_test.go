@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/StanislavSizhuk/crdtsim/server/store"
+	"github.com/StanislavSizhuk/crdtsim_go/server/store"
 )
 
 type fakeAdminStore struct {

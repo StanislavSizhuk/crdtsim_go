@@ -8,12 +8,12 @@ import (
 
 	"pgregory.net/rapid"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt"
-	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
-	"github.com/StanislavSizhuk/crdtsim/crdt/codec"
-	"github.com/StanislavSizhuk/crdtsim/crdt/listdoc"
-	"github.com/StanislavSizhuk/crdtsim/crdt/ormap"
-	"github.com/StanislavSizhuk/crdtsim/crdt/rga"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/codec"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/listdoc"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/ormap"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/rga"
 )
 
 type fataler interface{ Fatalf(string, ...any) }

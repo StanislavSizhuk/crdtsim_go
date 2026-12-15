@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/StanislavSizhuk/crdtsim/web"
+	"github.com/StanislavSizhuk/crdtsim_go/web"
 )
 
 var (

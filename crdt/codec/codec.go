@@ -9,7 +9,7 @@ import (
 	"math"
 	"slices"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/clock"
 )
 
 const Version uint8 = 1

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/StanislavSizhuk/crdtsim/workload"
+	"github.com/StanislavSizhuk/crdtsim_go/workload"
 )
 
 const smokeConfig = "../../experiments/e0-smoke.yaml"
@@ -372,7 +372,7 @@ func TestBenchCSVCommand(t *testing.T) {
 	tmp := t.TempDir()
 	in := filepath.Join(tmp, "bench.txt")
 	out := `goos: linux
-pkg: github.com/StanislavSizhuk/crdtsim/crdt/rga
+pkg: github.com/StanislavSizhuk/crdtsim_go/crdt/rga
 BenchmarkJoinFull/n=100 	 100	 5000 ns/op	 64 B/op	 2 allocs/op
 PASS
 `

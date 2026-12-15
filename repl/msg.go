@@ -3,10 +3,10 @@ package repl
 import (
 	"fmt"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
-	"github.com/StanislavSizhuk/crdtsim/crdt/codec"
-	"github.com/StanislavSizhuk/crdtsim/repl/causal"
-	"github.com/StanislavSizhuk/crdtsim/repl/deltasync"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/codec"
+	"github.com/StanislavSizhuk/crdtsim_go/repl/causal"
+	"github.com/StanislavSizhuk/crdtsim_go/repl/deltasync"
 )
 
 type MsgKind uint8

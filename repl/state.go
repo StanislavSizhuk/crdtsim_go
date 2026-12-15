@@ -3,11 +3,11 @@ package repl
 import (
 	"fmt"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt"
-	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
-	"github.com/StanislavSizhuk/crdtsim/repl/adapter"
-	"github.com/StanislavSizhuk/crdtsim/repl/statesync"
-	"github.com/StanislavSizhuk/crdtsim/workload"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim_go/repl/adapter"
+	"github.com/StanislavSizhuk/crdtsim_go/repl/statesync"
+	"github.com/StanislavSizhuk/crdtsim_go/workload"
 )
 
 type stateReplica[T crdt.Lattice[T]] struct {

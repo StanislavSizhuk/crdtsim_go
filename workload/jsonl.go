@@ -10,7 +10,7 @@ import (
 	"io"
 	"math"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/clock"
 )
 
 type jsonOp struct {

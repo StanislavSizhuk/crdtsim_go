@@ -4,10 +4,10 @@ import (
 	"encoding"
 	"fmt"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt"
-	"github.com/StanislavSizhuk/crdtsim/crdt/codec"
-	"github.com/StanislavSizhuk/crdtsim/crdt/ormap"
-	"github.com/StanislavSizhuk/crdtsim/crdt/rga"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/codec"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/ormap"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/rga"
 )
 
 func (s *State) MarshalBinary() ([]byte, error) {

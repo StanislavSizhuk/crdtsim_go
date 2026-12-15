@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/StanislavSizhuk/crdtsim/repl/hub"
+	"github.com/StanislavSizhuk/crdtsim_go/repl/hub"
 )
 
 func TestAccessTable(t *testing.T) {

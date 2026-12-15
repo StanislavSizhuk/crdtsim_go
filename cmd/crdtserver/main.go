@@ -13,8 +13,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/StanislavSizhuk/crdtsim/server"
-	"github.com/StanislavSizhuk/crdtsim/server/store"
+	"github.com/StanislavSizhuk/crdtsim_go/server"
+	"github.com/StanislavSizhuk/crdtsim_go/server/store"
 )
 
 // commit is set with -ldflags -X: .git is not in the docker build context.

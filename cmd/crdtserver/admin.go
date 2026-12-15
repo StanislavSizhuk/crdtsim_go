@@ -9,8 +9,8 @@ import (
 	"io"
 	"strings"
 
-	"github.com/StanislavSizhuk/crdtsim/server"
-	"github.com/StanislavSizhuk/crdtsim/server/store"
+	"github.com/StanislavSizhuk/crdtsim_go/server"
+	"github.com/StanislavSizhuk/crdtsim_go/server/store"
 )
 
 const adminUsage = `usage: crdtserver admin <command> -login <login> < password

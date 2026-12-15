@@ -8,7 +8,7 @@ import (
 
 	"pgregory.net/rapid"
 
-	"github.com/StanislavSizhuk/crdtsim/workload"
+	"github.com/StanislavSizhuk/crdtsim_go/workload"
 )
 
 func writeJSONL(t interface{ Fatalf(string, ...any) }, ops []workload.Op) []byte {

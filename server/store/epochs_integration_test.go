@@ -7,7 +7,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/StanislavSizhuk/crdtsim/repl/hub"
+	"github.com/StanislavSizhuk/crdtsim_go/repl/hub"
 )
 
 func lastValue(t *testing.T, s *Store, table, column string) int64 {

@@ -3,8 +3,8 @@ package pncounter
 import (
 	"fmt"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt"
-	"github.com/StanislavSizhuk/crdtsim/crdt/codec"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/codec"
 )
 
 var _ crdt.OpCRDT = (*OpCounter)(nil)

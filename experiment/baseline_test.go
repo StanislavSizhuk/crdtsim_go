@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/StanislavSizhuk/crdtsim/experiment"
+	"github.com/StanislavSizhuk/crdtsim_go/experiment"
 )
 
 const recordMix = "add_record: 3, delete_record: 1, edit_field: 4, move_record: 1"

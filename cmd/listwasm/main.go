@@ -7,8 +7,8 @@ import (
 	"math"
 	"syscall/js"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
-	"github.com/StanislavSizhuk/crdtsim/repl/hub"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim_go/repl/hub"
 )
 
 var fields = [...]string{"name", "qty", "status", "note"}

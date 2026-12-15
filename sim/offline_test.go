@@ -7,9 +7,9 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
-	"github.com/StanislavSizhuk/crdtsim/sim"
-	"github.com/StanislavSizhuk/crdtsim/workload"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim_go/sim"
+	"github.com/StanislavSizhuk/crdtsim_go/workload"
 )
 
 func healAt(at int64) []workload.Op {

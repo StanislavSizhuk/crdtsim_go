@@ -3,12 +3,12 @@ package repl
 import (
 	"fmt"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt"
-	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
-	"github.com/StanislavSizhuk/crdtsim/repl/adapter"
-	"github.com/StanislavSizhuk/crdtsim/repl/causal"
-	"github.com/StanislavSizhuk/crdtsim/repl/opsync"
-	"github.com/StanislavSizhuk/crdtsim/workload"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim_go/repl/adapter"
+	"github.com/StanislavSizhuk/crdtsim_go/repl/causal"
+	"github.com/StanislavSizhuk/crdtsim_go/repl/opsync"
+	"github.com/StanislavSizhuk/crdtsim_go/workload"
 )
 
 type opReplica struct {

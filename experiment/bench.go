@@ -7,7 +7,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/StanislavSizhuk/crdtsim/report"
+	"github.com/StanislavSizhuk/crdtsim_go/report"
 )
 
 const BenchFile = "bench.csv"

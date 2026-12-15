@@ -1,4 +1,4 @@
-module github.com/StanislavSizhuk/crdtsim
+module github.com/StanislavSizhuk/crdtsim_go
 
 go 1.25.0
 

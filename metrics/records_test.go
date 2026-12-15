@@ -4,8 +4,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt/codec"
-	"github.com/StanislavSizhuk/crdtsim/metrics"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/codec"
+	"github.com/StanislavSizhuk/crdtsim_go/metrics"
 )
 
 func TestTombstoneRatio(t *testing.T) {

@@ -5,14 +5,14 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/StanislavSizhuk/crdtsim/crdt"
-	"github.com/StanislavSizhuk/crdtsim/crdt/clock"
-	"github.com/StanislavSizhuk/crdtsim/crdt/codec"
-	"github.com/StanislavSizhuk/crdtsim/crdt/gcounter"
-	"github.com/StanislavSizhuk/crdtsim/repl"
-	"github.com/StanislavSizhuk/crdtsim/repl/statesync"
-	"github.com/StanislavSizhuk/crdtsim/sim"
-	"github.com/StanislavSizhuk/crdtsim/workload"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/clock"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/codec"
+	"github.com/StanislavSizhuk/crdtsim_go/crdt/gcounter"
+	"github.com/StanislavSizhuk/crdtsim_go/repl"
+	"github.com/StanislavSizhuk/crdtsim_go/repl/statesync"
+	"github.com/StanislavSizhuk/crdtsim_go/sim"
+	"github.com/StanislavSizhuk/crdtsim_go/workload"
 )
 
 type counterReplica[T crdt.Lattice[T]] struct {
